@@ -7,7 +7,7 @@ import {
   AndarBaharHistoryItem,
 } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
-import { backendWalletBridge } from '../../services/supabaseBridge';
+import { backendWalletService } from '../../services/wallet.service';
 import {
   Card,
   createDeck,
@@ -248,7 +248,7 @@ export class AndarBaharEngine {
 
     // Process all bets and compute payouts
     const winners: any[] = [];
-    const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.ANDAR_BAHAR_POOL).catch(() => null);
+    const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.ANDAR_BAHAR_POOL).catch(() => null);
 
     for (const bet of this.currentBets.values()) {
       let won = false;
@@ -306,10 +306,10 @@ export class AndarBaharEngine {
 
         // Credit real winnings to user wallet if not a simulated bot
         if (!bet.userId.startsWith('sim-')) {
-          const userWallet = await backendWalletBridge.getWalletByUserId(bet.userId, UserRole.PLAYER).catch(() => null);
+          const userWallet = await backendWalletService.getWalletByUserId(bet.userId, UserRole.PLAYER).catch(() => null);
           if (userWallet && poolWallet) {
             try {
-              await backendWalletBridge.executeTransfer({
+              await backendWalletService.executeTransfer({
                 sourceWalletId: SYSTEM_WALLETS.ANDAR_BAHAR_POOL,
                 targetWalletId: userWallet.id,
                 amount: payoutNum.toString(),
@@ -340,7 +340,7 @@ export class AndarBaharEngine {
     });
     if (this.history.length > 20) this.history.pop();
 
-    const updatedPoolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.ANDAR_BAHAR_POOL).catch(() => null);
+    const updatedPoolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.ANDAR_BAHAR_POOL).catch(() => null);
 
     this.emit('andar_bahar:round_result', {
       round: this.getPublicRoundState(),
@@ -398,7 +398,7 @@ export class AndarBaharEngine {
       throw new Error('Betting is closed for this round. Please wait for the next round.');
     }
 
-    const userWallet = await backendWalletBridge.getWalletByUserId(params.userId, params.userRole);
+    const userWallet = await backendWalletService.getWalletByUserId(params.userId, params.userRole);
     if (!userWallet) throw new Error('User wallet not found');
 
     if (!Array.isArray(params.bets) || params.bets.length < 1 || params.bets.length > 20) {
@@ -424,7 +424,7 @@ export class AndarBaharEngine {
       incomingMaxPayout += amt * BigInt(maxMult);
     }
 
-    const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.ANDAR_BAHAR_POOL);
+    const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.ANDAR_BAHAR_POOL);
     if (!poolWallet) {
       throw new Error('Andar Bahar Game Pool is unavailable');
     }
@@ -442,7 +442,7 @@ export class AndarBaharEngine {
     }
 
     // Deduct total bet atomically into ANDAR_BAHAR_POOL
-    await backendWalletBridge.executeTransfer({
+    await backendWalletService.executeTransfer({
       sourceWalletId: userWallet.id,
       targetWalletId: SYSTEM_WALLETS.ANDAR_BAHAR_POOL,
       amount: totalRequested.toString(),
@@ -501,7 +501,7 @@ export class AndarBaharEngine {
       round: this.getPublicRoundState(),
     });
 
-    const updatedWallet = await backendWalletBridge.getWalletByUserId(params.userId, params.userRole);
+    const updatedWallet = await backendWalletService.getWalletByUserId(params.userId, params.userRole);
 
     const response = {
       success: true,

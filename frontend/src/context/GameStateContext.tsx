@@ -181,8 +181,7 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const userRef = useRef(user);
   userRef.current = user;
 
-  // All 6 casino game engines run on the Render Express backend;
-  // only Login/Auth & Wallet/Ledger connect over HTTPS to Supabase.
+  // All 6 casino game engines, auth, and double-entry wallet ledger run on the Render Express backend.
   const [isConnected, setIsConnected] = useState(false);
   const [apiHealth, setApiHealth] = useState<'checking' | 'online' | 'degraded' | 'offline'>('checking');
   const [apiLastCheckedAt, setApiLastCheckedAt] = useState<number | null>(null);

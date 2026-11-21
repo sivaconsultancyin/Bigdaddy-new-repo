@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import {
   User,
@@ -38,9 +40,88 @@ export class StorageEngine {
   private games: Map<string, GameInfo> = new Map();
   private auditLogs: AuditLog[] = [];
   private isInitialized = false;
+  private snapshotFilePath: string | null = null;
+  private saveTimer: NodeJS.Timeout | null = null;
 
   constructor() {
-    this.initializeGenesisState();
+    this.snapshotFilePath = this.resolveSnapshotPath();
+    if (!this.loadFromDisk()) {
+      this.initializeGenesisState();
+      this.flushToDisk();
+    }
+  }
+
+  private resolveSnapshotPath(): string | null {
+    const rawDir = String(process.env.DATA_DIR || '').trim();
+    if (!rawDir) return null;
+    const baseDir = path.resolve(rawDir);
+    const targetPath = path.resolve(baseDir, 'casino-state.json');
+    if (!targetPath.startsWith(baseDir + path.sep)) {
+      return null;
+    }
+    return targetPath;
+  }
+
+  private loadFromDisk(): boolean {
+    if (!this.snapshotFilePath) return false;
+    try {
+      if (!fs.existsSync(this.snapshotFilePath)) return false;
+      const raw = fs.readFileSync(this.snapshotFilePath, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed?.users) || !Array.isArray(parsed?.wallets)) return false;
+
+      this.users = new Map(parsed.users);
+      this.wallets = new Map(parsed.wallets);
+      this.ledger = Array.isArray(parsed.ledger) ? parsed.ledger : [];
+      this.transactions = new Map(Array.isArray(parsed.transactions) ? parsed.transactions : []);
+      this.idempotencyKeys = new Set(Array.isArray(parsed.idempotencyKeys) ? parsed.idempotencyKeys : []);
+      this.tokenRequests = new Map(Array.isArray(parsed.tokenRequests) ? parsed.tokenRequests : []);
+      this.referralCodes = new Map(Array.isArray(parsed.referralCodes) ? parsed.referralCodes : []);
+      this.games = new Map(Array.isArray(parsed.games) ? parsed.games : []);
+      this.auditLogs = Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [];
+      this.isInitialized = true;
+      this.validateTokenSupplyInvariant();
+      return true;
+    } catch (err) {
+      console.warn('Could not load storage snapshot, initializing fresh genesis state:', err);
+      return false;
+    }
+  }
+
+  private scheduleSave() {
+    if (!this.snapshotFilePath || !this.isInitialized) return;
+    if (this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      this.flushToDisk();
+    }, 500);
+    if (typeof this.saveTimer.unref === 'function') {
+      this.saveTimer.unref();
+    }
+  }
+
+  public flushToDisk() {
+    if (!this.snapshotFilePath || !this.isInitialized) return;
+    try {
+      const dir = path.dirname(this.snapshotFilePath);
+      fs.mkdirSync(dir, { recursive: true });
+      const tmpPath = `${this.snapshotFilePath}.tmp`;
+      const payload = JSON.stringify({
+        users: Array.from(this.users.entries()),
+        wallets: Array.from(this.wallets.entries()),
+        ledger: this.ledger,
+        transactions: Array.from(this.transactions.entries()),
+        idempotencyKeys: Array.from(this.idempotencyKeys.values()),
+        tokenRequests: Array.from(this.tokenRequests.entries()),
+        referralCodes: Array.from(this.referralCodes.entries()),
+        games: Array.from(this.games.entries()),
+        auditLogs: this.auditLogs,
+      });
+      fs.writeFileSync(tmpPath, payload, 'utf8');
+      fs.renameSync(tmpPath, this.snapshotFilePath);
+    } catch (err) {
+      console.warn('Failed to persist storage snapshot to disk:', err);
+    }
   }
 
   private initializeGenesisState() {
@@ -540,6 +621,7 @@ export class StorageEngine {
 
     // Strictly verify invariant
     this.validateTokenSupplyInvariant();
+    this.scheduleSave();
 
     return transaction;
   }
@@ -627,6 +709,7 @@ export class StorageEngine {
     }
 
     const { passwordHash: _, ...safeUser } = storedUser;
+    this.scheduleSave();
     return safeUser;
   }
 
@@ -641,6 +724,7 @@ export class StorageEngine {
     if (details.paymentAccountName !== undefined) user.paymentAccountName = details.paymentAccountName;
     user.updatedAt = new Date().toISOString();
     this.users.set(userId, user);
+    this.scheduleSave();
     return user;
   }
 
@@ -738,6 +822,7 @@ export class StorageEngine {
     };
 
     this.tokenRequests.set(id, request);
+    this.scheduleSave();
     return request;
   }
 
@@ -827,6 +912,7 @@ export class StorageEngine {
     request.decisionNote = params.decisionNote;
     request.transactionId = tx.id;
     request.resolvedAt = new Date().toISOString();
+    this.scheduleSave();
 
     return { request, transaction: tx };
   }
@@ -853,6 +939,7 @@ export class StorageEngine {
     request.status = TokenRequestStatus.REJECTED;
     request.decisionNote = params.decisionNote;
     request.resolvedAt = new Date().toISOString();
+    this.scheduleSave();
 
     return request;
   }
@@ -927,6 +1014,7 @@ export class StorageEngine {
     if (this.auditLogs.length > 500) {
       this.auditLogs.pop();
     }
+    this.scheduleSave();
     return log;
   }
 

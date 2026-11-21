@@ -19,7 +19,7 @@ export const ApiStatusBanner: React.FC = () => {
     },
     online: {
       label: 'Engines Active',
-      detail: 'Render Game Engines · Supabase Auth & Wallet',
+      detail: 'Render Game Engines · Auth & Wallet synced',
       className: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300',
       Icon: CheckCircle2,
     },

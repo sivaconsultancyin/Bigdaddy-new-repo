@@ -68,7 +68,7 @@ export interface AppConfigInfo {
   mode: AppMode;
   isSimulated: boolean;
   databaseConnected: boolean;
-  authProvider: 'SIMULATED_LOCAL' | 'SUPABASE_HTTPS';
+  authProvider: 'SIMULATED_LOCAL' | 'RENDER_BACKEND';
   version: string;
 }
 

@@ -107,7 +107,7 @@ export const Login: React.FC = () => {
           </h1>
           <div className="flex items-center justify-center gap-1.5 mt-1">
             <span className="text-[9px] text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/30 uppercase tracking-widest font-mono font-bold">
-              {configInfo?.mode === AppMode.PRODUCTION ? 'Render Engines · Supabase Wallet' : configInfo?.isSimulated ? 'Render Engines · Local Wallet' : 'Render Backend Ready'}
+              {configInfo?.mode === AppMode.PRODUCTION ? 'Render Backend · Live Ledger' : configInfo?.isSimulated ? 'Render Backend · Local Ledger' : 'Render Backend Ready'}
             </span>
           </div>
           <p className="text-[10px] text-zinc-400 mt-1">
@@ -185,7 +185,7 @@ export const Login: React.FC = () => {
                 Testing Login Credentials
               </span>
             </div>
-            <span className="text-[9px] font-mono text-zinc-400">Render Engines + Supabase Auth/Wallet</span>
+            <span className="text-[9px] font-mono text-zinc-400">Render Express Backend</span>
           </div>
 
           <div className="space-y-2">

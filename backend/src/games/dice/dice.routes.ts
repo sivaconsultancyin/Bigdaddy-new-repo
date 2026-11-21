@@ -3,14 +3,14 @@ import crypto from 'crypto';
 import { authenticateJWT, AuthenticatedRequest } from '../../middleware/auth.middleware';
 import { UserRole } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
-import { backendWalletBridge } from '../../services/supabaseBridge';
+import { backendWalletService } from '../../services/wallet.service';
 import { diceEngine } from './dice.engine';
 
 export const diceRouter = Router();
 
 // GET /api/games/dice/state
 diceRouter.get('/state', async (_req, res: Response) => {
-  const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.DICE_POOL);
+  const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.DICE_POOL);
 
   return res.json({
     game: 'dice',
@@ -48,7 +48,7 @@ diceRouter.post('/bet', authenticateJWT, async (req: AuthenticatedRequest, res: 
       idempotencyKey,
     });
 
-    const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.DICE_POOL);
+    const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.DICE_POOL);
 
     return res.json({
       ...result,
@@ -82,7 +82,7 @@ diceRouter.post('/roll', authenticateJWT, async (req: AuthenticatedRequest, res:
       idempotencyKey,
     });
 
-    const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.DICE_POOL);
+    const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.DICE_POOL);
 
     return res.json({
       ...result,

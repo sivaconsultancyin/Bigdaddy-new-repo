@@ -7,7 +7,7 @@ import {
   UserRole,
 } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
-import { backendWalletBridge } from '../../services/supabaseBridge';
+import { backendWalletService } from '../../services/wallet.service';
 
 export type AviatorEventListener = (event: string, data: any) => void;
 
@@ -189,7 +189,7 @@ export class AviatorEngine {
         bet.status = BetStatus.LOST;
         bet.winAmount = '0';
         lossTransfers.push(
-          backendWalletBridge
+          backendWalletService
             .executeTransfer({
               sourceWalletId: SYSTEM_WALLETS.BET_ESCROW,
               targetWalletId: SYSTEM_WALLETS.AVIATOR_POOL,
@@ -251,18 +251,18 @@ export class AviatorEngine {
       const payoutBigInt = BigInt(payoutNum);
       const profitBigInt = payoutBigInt - stakeBigInt;
 
-      const playerWallet = await backendWalletBridge.getWalletByUserId(bet.userId, UserRole.PLAYER);
+      const playerWallet = await backendWalletService.getWalletByUserId(bet.userId, UserRole.PLAYER);
       if (!playerWallet) {
         throw new Error('Player wallet not found');
       }
 
-      const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.AVIATOR_POOL);
+      const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.AVIATOR_POOL);
       if (!poolWallet || BigInt(poolWallet.balance) < profitBigInt) {
         throw new Error('Aviator Game Pool liquidity is insufficient for payout');
       }
 
       // Refund original stake from Escrow
-      await backendWalletBridge.executeTransfer({
+      await backendWalletService.executeTransfer({
         sourceWalletId: SYSTEM_WALLETS.BET_ESCROW,
         targetWalletId: playerWallet.id,
         amount: stakeBigInt.toString(),
@@ -274,7 +274,7 @@ export class AviatorEngine {
 
       // Pay net profit from Aviator Pool
       if (profitBigInt > 0n) {
-        await backendWalletBridge.executeTransfer({
+        await backendWalletService.executeTransfer({
           sourceWalletId: SYSTEM_WALLETS.AVIATOR_POOL,
           targetWalletId: playerWallet.id,
           amount: profitBigInt.toString(),
@@ -336,12 +336,12 @@ export class AviatorEngine {
       throw new Error('Bet amount must be between 10 and 100,000 tokens');
     }
 
-    const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.AVIATOR_POOL);
+    const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.AVIATOR_POOL);
     if (!poolWallet || BigInt(poolWallet.balance) < amt) {
       throw new Error('Aviator Game Pool liquidity is currently low. Please contact Admin.');
     }
 
-    const playerWallet = await backendWalletBridge.getWalletByUserId(params.userId, params.userRole);
+    const playerWallet = await backendWalletService.getWalletByUserId(params.userId, params.userRole);
     if (!playerWallet) {
       throw new Error('Player wallet not found');
     }
@@ -352,7 +352,7 @@ export class AviatorEngine {
     const betId = `aviator-bet-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
     const txKey = params.idempotencyKey ? `AVIATOR_LOCK_${params.idempotencyKey}` : `AVIATOR_LOCK_${betId}`;
 
-    await backendWalletBridge.executeTransfer({
+    await backendWalletService.executeTransfer({
       sourceWalletId: playerWallet.id,
       targetWalletId: SYSTEM_WALLETS.BET_ESCROW,
       amount: amt.toString(),

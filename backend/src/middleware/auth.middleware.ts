@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { UserRole } from '../../../shared/src/types';
-import { backendWalletBridge } from '../services/supabaseBridge';
+import { backendWalletService } from '../services/wallet.service';
 
 export interface AuthenticatedRequest extends Request {
   user?: {
@@ -18,7 +18,7 @@ export async function authenticateJWT(req: AuthenticatedRequest, res: Response, 
   }
 
   const token = authHeader.slice(7).trim();
-  const verifiedUser = await backendWalletBridge.verifySessionToken(token);
+  const verifiedUser = await backendWalletService.verifySessionToken(token);
   if (!verifiedUser) {
     return res.status(401).json({ error: 'Expired or invalid authentication token' });
   }

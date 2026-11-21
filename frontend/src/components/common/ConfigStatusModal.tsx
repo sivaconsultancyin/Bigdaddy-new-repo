@@ -53,8 +53,8 @@ export const ConfigStatusModal: React.FC<ConfigStatusModalProps> = ({ isOpen, on
           </div>
           <p className="text-xs text-zinc-300 leading-relaxed">
             {isPreview
-              ? 'All 6 game engines execute authoritatively on the Render Express backend. Auth & double-entry wallet ledger use local fallback storage until Supabase HTTPS keys are set.'
-              : 'All 6 game engines execute authoritatively on the Render Express backend, while Login/Auth and double-entry wallet ledger transfers connect over HTTPS to Supabase.'}
+              ? 'All 6 game engines, authentication, and the double-entry wallet ledger execute on the Express backend in development/preview mode.'
+              : 'All 6 game engines, authentication, and the double-entry wallet ledger execute authoritatively on the Render Express backend.'}
           </p>
         </div>
 
@@ -66,7 +66,7 @@ export const ConfigStatusModal: React.FC<ConfigStatusModalProps> = ({ isOpen, on
               <span>Auth & Wallet Ledger:</span>
             </div>
             <span className="font-mono text-zinc-300 font-semibold">
-              {isPreview ? 'Local Fallback (No Supabase Keys)' : 'Supabase HTTPS'}
+              {isPreview ? 'Backend Local Ledger' : 'Render Backend Ledger'}
             </span>
           </div>
 
@@ -83,10 +83,10 @@ export const ConfigStatusModal: React.FC<ConfigStatusModalProps> = ({ isOpen, on
           <div className="flex items-center justify-between p-3 rounded-xl bg-zinc-900/50 border border-zinc-800">
             <div className="flex items-center gap-2 text-zinc-300">
               <ShieldCheck className="w-4 h-4 text-purple-400" />
-              <span>External Credentials:</span>
+              <span>Backend Secrets:</span>
             </div>
             <span className="font-mono text-zinc-400">
-              {isPreview ? 'Optional (Supabase URL + Key)' : 'Configured'}
+              {isPreview ? 'Default Preview Secrets' : 'Configured'}
             </span>
           </div>
         </div>
@@ -95,10 +95,10 @@ export const ConfigStatusModal: React.FC<ConfigStatusModalProps> = ({ isOpen, on
         <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-zinc-300 space-y-1.5 mb-6">
           <div className="flex items-center gap-1.5 font-bold text-amber-300">
             <AlertTriangle className="w-3.5 h-3.5" />
-            <span>Render + Supabase Split Architecture</span>
+            <span>Unified Render Backend Architecture</span>
           </div>
           <p className="leading-relaxed text-zinc-400">
-            All 6 game engines execute on the Render backend, while ONLY Login/Auth and wallet balances/ledger transfers connect over HTTPS to Supabase.
+            All 6 game engines, JWT authentication, hierarchical wallets, and double-entry ledger transfers run directly on the Render Express backend.
           </p>
         </div>
 

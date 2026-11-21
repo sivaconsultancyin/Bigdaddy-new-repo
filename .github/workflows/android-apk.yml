@@ -28,9 +28,6 @@ jobs:
         run: npm ci
 
       - name: Build web bundle & sync Capacitor Android
-        env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: |
           npm run build
           npx cap sync android

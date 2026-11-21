@@ -3,17 +3,17 @@ import { dragonTigerEngine } from './dragon-tiger.engine';
 import { authenticateJWT, AuthenticatedRequest } from '../../middleware/auth.middleware';
 import { UserRole } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
-import { backendWalletBridge } from '../../services/supabaseBridge';
+import { backendWalletService } from '../../services/wallet.service';
 
 export const dragonTigerRouter = Router();
 
 // GET /api/games/dragon-tiger/state
 dragonTigerRouter.get('/state', async (req, res: Response) => {
-  const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.DRAGON_TIGER_POOL);
+  const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.DRAGON_TIGER_POOL);
   const authHeader = req.headers.authorization;
   let myBets: any[] = [];
   if (authHeader?.startsWith('Bearer ')) {
-    const payload = await backendWalletBridge.verifySessionToken(authHeader.slice(7));
+    const payload = await backendWalletService.verifySessionToken(authHeader.slice(7));
     if (payload?.id) {
       myBets = dragonTigerEngine
         .getCurrentRoundBets()
@@ -64,7 +64,7 @@ dragonTigerRouter.post('/bet', authenticateJWT, async (req: AuthenticatedRequest
       idempotencyKey,
     });
 
-    const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.DRAGON_TIGER_POOL);
+    const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.DRAGON_TIGER_POOL);
 
     return res.json({
       ...result,

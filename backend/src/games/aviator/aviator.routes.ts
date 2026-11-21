@@ -4,13 +4,13 @@ import { authenticateJWT, AuthenticatedRequest } from '../../middleware/auth.mid
 import { aviatorBetSchema, aviatorCashoutSchema } from '../../../../shared/src/schemas';
 import { UserRole } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
-import { backendWalletBridge } from '../../services/supabaseBridge';
+import { backendWalletService } from '../../services/wallet.service';
 
 export const aviatorRouter = Router();
 
 // GET /api/games/aviator/state
 aviatorRouter.get('/state', async (_req, res: Response) => {
-  const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.AVIATOR_POOL);
+  const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.AVIATOR_POOL);
   return res.json({
     game: 'aviator',
     name: 'Aviator / Crash',
@@ -55,7 +55,7 @@ aviatorRouter.post('/bet', authenticateJWT, async (req: AuthenticatedRequest, re
       idempotencyKey,
     });
 
-    const wallet = await backendWalletBridge.getWalletByUserId(user.id, user.role);
+    const wallet = await backendWalletService.getWalletByUserId(user.id, user.role);
     return res.status(201).json({
       bet,
       round: aviatorEngine.getPublicRoundState(),
@@ -84,7 +84,7 @@ aviatorRouter.post('/cashout', authenticateJWT, async (req: AuthenticatedRequest
       userId: user.id,
     });
 
-    const wallet = await backendWalletBridge.getWalletByUserId(user.id, user.role);
+    const wallet = await backendWalletService.getWalletByUserId(user.id, user.role);
     return res.json({
       result,
       bet,

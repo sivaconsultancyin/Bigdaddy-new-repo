@@ -4,17 +4,17 @@ import { authenticateJWT, AuthenticatedRequest } from '../../middleware/auth.mid
 import { rouletteSpinSchema } from '../../../../shared/src/schemas';
 import { UserRole } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
-import { backendWalletBridge } from '../../services/supabaseBridge';
+import { backendWalletService } from '../../services/wallet.service';
 
 export const rouletteRouter = Router();
 
 // GET /api/games/roulette/state
 rouletteRouter.get('/state', async (req, res: Response) => {
-  const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.ROULETTE_POOL);
+  const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.ROULETTE_POOL);
   const authHeader = req.headers.authorization;
   let myBets: any[] = [];
   if (authHeader?.startsWith('Bearer ')) {
-    const payload = await backendWalletBridge.verifySessionToken(authHeader.slice(7));
+    const payload = await backendWalletService.verifySessionToken(authHeader.slice(7));
     if (payload?.id) {
       myBets = rouletteEngine.getCurrentRoundBets(payload.id);
     }
@@ -55,7 +55,7 @@ rouletteRouter.post('/bet', authenticateJWT, async (req: AuthenticatedRequest, r
       idempotencyKey,
     });
 
-    const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.ROULETTE_POOL);
+    const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.ROULETTE_POOL);
 
     return res.json({
       ...result,
@@ -89,7 +89,7 @@ rouletteRouter.post('/spin', authenticateJWT, async (req: AuthenticatedRequest, 
       idempotencyKey,
     });
 
-    const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.ROULETTE_POOL);
+    const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.ROULETTE_POOL);
 
     return res.json({
       ...result,

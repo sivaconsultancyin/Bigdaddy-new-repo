@@ -7,7 +7,7 @@ import {
   RouletteRoundBet,
 } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
-import { backendWalletBridge } from '../../services/supabaseBridge';
+import { backendWalletService } from '../../services/wallet.service';
 
 export const RED_NUMBERS = new Set([
   1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36,
@@ -303,7 +303,7 @@ export class RouletteEngine {
       const isSimulated = userId.startsWith('sim-');
       const playerWallet = isSimulated
         ? null
-        : await backendWalletBridge.getWalletByUserId(userId, UserRole.PLAYER).catch(() => null);
+        : await backendWalletService.getWalletByUserId(userId, UserRole.PLAYER).catch(() => null);
       const username = bets[0]?.username || 'Player';
 
       let totalBetBigInt = 0n;
@@ -345,7 +345,7 @@ export class RouletteEngine {
         // 1. Refund winning stakes from Escrow
         if (winningEscrowRefundBigInt > 0n) {
           try {
-            await backendWalletBridge.executeTransfer({
+            await backendWalletService.executeTransfer({
               sourceWalletId: SYSTEM_WALLETS.BET_ESCROW,
               targetWalletId: playerWallet.id,
               amount: winningEscrowRefundBigInt.toString(),
@@ -362,7 +362,7 @@ export class RouletteEngine {
         // 2. Pay net winnings from Roulette Game Pool
         if (winningPoolNetWinBigInt > 0n) {
           try {
-            await backendWalletBridge.executeTransfer({
+            await backendWalletService.executeTransfer({
               sourceWalletId: SYSTEM_WALLETS.ROULETTE_POOL,
               targetWalletId: playerWallet.id,
               amount: winningPoolNetWinBigInt.toString(),
@@ -379,7 +379,7 @@ export class RouletteEngine {
         // 3. Transfer losing bets from Escrow to Roulette Game Pool
         if (losingEscrowBigInt > 0n) {
           try {
-            await backendWalletBridge.executeTransfer({
+            await backendWalletService.executeTransfer({
               sourceWalletId: SYSTEM_WALLETS.BET_ESCROW,
               targetWalletId: SYSTEM_WALLETS.ROULETTE_POOL,
               amount: losingEscrowBigInt.toString(),
@@ -418,7 +418,7 @@ export class RouletteEngine {
     this.lastSettledWinners = winnersSummary;
 
     // Get current pool balance after settlement
-    const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.ROULETTE_POOL).catch(() => null);
+    const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.ROULETTE_POOL).catch(() => null);
     const poolBalance = poolWallet ? poolWallet.balance : '0';
 
     this.emit('roulette:round_result', {
@@ -529,7 +529,7 @@ export class RouletteEngine {
     }
 
     // 4. Pool solvency check (worst-case net profit across all 37 pockets for real player bets)
-    const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.ROULETTE_POOL);
+    const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.ROULETTE_POOL);
     if (!poolWallet) {
       throw new Error('European Roulette Game Pool is unavailable');
     }
@@ -557,7 +557,7 @@ export class RouletteEngine {
     }
 
     // 5. Player balance check
-    const playerWallet = await backendWalletBridge.getWalletByUserId(params.userId, params.userRole);
+    const playerWallet = await backendWalletService.getWalletByUserId(params.userId, params.userRole);
     if (!playerWallet) {
       throw new Error('Player wallet not found');
     }
@@ -568,7 +568,7 @@ export class RouletteEngine {
 
     // 6. Escrow atomic lock of total bet
     const lockId = `${this.currentRound.id}-${params.userId}-${Date.now()}`;
-    await backendWalletBridge.executeTransfer({
+    await backendWalletService.executeTransfer({
       sourceWalletId: playerWallet.id,
       targetWalletId: SYSTEM_WALLETS.BET_ESCROW,
       amount: totalBetBigInt.toString(),
@@ -615,7 +615,7 @@ export class RouletteEngine {
       totalBetAmount: this.currentRound.totalBetAmount,
     });
 
-    const updatedWallet = await backendWalletBridge.getWalletByUserId(params.userId, params.userRole);
+    const updatedWallet = await backendWalletService.getWalletByUserId(params.userId, params.userRole);
 
     const response = {
       success: true,

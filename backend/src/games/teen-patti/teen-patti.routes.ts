@@ -1,6 +1,6 @@
 import { Router, Response } from 'express';
 import { authenticateJWT, AuthenticatedRequest } from '../../middleware/auth.middleware';
-import { backendWalletBridge } from '../../services/supabaseBridge';
+import { backendWalletService } from '../../services/wallet.service';
 import { UserRole } from '../../../../shared/src/types';
 import { teenPattiEngine, TeenPattiAction } from './teen-patti.engine';
 
@@ -11,7 +11,7 @@ teenPattiRouter.get('/state', async (req, res: Response) => {
   const authHeader = req.headers.authorization;
   let userId: string | undefined;
   if (authHeader?.startsWith('Bearer ')) {
-    const payload = await backendWalletBridge.verifySessionToken(authHeader.slice(7));
+    const payload = await backendWalletService.verifySessionToken(authHeader.slice(7));
     if (payload?.id) {
       userId = payload.id;
     }

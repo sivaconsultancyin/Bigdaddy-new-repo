@@ -8,7 +8,7 @@ import {
   DiceHistoryItem,
 } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
-import { backendWalletBridge } from '../../services/supabaseBridge';
+import { backendWalletService } from '../../services/wallet.service';
 
 export interface DiceBetInput {
   type: string; // '1'..'10' | 'small' | 'big' | 'even' | 'odd'
@@ -160,7 +160,7 @@ export class DiceEngine {
 
     const rolled = this.winningNumber;
     const winners: any[] = [];
-    const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.DICE_POOL).catch(() => null);
+    const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.DICE_POOL).catch(() => null);
 
     for (const bet of this.currentBets.values()) {
       let won = false;
@@ -214,10 +214,10 @@ export class DiceEngine {
 
         // Atomic payout from DICE_POOL to real player wallet
         if (!bet.userId.startsWith('sim-')) {
-          const userWallet = await backendWalletBridge.getWalletByUserId(bet.userId, UserRole.PLAYER).catch(() => null);
+          const userWallet = await backendWalletService.getWalletByUserId(bet.userId, UserRole.PLAYER).catch(() => null);
           if (userWallet && poolWallet) {
             try {
-              await backendWalletBridge.executeTransfer({
+              await backendWalletService.executeTransfer({
                 sourceWalletId: SYSTEM_WALLETS.DICE_POOL,
                 targetWalletId: userWallet.id,
                 amount: payoutNum.toString(),
@@ -245,7 +245,7 @@ export class DiceEngine {
     });
     if (this.history.length > 25) this.history.pop();
 
-    const updatedPoolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.DICE_POOL).catch(() => null);
+    const updatedPoolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.DICE_POOL).catch(() => null);
 
     this.emit('dice:round_result', {
       round: this.getPublicRoundState(),
@@ -300,7 +300,7 @@ export class DiceEngine {
       throw new Error('Betting is closed for this round. Please wait for the next round.');
     }
 
-    const userWallet = await backendWalletBridge.getWalletByUserId(params.userId, params.userRole);
+    const userWallet = await backendWalletService.getWalletByUserId(params.userId, params.userRole);
     if (!userWallet) throw new Error('User wallet not found');
 
     if (!Array.isArray(params.bets) || params.bets.length < 1 || params.bets.length > 20) {
@@ -323,7 +323,7 @@ export class DiceEngine {
       totalRequested += amt;
     }
 
-    const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.DICE_POOL);
+    const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.DICE_POOL);
     if (!poolWallet) {
       throw new Error('Dice Game Pool is unavailable');
     }
@@ -356,7 +356,7 @@ export class DiceEngine {
     }
 
     // Deduct total bet atomically into DICE_POOL
-    await backendWalletBridge.executeTransfer({
+    await backendWalletService.executeTransfer({
       sourceWalletId: userWallet.id,
       targetWalletId: SYSTEM_WALLETS.DICE_POOL,
       amount: totalRequested.toString(),
@@ -406,7 +406,7 @@ export class DiceEngine {
       round: this.getPublicRoundState(),
     });
 
-    const updatedWallet = await backendWalletBridge.getWalletByUserId(params.userId, params.userRole);
+    const updatedWallet = await backendWalletService.getWalletByUserId(params.userId, params.userRole);
 
     const response = {
       success: true,

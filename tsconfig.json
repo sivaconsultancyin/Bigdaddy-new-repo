@@ -25,9 +25,5 @@
     },
     "allowImportingTsExtensions": true,
     "noEmit": true
-  },
-  "exclude": [
-    "supabase/functions/**",
-    "supabase/archive/**"
-  ]
+  }
 }

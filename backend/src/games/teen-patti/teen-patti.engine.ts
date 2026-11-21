@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { TransactionType, UserRole } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
-import { backendWalletBridge } from '../../services/supabaseBridge';
+import { backendWalletService } from '../../services/wallet.service';
 import {
   Card,
   HandEvaluation,
@@ -120,7 +120,7 @@ export class TeenPattiEngine {
   }
 
   public async getPublicState(userId?: string) {
-    const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.TEEN_PATTI_POOL);
+    const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.TEEN_PATTI_POOL);
     return {
       game: 'teen-patti',
       name: 'Teen Patti Royal (Player vs Dealer)',
@@ -149,7 +149,7 @@ export class TeenPattiEngine {
       return this.idempotencyResults.get(params.idempotencyKey);
     }
 
-    const userWallet = await backendWalletBridge.getWalletByUserId(params.userId, params.userRole);
+    const userWallet = await backendWalletService.getWalletByUserId(params.userId, params.userRole);
     if (!userWallet) {
       throw new Error('User wallet not found');
     }
@@ -164,7 +164,7 @@ export class TeenPattiEngine {
       throw new Error(`Insufficient balance for boot amount ₹${bootAmount}`);
     }
 
-    const poolWalletCheck = await backendWalletBridge.getWallet(SYSTEM_WALLETS.TEEN_PATTI_POOL);
+    const poolWalletCheck = await backendWalletService.getWallet(SYSTEM_WALLETS.TEEN_PATTI_POOL);
     if (!poolWalletCheck || BigInt(poolWalletCheck.balance) < BigInt(bootAmount)) {
       throw new Error('Teen Patti Game Pool liquidity is currently low. Please contact Admin.');
     }
@@ -174,7 +174,7 @@ export class TeenPattiEngine {
       ? `TP_BOOT_${params.idempotencyKey}`
       : `tp-boot-${params.userId}-${crypto.randomUUID()}`;
 
-    await backendWalletBridge.executeTransfer({
+    await backendWalletService.executeTransfer({
       sourceWalletId: userWallet.id,
       targetWalletId: SYSTEM_WALLETS.TEEN_PATTI_POOL,
       amount: bootAmount.toString(),
@@ -224,8 +224,8 @@ export class TeenPattiEngine {
 
     this.activeTables.set(params.userId, table);
 
-    const updatedWallet = await backendWalletBridge.getWalletByUserId(params.userId, params.userRole);
-    const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.TEEN_PATTI_POOL);
+    const updatedWallet = await backendWalletService.getWalletByUserId(params.userId, params.userRole);
+    const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.TEEN_PATTI_POOL);
     const sanitized = this.sanitizeTableForClient(table, params.userId);
 
     this.emit('teen_patti:round_started', {
@@ -275,7 +275,7 @@ export class TeenPattiEngine {
       throw new Error('Invalid move state');
     }
 
-    const userWallet = await backendWalletBridge.getWalletByUserId(params.userId, params.userRole);
+    const userWallet = await backendWalletService.getWalletByUserId(params.userId, params.userRole);
     if (!userWallet) {
       throw new Error('User wallet not found');
     }
@@ -300,7 +300,7 @@ export class TeenPattiEngine {
       this.recordHistory(table);
 
       const sanitized = this.sanitizeTableForClient(table, params.userId, true);
-      const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.TEEN_PATTI_POOL);
+      const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.TEEN_PATTI_POOL);
       this.emit('teen_patti:round_settled', { userId: params.userId, table: sanitized });
 
       const result = {
@@ -330,7 +330,7 @@ export class TeenPattiEngine {
         throw new Error('Insufficient balance for Chaal');
       }
 
-      const poolWalletCheck = await backendWalletBridge.getWallet(SYSTEM_WALLETS.TEEN_PATTI_POOL);
+      const poolWalletCheck = await backendWalletService.getWallet(SYSTEM_WALLETS.TEEN_PATTI_POOL);
       if (!poolWalletCheck || BigInt(poolWalletCheck.balance) < BigInt(table.pot + requestedAmount)) {
         throw new Error('Teen Patti Game Pool liquidity is currently low. Please contact Admin.');
       }
@@ -339,7 +339,7 @@ export class TeenPattiEngine {
         ? `TP_BET_${params.idempotencyKey}`
         : `tp-bet-${params.userId}-${crypto.randomUUID()}`;
 
-      await backendWalletBridge.executeTransfer({
+      await backendWalletService.executeTransfer({
         sourceWalletId: userWallet.id,
         targetWalletId: SYSTEM_WALLETS.TEEN_PATTI_POOL,
         amount: requestedAmount.toString(),
@@ -353,8 +353,8 @@ export class TeenPattiEngine {
       dealer.totalBet += requestedAmount;
       table.pot += requestedAmount * 2;
 
-      const updatedWallet = await backendWalletBridge.getWalletByUserId(params.userId, params.userRole);
-      const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.TEEN_PATTI_POOL);
+      const updatedWallet = await backendWalletService.getWalletByUserId(params.userId, params.userRole);
+      const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.TEEN_PATTI_POOL);
       const sanitized = this.sanitizeTableForClient(table, params.userId);
 
       this.emit('teen_patti:bet_placed', {
@@ -395,7 +395,7 @@ export class TeenPattiEngine {
 
       if (playerWon) {
         try {
-          await backendWalletBridge.executeTransfer({
+          await backendWalletService.executeTransfer({
             sourceWalletId: SYSTEM_WALLETS.TEEN_PATTI_POOL,
             targetWalletId: userWallet.id,
             amount: table.pot.toString(),
@@ -411,8 +411,8 @@ export class TeenPattiEngine {
 
       this.recordHistory(table);
 
-      const updatedWallet = await backendWalletBridge.getWalletByUserId(params.userId, params.userRole);
-      const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.TEEN_PATTI_POOL);
+      const updatedWallet = await backendWalletService.getWalletByUserId(params.userId, params.userRole);
+      const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.TEEN_PATTI_POOL);
       const sanitized = this.sanitizeTableForClient(table, params.userId, true);
 
       this.emit('teen_patti:round_settled', { userId: params.userId, table: sanitized });

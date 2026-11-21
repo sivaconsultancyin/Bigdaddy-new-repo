@@ -5,23 +5,22 @@ import { allocatePoolSchema } from '../../../shared/src/schemas';
 import { TransactionType, UserRole } from '../../../shared/src/types';
 import { GAMES_CATALOG, SYSTEM_WALLETS } from '../../../shared/src/constants';
 import { BACKEND_GAME_MODULES } from '../games';
-import { backendWalletBridge } from '../services/supabaseBridge';
+import { backendWalletService } from '../services/wallet.service';
 
 export const gameRouter = Router();
 
 // GET /api/games/list
 gameRouter.get('/list', async (_req, res: Response) => {
-  const games = await backendWalletBridge.getGamesWithPoolBalances();
+  const games = await backendWalletService.getGamesWithPoolBalances();
   return res.json({ games });
 });
 
 // GET /api/games/engines
 gameRouter.get('/engines', async (_req, res: Response) => {
-  const games = await backendWalletBridge.getGamesWithPoolBalances();
+  const games = await backendWalletService.getGamesWithPoolBalances();
   const byCode = new Map(games.map((g) => [g.code, g]));
   return res.json({
     runningInBackend: true,
-    supabaseWalletConnected: backendWalletBridge.isSupabaseConnected,
     serverTime: new Date().toISOString(),
     engines: BACKEND_GAME_MODULES.map((mod) =>
       mod.getEngineStatus(byCode.get(mod.code)?.poolBalance ?? '0')
@@ -50,7 +49,7 @@ gameRouter.post(
     try {
       const idempotencyKey =
         req.header('Idempotency-Key')?.trim() || `POOL_ALLOC_${gameId}_${Date.now()}`;
-      const tx = await backendWalletBridge.executeTransfer({
+      const tx = await backendWalletService.executeTransfer({
         sourceWalletId: SYSTEM_WALLETS.TREASURY,
         targetWalletId: gameCatalogEntry.poolWalletId,
         amount,
@@ -73,7 +72,7 @@ gameRouter.post(
       return res.json({
         message: `Successfully allocated ${amount} tokens to game pool`,
         transaction: tx,
-        games: await backendWalletBridge.getGamesWithPoolBalances(),
+        games: await backendWalletService.getGamesWithPoolBalances(),
       });
     } catch (err: any) {
       return res.status(400).json({ error: err.message });
@@ -88,7 +87,7 @@ gameRouter.post(
   requireRole(UserRole.OWNER),
   async (req: AuthenticatedRequest, res: Response) => {
     const rawCode = String(req.params.gameCode || '').trim().toLowerCase().replace(/_/g, '-');
-    const games = await backendWalletBridge.getGamesWithPoolBalances();
+    const games = await backendWalletService.getGamesWithPoolBalances();
     const game = games.find((g) => g.code === rawCode);
     if (!game) {
       return res.status(404).json({ error: 'Game not found' });

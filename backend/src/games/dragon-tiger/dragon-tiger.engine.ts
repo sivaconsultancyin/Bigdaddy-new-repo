@@ -7,7 +7,7 @@ import {
   DragonTigerHistoryItem,
 } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
-import { backendWalletBridge } from '../../services/supabaseBridge';
+import { backendWalletService } from '../../services/wallet.service';
 import {
   Card,
   createDeck,
@@ -170,7 +170,7 @@ export class DragonTigerEngine {
     this.currentRound.winner = this.roundWinner;
 
     const winners: any[] = [];
-    const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.DRAGON_TIGER_POOL).catch(() => null);
+    const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.DRAGON_TIGER_POOL).catch(() => null);
 
     for (const bet of this.currentBets.values()) {
       let won = false;
@@ -211,10 +211,10 @@ export class DragonTigerEngine {
 
         // Atomic payout from DRAGON_TIGER_POOL to human player wallet
         if (!bet.userId.startsWith('sim-')) {
-          const userWallet = await backendWalletBridge.getWalletByUserId(bet.userId, UserRole.PLAYER).catch(() => null);
+          const userWallet = await backendWalletService.getWalletByUserId(bet.userId, UserRole.PLAYER).catch(() => null);
           if (userWallet && poolWallet) {
             try {
-              await backendWalletBridge.executeTransfer({
+              await backendWalletService.executeTransfer({
                 sourceWalletId: SYSTEM_WALLETS.DRAGON_TIGER_POOL,
                 targetWalletId: userWallet.id,
                 amount: payoutNum.toString(),
@@ -244,7 +244,7 @@ export class DragonTigerEngine {
     });
     if (this.history.length > 20) this.history.pop();
 
-    const updatedPoolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.DRAGON_TIGER_POOL).catch(() => null);
+    const updatedPoolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.DRAGON_TIGER_POOL).catch(() => null);
 
     this.emit('dragon_tiger:round_result', {
       round: this.getPublicRoundState(),
@@ -275,7 +275,7 @@ export class DragonTigerEngine {
       throw new Error('Betting is closed for this round. Please wait for the next round.');
     }
 
-    const userWallet = await backendWalletBridge.getWalletByUserId(params.userId, params.userRole);
+    const userWallet = await backendWalletService.getWalletByUserId(params.userId, params.userRole);
     if (!userWallet) throw new Error('User wallet not found');
 
     let totalRequested = 0n;
@@ -289,7 +289,7 @@ export class DragonTigerEngine {
       totalRequested += amt;
     }
 
-    const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.DRAGON_TIGER_POOL);
+    const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.DRAGON_TIGER_POOL);
     if (!poolWallet) {
       throw new Error('Dragon Tiger Game Pool is unavailable');
     }
@@ -322,7 +322,7 @@ export class DragonTigerEngine {
     }
 
     // Deduct total bet atomically into DRAGON_TIGER_POOL
-    await backendWalletBridge.executeTransfer({
+    await backendWalletService.executeTransfer({
       sourceWalletId: userWallet.id,
       targetWalletId: SYSTEM_WALLETS.DRAGON_TIGER_POOL,
       amount: totalRequested.toString(),
@@ -380,7 +380,7 @@ export class DragonTigerEngine {
       round: this.getPublicRoundState(),
     });
 
-    const updatedWallet = await backendWalletBridge.getWalletByUserId(params.userId, params.userRole);
+    const updatedWallet = await backendWalletService.getWalletByUserId(params.userId, params.userRole);
 
     const response = {
       success: true,

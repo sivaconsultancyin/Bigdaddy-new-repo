@@ -3,17 +3,17 @@ import { andarBaharEngine } from './andar-bahar.engine';
 import { authenticateJWT, AuthenticatedRequest } from '../../middleware/auth.middleware';
 import { UserRole } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
-import { backendWalletBridge } from '../../services/supabaseBridge';
+import { backendWalletService } from '../../services/wallet.service';
 
 export const andarBaharRouter = Router();
 
 // GET /api/games/andar-bahar/state
 andarBaharRouter.get('/state', async (req, res: Response) => {
-  const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.ANDAR_BAHAR_POOL);
+  const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.ANDAR_BAHAR_POOL);
   const authHeader = req.headers.authorization;
   let myBets: any[] = [];
   if (authHeader?.startsWith('Bearer ')) {
-    const payload = await backendWalletBridge.verifySessionToken(authHeader.slice(7));
+    const payload = await backendWalletService.verifySessionToken(authHeader.slice(7));
     if (payload?.id) {
       myBets = andarBaharEngine
         .getCurrentRoundBets()
@@ -56,7 +56,7 @@ andarBaharRouter.post('/bet', authenticateJWT, async (req: AuthenticatedRequest,
       idempotencyKey,
     });
 
-    const poolWallet = await backendWalletBridge.getWallet(SYSTEM_WALLETS.ANDAR_BAHAR_POOL);
+    const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.ANDAR_BAHAR_POOL);
 
     return res.json({
       ...result,

@@ -4,10 +4,8 @@ import {
   AppConfigInfo,
   AppMode,
   AdminPaymentInfo,
-  TransactionType,
 } from '../../../shared/src/types';
-import { GAMES_CATALOG, SYSTEM_WALLETS } from '../../../shared/src/constants';
-import { walletService } from '../services/supabaseWallet';
+import { GAMES_CATALOG } from '../../../shared/src/constants';
 import { randomId } from '../utils/rng';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api';
@@ -70,14 +68,6 @@ const DEFAULT_DIRECTORY_USERS: LocalDirectoryUser[] = [
     updatedAt: '2026-01-01T00:00:00.000Z',
   },
 ];
-
-const DEFAULT_PASSWORDS: Record<string, string> = {
-  owner: 'Owner@1234',
-  superadmin_alpha: 'SuperAdmin@1234',
-  admin_bravo: 'Admin@1234',
-  player_charlie: 'Player@1234',
-  testplayer: 'Test@1234',
-};
 
 export class ApiRequestError extends Error {
   constructor(public readonly status: number, message: string) {
@@ -245,77 +235,34 @@ export class ApiClient {
     }
   }
 
-  // Config Info (checks Render backend /config and reports Supabase HTTPS auth/wallet status)
+  // Config Info
   public static async getConfig(): Promise<AppConfigInfo> {
     try {
-      if (typeof window !== 'undefined' && !window.location.protocol.startsWith('http')) {
-        throw new Error('APK local WebView');
-      }
-      const cfg = await this.request<AppConfigInfo>('/config');
-      return {
-        ...cfg,
-        databaseConnected: cfg.databaseConnected || walletService.isSupabaseConfigured,
-        authProvider: walletService.isSupabaseConfigured ? 'SUPABASE_HTTPS' : cfg.authProvider,
-      };
+      return await this.request<AppConfigInfo>('/config');
     } catch {
       return {
-        mode: walletService.isSupabaseConfigured ? AppMode.PRODUCTION : AppMode.DEVELOPMENT_PREVIEW,
-        isSimulated: !walletService.isSupabaseConfigured,
-        databaseConnected: walletService.isSupabaseConfigured,
-        authProvider: walletService.isSupabaseConfigured ? 'SUPABASE_HTTPS' : 'SIMULATED_LOCAL',
+        mode: AppMode.DEVELOPMENT_PREVIEW,
+        isSimulated: true,
+        databaseConnected: true,
+        authProvider: 'SIMULATED_LOCAL',
         version: '2.0.0',
       };
     }
   }
 
-  // Auth — Strictly Supabase HTTPS when configured; local Render Express fallback in preview mode
+  // Auth — Direct Express / Render Backend API
   public static async login(credentials: { username: string; password: string }) {
-    if (walletService.isSupabaseConfigured) {
-      const res = await walletService.loginWithSupabase(credentials);
-      if (res?.user) {
-        this.setCurrentSessionUser(res.user);
-      }
-      return res;
+    const res = await this.request('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(credentials),
+    });
+    if (res?.user) {
+      this.setCurrentSessionUser(res.user);
     }
-
-    const cleanUsername = String(credentials.username || '').trim().toLowerCase();
-    try {
-      if (typeof window !== 'undefined' && window.location.protocol.startsWith('http')) {
-        const res = await this.request('/auth/login', {
-          method: 'POST',
-          body: JSON.stringify(credentials),
-        });
-        if (res?.user) {
-          this.setCurrentSessionUser(res.user);
-          return res;
-        }
-      }
-    } catch (err) {
-      if (err instanceof ApiRequestError && (err.status === 401 || err.status === 403)) {
-        throw err;
-      }
-    }
-
-    // Offline fallback only if HTTP backend is unreachable
-    const localUser = DEFAULT_DIRECTORY_USERS.find(
-      (u) => u.username.toLowerCase() === cleanUsername
-    );
-    const expectedPass = localUser ? DEFAULT_PASSWORDS[localUser.username] : undefined;
-    if (!localUser || expectedPass !== credentials.password) {
-      throw new Error('Invalid username or password');
-    }
-
-    const token = `apk-session-${localUser.id}-${Date.now()}`;
-    this.setCurrentSessionUser(localUser);
-    const wallet = await walletService.getWalletByUserId(localUser.id, localUser.role);
-    return { token, user: localUser, wallet };
+    return res;
   }
 
   public static async logout(): Promise<void> {
-    const token = this.getToken();
-    if (token && walletService.isSupabaseConfigured) {
-      await walletService.logoutWithSupabase(token);
-    }
     this.clearToken();
   }
 
@@ -325,15 +272,14 @@ export class ApiClient {
     password: string;
     referralCode: string;
   }) {
-    if (walletService.isSupabaseConfigured) {
-      const res = await walletService.registerReferralWithSupabase(payload);
-      if (res?.user) this.setCurrentSessionUser(res.user);
-      return res;
-    }
-    return this.request('/auth/register-referral', {
+    const res = await this.request('/auth/register-referral', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+    if (res?.user) {
+      this.setCurrentSessionUser(res.user);
+    }
+    return res;
   }
 
   public static async createUser(payload: {
@@ -343,11 +289,6 @@ export class ApiClient {
     role: string;
     initialTokens?: string;
   }) {
-    if (walletService.isSupabaseConfigured) {
-      const token = this.getToken();
-      if (!token) throw new Error('AUTH_REQUIRED');
-      return walletService.createUserWithSupabase(token, payload);
-    }
     return this.request('/auth/create-user', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -355,47 +296,14 @@ export class ApiClient {
   }
 
   public static async getMe() {
-    const token = this.getToken();
-    if (walletService.isSupabaseConfigured) {
-      if (!token) throw new Error('AUTH_REQUIRED');
-      const data = await walletService.verifySessionWithSupabase(token);
-      if (data?.user) {
-        this.setCurrentSessionUser(data.user);
-      }
-      return data;
+    const data = await this.request('/auth/me');
+    if (data?.user) {
+      this.setCurrentSessionUser(data.user);
     }
-
-    const cachedUser = this.getCurrentSessionUser();
-    if (token?.startsWith('apk-session-') && cachedUser) {
-      const wallet = await walletService.getWalletByUserId(cachedUser.id, cachedUser.role);
-      return { user: cachedUser, wallet };
-    }
-
-    try {
-      const data = await this.request('/auth/me');
-      if (data?.user) {
-        this.setCurrentSessionUser(data.user);
-      }
-      return data;
-    } catch (err) {
-      if (err instanceof ApiRequestError && (err.status === 401 || err.status === 403)) {
-        throw err;
-      }
-      if (cachedUser) {
-        const wallet = await walletService.getWalletByUserId(cachedUser.id, cachedUser.role);
-        return { user: cachedUser, wallet };
-      }
-      throw err;
-    }
+    return data;
   }
 
   public static async getUsers() {
-    if (walletService.isSupabaseConfigured) {
-      const token = this.getToken();
-      if (!token) throw new Error('AUTH_REQUIRED');
-      return walletService.getUsersWithSupabase(token);
-    }
-
     try {
       return await this.request('/auth/users');
     } catch {
@@ -403,54 +311,16 @@ export class ApiClient {
     }
   }
 
-  // =========================================================================
-  // WALLETS & LEDGER — Strictly Supabase HTTPS when configured (local Render fallback otherwise)
-  // =========================================================================
-
+  // Wallets & Ledger — Express / Render Backend API
   public static async getMyWallet() {
-    if (walletService.isSupabaseConfigured) {
-      const user = this.requireCurrentUser();
-      const wallet = await walletService.getWalletByUserId(user.id, user.role);
-      if (!wallet) {
-        throw new Error('Wallet not found in Supabase');
-      }
-      return { wallet };
-    }
-
-    try {
-      return await this.request('/wallet/my-wallet');
-    } catch {
-      const user = this.requireCurrentUser();
-      const wallet = await walletService.getWalletByUserId(user.id, user.role);
-      if (!wallet) throw new Error('Wallet not found');
-      return { wallet };
-    }
+    return this.request('/wallet/my-wallet');
   }
 
   public static async getSupplySummary() {
-    if (walletService.isSupabaseConfigured) {
-      return walletService.getSupplySummary();
-    }
-    try {
-      return await this.request('/wallet/summary');
-    } catch {
-      return walletService.getSupplySummary();
-    }
+    return this.request('/wallet/summary');
   }
 
   public static async getLedger() {
-    if (walletService.isSupabaseConfigured) {
-      const user = this.requireCurrentUser();
-      if (user.role === UserRole.OWNER) {
-        const entries = await walletService.getLedger(undefined, 100);
-        return { entries };
-      }
-      const wallet = await walletService.getWalletByUserId(user.id, user.role);
-      if (!wallet) return { entries: [] };
-      const entries = await walletService.getLedger(wallet.id, 50);
-      return { entries };
-    }
-
     try {
       return await this.request('/wallet/ledger');
     } catch {
@@ -467,37 +337,6 @@ export class ApiClient {
     const operation = `wallet-transfer:${sender.id}:${JSON.stringify(payload)}`;
     const idempotencyKey = await this.pendingKey(operation, 'TRANSFER');
 
-    if (walletService.isSupabaseConfigured) {
-      const senderWallet = await walletService.getWalletByUserId(sender.id, sender.role);
-      const targetWallet = await walletService.getWalletByUserId(payload.recipientId);
-      if (!senderWallet || !targetWallet) {
-        throw new Error('Wallets not available in Supabase');
-      }
-
-      const tx = await walletService.executeTransfer({
-        sourceWalletId: senderWallet.id,
-        targetWalletId: targetWallet.id,
-        amount: String(payload.amount),
-        type:
-          sender.role === UserRole.OWNER
-            ? TransactionType.TREASURY_TO_ROLE
-            : sender.role === UserRole.SUPER_ADMIN
-            ? TransactionType.ROLE_TO_ROLE
-            : TransactionType.ROLE_TO_PLAYER,
-        idempotencyKey,
-        description: `Transfer from ${sender.username}: ${payload.note || ''}`.trim(),
-        metadata: { senderId: sender.id, recipientId: payload.recipientId, note: payload.note },
-      });
-
-      this.clearPendingKey(operation);
-      const updatedSenderWallet = await walletService.getWallet(senderWallet.id);
-      return {
-        message: `Successfully transferred ${payload.amount} tokens`,
-        transaction: tx,
-        senderWallet: updatedSenderWallet,
-      };
-    }
-
     const res = await this.request('/wallet/transfer', {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
@@ -509,11 +348,6 @@ export class ApiClient {
 
   // Token Requests
   public static async createTokenRequest(payload: { amount: string; note?: string; proofScreenshot?: string }) {
-    if (walletService.isSupabaseConfigured) {
-      const token = this.getToken();
-      if (!token) throw new Error('AUTH_REQUIRED');
-      return walletService.createTokenRequestWithSupabase(token, payload);
-    }
     return this.request('/requests/create', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -521,11 +355,6 @@ export class ApiClient {
   }
 
   public static async getTokenRequests() {
-    if (walletService.isSupabaseConfigured) {
-      const token = this.getToken();
-      if (!token) return { requests: [] };
-      return walletService.listTokenRequestsWithSupabase(token);
-    }
     try {
       return await this.request('/requests/list');
     } catch {
@@ -534,11 +363,6 @@ export class ApiClient {
   }
 
   public static async approveTokenRequest(id: string, payload?: { decisionNote?: string }) {
-    if (walletService.isSupabaseConfigured) {
-      const token = this.getToken();
-      if (!token) throw new Error('AUTH_REQUIRED');
-      return walletService.approveTokenRequestWithSupabase(token, id, payload?.decisionNote);
-    }
     return this.request(`/requests/${id}/approve`, {
       method: 'POST',
       body: JSON.stringify(payload || {}),
@@ -546,11 +370,6 @@ export class ApiClient {
   }
 
   public static async rejectTokenRequest(id: string, payload?: { decisionNote?: string }) {
-    if (walletService.isSupabaseConfigured) {
-      const token = this.getToken();
-      if (!token) throw new Error('AUTH_REQUIRED');
-      return walletService.rejectTokenRequestWithSupabase(token, id, payload?.decisionNote);
-    }
     return this.request(`/requests/${id}/reject`, {
       method: 'POST',
       body: JSON.stringify(payload || {}),
@@ -559,11 +378,6 @@ export class ApiClient {
 
   // Admin Payment Details (UPI & QR Photo)
   public static async getAdminPaymentInfo(): Promise<AdminPaymentInfo> {
-    if (walletService.isSupabaseConfigured) {
-      const token = this.getToken();
-      if (!token) throw new Error('AUTH_REQUIRED');
-      return walletService.getAdminPaymentInfoWithSupabase(token);
-    }
     try {
       return await this.request('/auth/admin-payment-info');
     } catch {
@@ -583,18 +397,13 @@ export class ApiClient {
     upiQrCode?: string;
     paymentAccountName?: string;
   }): Promise<{ message: string; user: User }> {
-    if (walletService.isSupabaseConfigured) {
-      const token = this.getToken();
-      if (!token) throw new Error('AUTH_REQUIRED');
-      return walletService.updatePaymentDetailsWithSupabase(token, payload);
-    }
     return this.request('/auth/payment-details', {
       method: 'PUT',
       body: JSON.stringify(payload),
     });
   }
 
-  // Games & Pools — Game engines live on Render backend; pool wallet transfers run via Supabase HTTPS when configured
+  // Games & Pools — Express / Render Backend API
   public static async getGames() {
     try {
       const data = await this.request<{ games: any[] }>('/games/list');
@@ -602,10 +411,15 @@ export class ApiClient {
         return data;
       }
     } catch {
-      // Fallback to Supabase wallet catalog if backend temporarily unreachable
+      // Fallback to static catalog if backend temporarily unreachable
     }
-    const games = await walletService.getGamesWithPoolBalances();
-    return { games };
+    return {
+      games: GAMES_CATALOG.map((g) => ({
+        ...g,
+        status: 'ACTIVE',
+        poolBalance: '2000000',
+      })),
+    };
   }
 
   public static async allocatePool(payload: { gameId?: string; gameCode?: string; amount: string }) {
@@ -622,28 +436,6 @@ export class ApiClient {
 
     const operation = `pool-allocation:${game.code}:${String(payload.amount).trim()}`;
     const idempotencyKey = await this.pendingKey(operation, `POOL_ALLOCATION_${game.code}`);
-
-    if (walletService.isSupabaseConfigured) {
-      const tx = await walletService.executeTransfer({
-        sourceWalletId: SYSTEM_WALLETS.TREASURY,
-        targetWalletId: game.poolWalletId,
-        amount: String(payload.amount).trim(),
-        type: TransactionType.POOL_ALLOCATION,
-        idempotencyKey,
-        description: `Owner pool allocation to ${game.name}`,
-        metadata: { gameId: game.id, gameCode: game.code, ownerId: owner.id },
-      });
-
-      this.clearPendingKey(operation);
-      const poolBalance = await walletService.getPoolBalance(game.poolWalletId);
-
-      return {
-        transactionId: tx.id,
-        poolBalance,
-        gameCode: game.code,
-        status: 'ACTIVE',
-      };
-    }
 
     const res = await this.request('/games/allocate-pool', {
       method: 'POST',

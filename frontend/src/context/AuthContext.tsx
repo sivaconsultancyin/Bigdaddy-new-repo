@@ -1,7 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { User, Wallet, AppConfigInfo } from '../../../shared/src/types';
 import { ApiClient } from '../api/client';
-import { walletService } from '../services/supabaseWallet';
 
 interface AuthContextType {
   user: User | null;
@@ -47,7 +46,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setAuthError('Your session has expired. Please sign in again.');
         return;
       }
-      console.warn('Could not refresh Supabase wallet:', message);
+      console.warn('Could not refresh wallet:', message);
     }
   }, []);
 
@@ -101,18 +100,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
     void initialize();
   }, [refreshUser]);
-
-  // Live subscription to Supabase WalletService updates (instant UI sync when APK game engines settle bets)
-  useEffect(() => {
-    const unsub = walletService.subscribe((event) => {
-      const active = userRef.current;
-      if (!active) return;
-      if (!event.userId || event.userId === active.id) {
-        void refreshWallet();
-      }
-    });
-    return unsub;
-  }, [refreshWallet]);
 
   const login = async (credentials: { username: string; password: string }) => {
     setAuthError(null);
