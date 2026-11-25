@@ -60,8 +60,11 @@ interface GameStateContextType {
     id?: string;
     roundNumber?: number;
     status: 'WAITING' | 'RUNNING' | 'CRASHED' | 'SETTLED';
+    waitingEndsAt?: number | null;
     startTime?: number;
     crashMultiplier?: number;
+    serverSeedHash?: string;
+    serverSeed?: string | null;
   };
   recentHistory: Array<{ roundNumber: number; crashMultiplier: number }>;
   // European Roulette live Render backend state
@@ -83,6 +86,8 @@ interface GameStateContextType {
   diceHistory: DiceHistoryItem[];
   diceLiveBets: DiceRoundBet[];
   lastEvent: { event: string; data: any } | null;
+  serverClockOffsetMs: number;
+  getServerNow: () => number;
 }
 
 const GameStateContext = createContext<GameStateContextType | undefined>(undefined);
@@ -154,10 +159,15 @@ function mapAviatorRound(round: any): GameStateContextType['roundState'] {
     id: round?.id ?? 'round-aviator-init',
     roundNumber: round?.roundNumber !== undefined ? Number(round.roundNumber) : undefined,
     status: (round?.status ?? 'WAITING') as 'WAITING' | 'RUNNING' | 'CRASHED' | 'SETTLED',
+    waitingEndsAt: round?.waitingEndsAt !== null && round?.waitingEndsAt !== undefined
+      ? Number(round.waitingEndsAt)
+      : null,
     startTime: round?.startedAt ? new Date(round.startedAt).getTime() : undefined,
     crashMultiplier: round?.crashMultiplier !== null && round?.crashMultiplier !== undefined
       ? Number(round.crashMultiplier)
       : undefined,
+    serverSeedHash: typeof round?.serverSeedHash === 'string' ? round.serverSeedHash : undefined,
+    serverSeed: typeof round?.serverSeed === 'string' ? round.serverSeed : null,
   };
 }
 
@@ -181,7 +191,7 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const userRef = useRef(user);
   userRef.current = user;
 
-  // All 6 casino game engines, auth, and double-entry wallet ledger run on the Render Express backend.
+  // All 5 casino game engines, auth, and double-entry wallet ledger run on the Render Express backend.
   const [isConnected, setIsConnected] = useState(false);
   const [apiHealth, setApiHealth] = useState<'checking' | 'online' | 'degraded' | 'offline'>('checking');
   const [apiLastCheckedAt, setApiLastCheckedAt] = useState<number | null>(null);
@@ -197,11 +207,16 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [realtimeSequenceGapCount] = useState(0);
   const [realtimeStaleEventCount, setRealtimeStaleEventCount] = useState(0);
   const [pollingFallbackCount, setPollingFallbackCount] = useState(0);
-  const [realtimeReconnectCount] = useState(0);
+  const [realtimeReconnectCount, setRealtimeReconnectCount] = useState(0);
+  const [serverClockOffsetMs, setServerClockOffsetMs] = useState(0);
+  const serverClockOffsetRef = useRef(0);
+  const wsConnectedRef = useRef(false);
+  const lastWsMessageAtRef = useRef(0);
 
   const [multiplier, setMultiplier] = useState<number>(1.0);
   const [authoritativeMultiplier, setAuthoritativeMultiplier] = useState<number>(1.0);
   const displayedMultiplierRef = useRef<number>(1.0);
+  const localFlightOriginPerfRef = useRef<number | null>(null);
   const lastAuthoritativeMultiplierRef = useRef<{ value: number; at: number; roundId: string | null }>({
     value: 1.0,
     at: Date.now(),
@@ -248,6 +263,28 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const emittedRouletteResultRef = useRef<string | null>(null);
   const prevAviatorCashedCountRef = useRef<number>(0);
 
+  const getServerNow = useCallback(() => Date.now() + serverClockOffsetRef.current, []);
+
+  const updateServerClockOffset = useCallback((rawServerTime: unknown) => {
+    if (rawServerTime === undefined || rawServerTime === null) return;
+    const serverMs =
+      typeof rawServerTime === 'number'
+        ? rawServerTime
+        : new Date(String(rawServerTime)).getTime();
+    if (!Number.isFinite(serverMs) || serverMs <= 0) return;
+
+    const measuredOffset = serverMs - Date.now();
+    // Ignore obvious jitter when already aligned, smoothly converge otherwise
+    if (Math.abs(measuredOffset - serverClockOffsetRef.current) > 150) {
+      const nextOffset =
+        serverClockOffsetRef.current === 0
+          ? measuredOffset
+          : Math.round(serverClockOffsetRef.current * 0.6 + measuredOffset * 0.4);
+      serverClockOffsetRef.current = nextOffset;
+      setServerClockOffsetMs(nextOffset);
+    }
+  }, []);
+
   const addRouletteHistoryItem = useCallback(
     (item: { number: number; color: 'red' | 'black' | 'green'; timestamp?: string }) => {
       setRouletteHistory((prev) => {
@@ -287,6 +324,328 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, []);
 
+  const applyAviatorPayload = useCallback(
+    (data: any, latencyMs = 0) => {
+      if (!data?.round) return;
+      const rawRound = data.round;
+      updateServerClockOffset(data.serverTime ?? rawRound.serverTime);
+
+      const mappedRound = mapAviatorRound(rawRound);
+      const bets = Array.isArray(data.bets) ? data.bets : [];
+      const incomingHistory = Array.isArray(data.history)
+        ? data.history.map((h: any) => ({
+            roundNumber: Number(h.roundNumber),
+            crashMultiplier: Number(h.crashMultiplier),
+          }))
+        : null;
+
+      const incomingRound = {
+        id: mappedRound.id,
+        roundNumber: Number(mappedRound.roundNumber ?? 0),
+        status: mappedRound.status,
+      };
+      const currentRound = latestObservedRoundRef.current ?? roundStateRef.current;
+
+      if (isNewerRoundSnapshot(incomingRound, currentRound)) {
+        latestObservedRoundRef.current = incomingRound;
+        setRoundState(mappedRound);
+
+        const incomingMultiplier = Number(
+          ['CRASHED', 'SETTLED'].includes(mappedRound.status)
+            ? rawRound.crashMultiplier ?? rawRound.multiplier ?? 1
+            : rawRound.multiplier ?? 1
+        );
+        const prevMult = lastAuthoritativeMultiplierRef.current;
+        const sameRunningRound = mappedRound.status === 'RUNNING' && prevMult?.roundId === mappedRound.id;
+        const safeMultiplier = sameRunningRound
+          ? Math.max(incomingMultiplier, prevMult?.value ?? incomingMultiplier)
+          : incomingMultiplier;
+
+        lastAuthoritativeMultiplierRef.current = {
+          value: safeMultiplier,
+          at: Date.now(),
+          roundId: mappedRound.id ?? null,
+        };
+
+        if (mappedRound.status === 'RUNNING') {
+          const serverNowMs = rawRound.serverTime
+            ? new Date(rawRound.serverTime).getTime()
+            : data.serverTime
+            ? Number(data.serverTime)
+            : getServerNow();
+          const startedAtMs = rawRound.startedAt ? new Date(rawRound.startedAt).getTime() : serverNowMs;
+          const elapsedFromServerMs = Math.max(0, serverNowMs - startedAtMs);
+          const elapsedFromMultMs =
+            safeMultiplier > 1.0 ? Math.max(0, (Math.log(safeMultiplier) / 0.06) * 1000) : elapsedFromServerMs;
+          const syncedOriginPerf = performance.now() - Math.max(elapsedFromServerMs, elapsedFromMultMs) - latencyMs * 0.5;
+          if (localFlightOriginPerfRef.current === null) {
+            localFlightOriginPerfRef.current = syncedOriginPerf;
+          } else {
+            localFlightOriginPerfRef.current =
+              localFlightOriginPerfRef.current * 0.75 + syncedOriginPerf * 0.25;
+          }
+        } else {
+          localFlightOriginPerfRef.current = null;
+        }
+
+        setAuthoritativeMultiplier(safeMultiplier);
+        notifyWalletSettlement('aviator', mappedRound.id, mappedRound.status);
+      } else {
+        setRealtimeStaleEventCount((c) => c + 1);
+      }
+
+      const cashedOutCount = bets.filter((b: any) => b.status === 'WON' || b.status === 'CASHED_OUT').length;
+      if (cashedOutCount > prevAviatorCashedCountRef.current && userRef.current) {
+        void refreshWallet();
+      }
+      prevAviatorCashedCountRef.current = mappedRound.status === 'WAITING' ? 0 : cashedOutCount;
+
+      if (incomingHistory) {
+        setRecentHistory(incomingHistory.slice(0, 20));
+      }
+      setLastEvent({
+        event: 'production:crash_state',
+        data: { round: mappedRound, bets, history: incomingHistory ?? [] },
+      });
+    },
+    [getServerNow, notifyWalletSettlement, refreshWallet, updateServerClockOffset]
+  );
+
+  const applyRoulettePayload = useCallback(
+    (data: any) => {
+      if (!data?.round) return;
+      updateServerClockOffset(data.serverTime);
+
+      const round = mapRouletteRound(data.round);
+      const history = Array.isArray(data.history)
+        ? data.history.map((item: any) => ({
+            number: Number(item?.result?.number ?? item?.number ?? 0),
+            color: (item?.result?.color ?? item?.color ?? 'green') as 'red' | 'black' | 'green',
+            timestamp: item?.timestamp,
+          }))
+        : [];
+      const bets: RouletteBetFeedItem[] = Array.isArray(data.allBets)
+        ? data.allBets.map((b: any) => ({
+            id: String(b.id),
+            username: b.username || 'Player',
+            type: String(b.type),
+            amount: String(b.amount),
+            numbers: Array.isArray(b.numbers) ? b.numbers : undefined,
+          }))
+        : [];
+
+      setRouletteRound(round);
+      setRouletteHistory(history);
+      setRouletteLiveBets(bets);
+
+      if (round.status === 'RESULT' && round.id && emittedRouletteResultRef.current !== round.id) {
+        emittedRouletteResultRef.current = round.id;
+        setLastEvent({
+          event: 'roulette:round_result',
+          data: {
+            round,
+            winningNumber: round.winningNumber,
+            color: round.color,
+            history,
+          },
+        });
+        notifyWalletSettlement('roulette', round.id, round.status);
+      }
+    },
+    [notifyWalletSettlement, updateServerClockOffset]
+  );
+
+  const applyDicePayload = useCallback(
+    (data: any) => {
+      if (!data?.round) return;
+      updateServerClockOffset(data.serverTime);
+      setDiceRound(data.round);
+      if (Array.isArray(data.history)) {
+        setDiceHistory(data.history);
+      }
+      if (Array.isArray(data.allBets)) {
+        setDiceLiveBets(data.allBets);
+      }
+      if (data.round.status === 'RESULT') {
+        notifyWalletSettlement('dice', data.round.id, data.round.status);
+      }
+    },
+    [notifyWalletSettlement, updateServerClockOffset]
+  );
+
+  const applyDragonTigerPayload = useCallback(
+    (data: any) => {
+      if (!data?.round) return;
+      updateServerClockOffset(data.serverTime);
+      setDragonTigerRound(data.round);
+      if (Array.isArray(data.history)) {
+        setDragonTigerHistory(data.history);
+      }
+      if (Array.isArray(data.allBets)) {
+        setDragonTigerLiveBets(data.allBets);
+      }
+      if (userRef.current?.id && Array.isArray(data.myBets)) {
+        setDragonTigerMyBets(data.myBets);
+      }
+      if (data.round.status === 'RESULT') {
+        notifyWalletSettlement('dragonTiger', data.round.id, data.round.status);
+      }
+    },
+    [notifyWalletSettlement, updateServerClockOffset]
+  );
+
+  const applyAndarBaharPayload = useCallback(
+    (data: any) => {
+      if (!data?.round) return;
+      updateServerClockOffset(data.serverTime);
+      setAndarBaharRound(data.round);
+      if (Array.isArray(data.history)) {
+        setAndarBaharHistory(data.history);
+      }
+      if (Array.isArray(data.allBets)) {
+        setAndarBaharLiveBets(data.allBets);
+      }
+      if (data.round.status === 'RESULT') {
+        notifyWalletSettlement('andarBahar', data.round.id, data.round.status);
+      }
+    },
+    [notifyWalletSettlement, updateServerClockOffset]
+  );
+
+  // Real-time WebSocket connection (/ws) so all players stay locked onto the exact same server round
+  useEffect(() => {
+    let active = true;
+    let socket: WebSocket | null = null;
+    let reconnectTimer: number | null = null;
+    let pingTimer: number | null = null;
+    let reconnectAttempt = 0;
+
+    const clearTimers = () => {
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      if (pingTimer !== null) {
+        window.clearInterval(pingTimer);
+        pingTimer = null;
+      }
+    };
+
+    const connect = () => {
+      if (!active) return;
+      clearTimers();
+
+      let wsUrl: string;
+      try {
+        wsUrl = ApiClient.getWebSocketUrl();
+      } catch {
+        return;
+      }
+
+      try {
+        socket = new WebSocket(wsUrl);
+      } catch {
+        const backoff = Math.min(5000, 1000 * Math.pow(1.5, reconnectAttempt));
+        reconnectAttempt += 1;
+        reconnectTimer = window.setTimeout(connect, backoff);
+        return;
+      }
+
+      socket.onopen = () => {
+        if (!active) {
+          socket?.close();
+          return;
+        }
+        wsConnectedRef.current = true;
+        lastWsMessageAtRef.current = Date.now();
+        reconnectAttempt = 0;
+        setIsConnected(true);
+        setIsRealtimeConnected(true);
+
+        pingTimer = window.setInterval(() => {
+          if (socket && socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ type: 'ping' }));
+          }
+        }, 20_000);
+      };
+
+      socket.onmessage = (event) => {
+        if (!active) return;
+        lastWsMessageAtRef.current = Date.now();
+        try {
+          const msg = JSON.parse(String(event.data || '{}'));
+          if (msg.serverTime) {
+            updateServerClockOffset(msg.serverTime);
+          }
+
+          if (msg.type === 'pong') {
+            return;
+          }
+
+          const lag =
+            typeof msg.serverTime === 'number'
+              ? Math.max(0, Math.min(2000, Math.abs(Date.now() + serverClockOffsetRef.current - msg.serverTime)))
+              : undefined;
+          touchRoundSuccess(lag);
+
+          if (msg.type === 'sync:init') {
+            if (msg.aviator) applyAviatorPayload({ ...msg.aviator, serverTime: msg.serverTime }, lag ?? 0);
+            if (msg.roulette) applyRoulettePayload({ ...msg.roulette, serverTime: msg.serverTime });
+            if (msg.dice) applyDicePayload({ ...msg.dice, serverTime: msg.serverTime });
+            if (msg.dragonTiger) applyDragonTigerPayload({ ...msg.dragonTiger, serverTime: msg.serverTime });
+            if (msg.andarBahar) applyAndarBaharPayload({ ...msg.andarBahar, serverTime: msg.serverTime });
+          } else if (msg.type === 'aviator:update') {
+            applyAviatorPayload(msg, lag ?? 0);
+          } else if (msg.type === 'roulette:update') {
+            applyRoulettePayload(msg);
+          } else if (msg.type === 'dice:update') {
+            applyDicePayload(msg);
+          } else if (msg.type === 'dragon_tiger:update') {
+            applyDragonTigerPayload(msg);
+          } else if (msg.type === 'andar_bahar:update') {
+            applyAndarBaharPayload(msg);
+          }
+        } catch {
+          // Ignore malformed WS frame
+        }
+      };
+
+      socket.onclose = () => {
+        wsConnectedRef.current = false;
+        clearTimers();
+        if (!active) return;
+        setIsRealtimeConnected(false);
+        setRealtimeReconnectCount((c) => c + 1);
+        const backoff = Math.min(5000, 1000 * Math.pow(1.5, reconnectAttempt));
+        reconnectAttempt += 1;
+        reconnectTimer = window.setTimeout(connect, backoff);
+      };
+
+      socket.onerror = () => {
+        wsConnectedRef.current = false;
+      };
+    };
+
+    connect();
+
+    return () => {
+      active = false;
+      wsConnectedRef.current = false;
+      clearTimers();
+      if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
+        socket.close();
+      }
+    };
+  }, [
+    applyAndarBaharPayload,
+    applyAviatorPayload,
+    applyDicePayload,
+    applyDragonTigerPayload,
+    applyRoulettePayload,
+    touchRoundSuccess,
+    updateServerClockOffset,
+  ]);
+
   // Poll Render backend /health and /ready every 10 seconds
   useEffect(() => {
     let mounted = true;
@@ -308,7 +667,6 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (health?.status === 'ok' && ready?.ready !== false) {
           setApiHealth('online');
           setIsConnected(true);
-          setIsRealtimeConnected(true);
         } else {
           setApiHealth('degraded');
           setIsConnected(true);
@@ -317,9 +675,11 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (!mounted) return;
         setApiLastCheckedAt(Date.now());
         setApiHealth('offline');
-        setIsConnected(false);
-        setIsRealtimeConnected(false);
-        setRoundDataStatus('offline');
+        if (!wsConnectedRef.current) {
+          setIsConnected(false);
+          setIsRealtimeConnected(false);
+          setRoundDataStatus('offline');
+        }
       } finally {
         inFlight = false;
       }
@@ -333,13 +693,16 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
   }, []);
 
-  // Fast Render backend poll for Aviator / Crash (every 300ms, overlap-guarded)
+  // HTTP fallback poll for Aviator / Crash (active when WebSocket is disconnected/stalled)
   useEffect(() => {
     let mounted = true;
     let inFlight = false;
 
-    const pollAviator = async () => {
+    const pollAviator = async (force = false) => {
       if (inFlight || !mounted) return;
+      if (!force && wsConnectedRef.current && Date.now() - lastWsMessageAtRef.current < 3000) {
+        return;
+      }
       inFlight = true;
       const startedAt = performance.now();
       try {
@@ -349,62 +712,7 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const latency = Math.round(performance.now() - startedAt);
         touchRoundSuccess(latency);
         setPollingFallbackCount((c) => c + 1);
-
-        const rawRound = data.round;
-        const mappedRound = mapAviatorRound(rawRound);
-        const bets = Array.isArray(data.bets) ? data.bets : [];
-        const history = Array.isArray(data.history)
-          ? data.history.map((h: any) => ({
-              roundNumber: Number(h.roundNumber),
-              crashMultiplier: Number(h.crashMultiplier),
-            }))
-          : [];
-
-        const incomingRound = {
-          id: mappedRound.id,
-          roundNumber: Number(mappedRound.roundNumber ?? 0),
-          status: mappedRound.status,
-        };
-        const currentRound = latestObservedRoundRef.current ?? roundStateRef.current;
-
-        if (isNewerRoundSnapshot(incomingRound, currentRound)) {
-          latestObservedRoundRef.current = incomingRound;
-          setRoundState(mappedRound);
-
-          const incomingMultiplier = Number(
-            ['CRASHED', 'SETTLED'].includes(mappedRound.status)
-              ? rawRound.crashMultiplier ?? rawRound.multiplier ?? 1
-              : rawRound.multiplier ?? 1
-          );
-          const prevMult = lastAuthoritativeMultiplierRef.current;
-          const sameRunningRound = mappedRound.status === 'RUNNING' && prevMult?.roundId === mappedRound.id;
-          const safeMultiplier = sameRunningRound
-            ? Math.max(incomingMultiplier, prevMult?.value ?? incomingMultiplier)
-            : incomingMultiplier;
-
-          lastAuthoritativeMultiplierRef.current = {
-            value: safeMultiplier,
-            at: Date.now(),
-            roundId: mappedRound.id ?? null,
-          };
-          setAuthoritativeMultiplier(safeMultiplier);
-          notifyWalletSettlement('aviator', mappedRound.id, mappedRound.status);
-        } else {
-          setRealtimeStaleEventCount((c) => c + 1);
-        }
-
-        // Refresh wallet if an active bet cashed out (e.g. auto-cashout on Render backend)
-        const cashedOutCount = bets.filter((b: any) => b.status === 'CASHED_OUT').length;
-        if (cashedOutCount > prevAviatorCashedCountRef.current && userRef.current) {
-          void refreshWallet();
-        }
-        prevAviatorCashedCountRef.current = mappedRound.status === 'WAITING' ? 0 : cashedOutCount;
-
-        setRecentHistory(history.slice(0, 20));
-        setLastEvent({
-          event: 'production:crash_state',
-          data: { round: mappedRound, bets, history },
-        });
+        applyAviatorPayload(data, latency);
       } catch (err: any) {
         if (!mounted) return;
         setLastRoundError(err?.message || 'Aviator state poll failed');
@@ -413,15 +721,15 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
     };
 
-    void pollAviator();
-    const timer = window.setInterval(() => void pollAviator(), 300);
+    void pollAviator(true);
+    const timer = window.setInterval(() => void pollAviator(false), 250);
     return () => {
       mounted = false;
       window.clearInterval(timer);
     };
-  }, [notifyWalletSettlement, refreshWallet, touchRoundSuccess]);
+  }, [applyAviatorPayload, touchRoundSuccess]);
 
-  // Synchronized Render backend poll for Roulette, Dice, Dragon Tiger & Andar Bahar (every 1000ms)
+  // HTTP fallback poll for Roulette, Dice, Dragon Tiger & Andar Bahar (runs on mount & when WS is down/stalled)
   useEffect(() => {
     let mounted = true;
     let rouletteInFlight = false;
@@ -436,42 +744,7 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const data = await ApiClient.request<any>('/games/roulette/state');
         if (!mounted || !data?.round) return;
         touchRoundSuccess();
-
-        const round = mapRouletteRound(data.round);
-        const history = Array.isArray(data.history)
-          ? data.history.map((item: any) => ({
-              number: Number(item?.result?.number ?? item?.number ?? 0),
-              color: (item?.result?.color ?? item?.color ?? 'green') as 'red' | 'black' | 'green',
-              timestamp: item?.timestamp,
-            }))
-          : [];
-        const bets: RouletteBetFeedItem[] = Array.isArray(data.allBets)
-          ? data.allBets.map((b: any) => ({
-              id: String(b.id),
-              username: b.username || 'Player',
-              type: String(b.type),
-              amount: String(b.amount),
-              numbers: Array.isArray(b.numbers) ? b.numbers : undefined,
-            }))
-          : [];
-
-        setRouletteRound(round);
-        setRouletteHistory(history);
-        setRouletteLiveBets(bets);
-
-        if (round.status === 'RESULT' && round.id && emittedRouletteResultRef.current !== round.id) {
-          emittedRouletteResultRef.current = round.id;
-          setLastEvent({
-            event: 'roulette:round_result',
-            data: {
-              round,
-              winningNumber: round.winningNumber,
-              color: round.color,
-              history,
-            },
-          });
-          notifyWalletSettlement('roulette', round.id, round.status);
-        }
+        applyRoulettePayload(data);
       } catch {
         // Ignore transient poll errors; health check tracks connectivity
       } finally {
@@ -486,12 +759,7 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const data = await ApiClient.request<any>('/games/dice/state');
         if (!mounted || !data?.round) return;
         touchRoundSuccess();
-        setDiceRound(data.round);
-        setDiceHistory(Array.isArray(data.history) ? data.history : []);
-        setDiceLiveBets(Array.isArray(data.allBets) ? data.allBets : []);
-        if (data.round.status === 'RESULT') {
-          notifyWalletSettlement('dice', data.round.id, data.round.status);
-        }
+        applyDicePayload(data);
       } catch {
         // Ignore transient poll errors
       } finally {
@@ -506,13 +774,7 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const data = await ApiClient.request<any>('/games/dragon-tiger/state');
         if (!mounted || !data?.round) return;
         touchRoundSuccess();
-        setDragonTigerRound(data.round);
-        setDragonTigerHistory(Array.isArray(data.history) ? data.history : []);
-        setDragonTigerLiveBets(Array.isArray(data.allBets) ? data.allBets : []);
-        setDragonTigerMyBets(userRef.current?.id && Array.isArray(data.myBets) ? data.myBets : []);
-        if (data.round.status === 'RESULT') {
-          notifyWalletSettlement('dragonTiger', data.round.id, data.round.status);
-        }
+        applyDragonTigerPayload(data);
       } catch {
         // Ignore transient poll errors
       } finally {
@@ -527,12 +789,7 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const data = await ApiClient.request<any>('/games/andar-bahar/state');
         if (!mounted || !data?.round) return;
         touchRoundSuccess();
-        setAndarBaharRound(data.round);
-        setAndarBaharHistory(Array.isArray(data.history) ? data.history : []);
-        setAndarBaharLiveBets(Array.isArray(data.allBets) ? data.allBets : []);
-        if (data.round.status === 'RESULT') {
-          notifyWalletSettlement('andarBahar', data.round.id, data.round.status);
-        }
+        applyAndarBaharPayload(data);
       } catch {
         // Ignore transient poll errors
       } finally {
@@ -540,20 +797,29 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
     };
 
-    const pollAllTables = () => {
+    const pollAllTables = (force = false) => {
+      if (!force && wsConnectedRef.current && Date.now() - lastWsMessageAtRef.current < 3000) {
+        return;
+      }
       void pollRoulette();
       void pollDice();
       void pollDragonTiger();
       void pollAndarBahar();
     };
 
-    pollAllTables();
-    const timer = window.setInterval(pollAllTables, 1000);
+    pollAllTables(true);
+    const timer = window.setInterval(() => pollAllTables(false), 1000);
     return () => {
       mounted = false;
       window.clearInterval(timer);
     };
-  }, [notifyWalletSettlement, touchRoundSuccess]);
+  }, [
+    applyAndarBaharPayload,
+    applyDicePayload,
+    applyDragonTigerPayload,
+    applyRoulettePayload,
+    touchRoundSuccess,
+  ]);
 
   // Synchronize user's Dragon Tiger bet list when active user changes
   useEffect(() => {
@@ -584,6 +850,7 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (roundState.id !== animatedRoundIdRef.current) {
       animatedRoundIdRef.current = roundState.id;
       displayedMultiplierRef.current = 1.0;
+      localFlightOriginPerfRef.current = null;
       setMultiplier(1.0);
       if (roundState.id && lastAuthoritativeMultiplierRef.current?.roundId !== roundState.id) {
         lastAuthoritativeMultiplierRef.current = {
@@ -598,15 +865,23 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     if (roundState.status === 'WAITING') {
       displayedMultiplierRef.current = 1.0;
+      localFlightOriginPerfRef.current = null;
       setMultiplier(1.0);
       return;
     }
 
     const terminal = roundState.status === 'CRASHED' || roundState.status === 'SETTLED';
     if (terminal) {
+      localFlightOriginPerfRef.current = null;
       displayedMultiplierRef.current = authoritativeMultiplierRef.current;
       setMultiplier(authoritativeMultiplierRef.current);
       return;
+    }
+
+    if (localFlightOriginPerfRef.current === null) {
+      const seedMult = Math.max(1.0, authoritativeMultiplierRef.current);
+      const seedElapsedMs = seedMult > 1.0 ? (Math.log(seedMult) / 0.06) * 1000 : 0;
+      localFlightOriginPerfRef.current = performance.now() - seedElapsedMs;
     }
 
     let frame = 0;
@@ -616,11 +891,15 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const deltaMs = Math.min(50, Math.max(0, timestamp - previousTimestamp));
       previousTimestamp = timestamp;
 
+      const originPerf = localFlightOriginPerfRef.current ?? timestamp;
+      const elapsedSec = Math.max(0, (timestamp - originPerf) / 1000);
+      const continuousTarget = Math.max(1.0, Math.exp(0.06 * elapsedSec));
+
       const current = displayedMultiplierRef.current;
-      const target = Math.max(current, authoritativeMultiplierRef.current);
+      const target = Math.max(current, authoritativeMultiplierRef.current, continuousTarget);
       const difference = target - current;
-      const blend = 1 - Math.exp(-deltaMs / 65);
-      const nextValue = difference <= 0.0005 ? target : Math.min(target, current + difference * blend);
+      const blend = 1 - Math.exp(-deltaMs / 40);
+      const nextValue = difference <= 0.0002 ? target : current + difference * blend;
       if (nextValue !== current) {
         displayedMultiplierRef.current = nextValue;
         setMultiplier(nextValue);
@@ -669,6 +948,8 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         diceHistory,
         diceLiveBets,
         lastEvent,
+        serverClockOffsetMs,
+        getServerNow,
       }}
     >
       {children}

@@ -12,7 +12,7 @@ import {
   Card,
   createDeck,
   shuffleDeck,
-} from '../../../../shared/src/utils/teenPatti';
+} from '../../../../shared/src/utils/cards';
 
 export interface DragonTigerBetInput {
   type: 'dragon' | 'tiger' | 'tie';

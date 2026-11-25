@@ -6,8 +6,11 @@ import {
   LedgerEntry,
   TokenRequest,
   TokenRequestStatus,
+  WithdrawalRequest,
+  WithdrawalRequestStatus,
   UserRole,
   User,
+  Wallet,
   TokenSupplyInfo,
   AuditLog,
 } from '../../../shared/src/types';
@@ -20,6 +23,7 @@ import { AdminPaymentSettingsCard } from '../components/common/AdminPaymentSetti
 import { PlayerAdminPaymentCard } from '../components/common/PlayerAdminPaymentCard';
 import { AllocatePoolModal } from '../components/common/AllocatePoolModal';
 import { ProofScreenshotModal } from '../components/common/ProofScreenshotModal';
+import { GlobalLeaderboard } from '../components/player/GlobalLeaderboard';
 import {
   Gamepad2,
   Coins,
@@ -51,7 +55,17 @@ import {
   Camera,
   Sparkles,
   Eye,
+  QrCode,
+  ArrowUpFromLine,
+  X,
+  Search,
+  Users,
+  Mail,
+  ChevronRight,
+  ArrowLeft,
 } from 'lucide-react';
+
+type StaffManagedUser = User & { wallet?: Wallet };
 
 interface MobileDashboardProps {
   activeTab: MobileTab;
@@ -59,7 +73,10 @@ interface MobileDashboardProps {
   activeGameCode: string | null;
   setActiveGameCode: (code: string | null) => void;
   onOpenTokenRequest: () => void;
+  onOpenWithdrawal?: () => void;
   setPendingRequestsCount?: (count: number) => void;
+  setPendingDepositCount?: (count: number) => void;
+  setPendingWithdrawalCount?: (count: number) => void;
 }
 
 export const MobileDashboard: React.FC<MobileDashboardProps> = ({
@@ -68,13 +85,20 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
   activeGameCode,
   setActiveGameCode,
   onOpenTokenRequest,
+  onOpenWithdrawal,
   setPendingRequestsCount,
+  setPendingDepositCount,
+  setPendingWithdrawalCount,
 }) => {
   const { user, wallet, refreshWallet, logout, configInfo } = useAuth();
   const [games, setGames] = useState<GameInfo[]>([]);
   const [ledgerEntries, setLedgerEntries] = useState<LedgerEntry[]>([]);
   const [requests, setRequests] = useState<TokenRequest[]>([]);
-  const [users, setUsers] = useState<User[]>([]);
+  const [withdrawalRequests, setWithdrawalRequests] = useState<WithdrawalRequest[]>([]);
+  const [users, setUsers] = useState<StaffManagedUser[]>([]);
+  const [playerSearch, setPlayerSearch] = useState('');
+  const [selectedSuperAdminId, setSelectedSuperAdminId] = useState<string | null>(null);
+  const [selectedAdminId, setSelectedAdminId] = useState<string | null>(null);
   const [supply, setSupply] = useState<TokenSupplyInfo | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
 
@@ -83,6 +107,7 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isAllocateModalOpen, setIsAllocateModalOpen] = useState(false);
   const [selectedProofRequest, setSelectedProofRequest] = useState<TokenRequest | null>(null);
+  const [selectedWithdrawalQr, setSelectedWithdrawalQr] = useState<WithdrawalRequest | null>(null);
   const [selectedPoolGameId, setSelectedPoolGameId] = useState<string>('game-aviator');
   const [copiedReferral, setCopiedReferral] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -99,29 +124,56 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
   const isOwner = user?.role === UserRole.OWNER;
   const isSuperAdmin = user?.role === UserRole.SUPER_ADMIN;
   const isAdmin = user?.role === UserRole.ADMIN;
+  const isStaffDepositPortal = isAdmin || isSuperAdmin;
   const hasStaffRole = isOwner || isSuperAdmin || isAdmin;
   const isPlayer = user?.role === UserRole.PLAYER;
 
   // Strict Role Guard: Owner, Super Admin, and Admin dashboards must NEVER display playable game canvases
   useEffect(() => {
     if (!isPlayer) {
-      if (activeTab === 'api-health' && !isOwner) {
-        setActiveTab('dashboard');
-      }
       if (activeGameCode) {
         setActiveGameCode(null);
       }
-      if (activeTab === 'games') {
-        setActiveTab('dashboard');
+      if (isOwner) {
+        if (
+          activeTab === 'dashboard' ||
+          activeTab === 'games' ||
+          activeTab === 'leaderboard' ||
+          activeTab === 'wallet' ||
+          activeTab === 'deposit' ||
+          activeTab === 'withdrawal'
+        ) {
+          setActiveTab('management');
+        }
+      } else if (isStaffDepositPortal) {
+        if (
+          activeTab === 'dashboard' ||
+          activeTab === 'games' ||
+          activeTab === 'leaderboard' ||
+          activeTab === 'wallet' ||
+          activeTab === 'game-pools' ||
+          activeTab === 'api-health' ||
+          (isSuperAdmin && activeTab === 'withdrawal')
+        ) {
+          setActiveTab('deposit');
+        }
+      } else {
+        if (activeTab === 'api-health' || activeTab === 'game-pools') {
+          setActiveTab('dashboard');
+        }
+        if (activeTab === 'games' || activeTab === 'leaderboard' || activeTab === 'deposit' || activeTab === 'withdrawal' || activeTab === 'management') {
+          setActiveTab('dashboard');
+        }
       }
     }
-  }, [isPlayer, isOwner, activeGameCode, activeTab, setActiveGameCode, setActiveTab]);
+  }, [isPlayer, isOwner, isSuperAdmin, isStaffDepositPortal, activeGameCode, activeTab, setActiveGameCode, setActiveTab]);
 
   const loadData = async () => {
     try {
       const promises: Promise<any>[] = [
         ApiClient.getLedger().catch(() => ({ entries: [] })),
         ApiClient.getTokenRequests().catch(() => ({ requests: [] })),
+        ApiClient.getWithdrawalRequests().catch(() => ({ requests: [] })),
       ];
 
       // Games catalog and liquidity pool balances are loaded for Players (to play) and Owners (to monitor & allocate game pools)
@@ -132,16 +184,29 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
       const results = await Promise.all(promises);
       const ledgerData = results[0];
       const reqsData = results[1];
-      const gamesData = (isPlayer || isOwner || isSuperAdmin) ? results[2] : null;
+      const wdData = results[2];
+      const gamesData = (isPlayer || isOwner || isSuperAdmin) ? results[3] : null;
 
       if (gamesData?.games) setGames(gamesData.games);
       if (ledgerData.entries) setLedgerEntries(ledgerData.entries);
+      const loadedWd: WithdrawalRequest[] = Array.isArray(wdData?.requests) ? wdData.requests : [];
+      setWithdrawalRequests(loadedWd);
+
       if (reqsData.requests) {
         setRequests(reqsData.requests);
-        const pending = reqsData.requests.filter(
+        const relevantTokenReqs: TokenRequest[] = isStaffDepositPortal
+          ? reqsData.requests.filter((r: TokenRequest) => r.approverId === user?.id)
+          : reqsData.requests;
+        const pendingTokens = relevantTokenReqs.filter(
           (r: TokenRequest) => r.status === TokenRequestStatus.PENDING
         ).length;
-        if (setPendingRequestsCount) setPendingRequestsCount(pending);
+        const pendingWithdrawals =
+          isAdmin || isOwner
+            ? loadedWd.filter((w) => w.status === WithdrawalRequestStatus.PENDING).length
+            : 0;
+        if (setPendingRequestsCount) setPendingRequestsCount(pendingTokens + pendingWithdrawals);
+        if (setPendingDepositCount) setPendingDepositCount(pendingTokens);
+        if (setPendingWithdrawalCount) setPendingWithdrawalCount(pendingWithdrawals);
       }
 
       if (hasStaffRole) {
@@ -222,6 +287,32 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
     }
   };
 
+  const handleApproveWithdrawal = async (id: string) => {
+    try {
+      const res = await ApiClient.approveWithdrawalRequest(id);
+      setActionNotice(res?.message || 'Withdrawal approved & tokens sent to Super Admin wallet.');
+      await refreshWallet();
+      await loadData();
+      setTimeout(() => setActionNotice(null), 4000);
+    } catch (err: any) {
+      setActionNotice(err.message || 'Withdrawal approval failed');
+      setTimeout(() => setActionNotice(null), 4000);
+    }
+  };
+
+  const handleRejectWithdrawal = async (id: string) => {
+    try {
+      const res = await ApiClient.rejectWithdrawalRequest(id);
+      setActionNotice(res?.message || 'Withdrawal rejected & tokens refunded to player.');
+      await refreshWallet();
+      await loadData();
+      setTimeout(() => setActionNotice(null), 4000);
+    } catch (err: any) {
+      setActionNotice(err.message || 'Withdrawal rejection failed');
+      setTimeout(() => setActionNotice(null), 4000);
+    }
+  };
+
   const handleDirectTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!transferTargetId) return;
@@ -272,17 +363,23 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
 
   // Games Card is STRICTLY for Player accounts only!
   const showGamesCard = isPlayer && (activeTab === 'dashboard' || activeTab === 'games');
-  const showStaffOverviewCard = !isPlayer && activeTab === 'dashboard';
-  const showWalletCard = activeTab === 'dashboard' || activeTab === 'wallet';
-  const showProfileCard = activeTab === 'dashboard' || activeTab === 'profile';
+  const showStaffOverviewCard = false;
+  const showAdminDepositCard = isStaffDepositPortal && activeTab === 'deposit';
+  const showAdminWithdrawalCard = isAdmin && activeTab === 'withdrawal';
+  const showAdminManagementCard = isStaffDepositPortal && activeTab === 'management';
+  const showAdminProfileCard = isStaffDepositPortal && activeTab === 'profile';
+  const showOwnerManagementCard = isOwner && activeTab === 'management';
+  const showOwnerGamePoolsCard = isOwner && activeTab === 'game-pools';
+  const showOwnerProfileCard = isOwner && activeTab === 'profile';
+  const showWalletCard = isPlayer && (activeTab === 'dashboard' || activeTab === 'wallet');
+  const showProfileCard = false;
   const crashGame = games.find((game) => game.code === 'aviator');
   const crashGameActive = crashGame?.status === 'ACTIVE';
 
-  // Keep all six games visible when the API catalog is incomplete; this does not activate them.
+  // Keep all five games visible when the API catalog is incomplete; this does not activate them.
   const playerGameCatalog: GameInfo[] = [
     { id: 'catalog-aviator', code: 'aviator', name: 'Aviator / Crash', status: 'COMING_SOON' as GameInfo['status'], poolWalletId: 'catalog-aviator-pool', poolBalance: '0', minBet: '10', maxBet: '100000', description: 'Crash game', iconName: 'Plane', route: '/games/aviator' },
     { id: 'catalog-roulette', code: 'roulette', name: 'European Roulette', status: 'COMING_SOON' as GameInfo['status'], poolWalletId: 'catalog-roulette-pool', poolBalance: '0', minBet: '10', maxBet: '100000', description: 'European roulette', iconName: 'Disc', route: '/games/roulette' },
-    { id: 'catalog-teen-patti', code: 'teen-patti', name: 'Teen Patti', status: 'COMING_SOON' as GameInfo['status'], poolWalletId: 'catalog-teen-patti-pool', poolBalance: '0', minBet: '10', maxBet: '100000', description: 'Teen Patti card game', iconName: 'Club', route: '/games/teen-patti' },
     { id: 'catalog-dice', code: 'dice', name: 'Dice', status: 'COMING_SOON' as GameInfo['status'], poolWalletId: 'catalog-dice-pool', poolBalance: '0', minBet: '10', maxBet: '100000', description: 'Dice game', iconName: 'Dice5', route: '/games/dice' },
     { id: 'catalog-dragon-tiger', code: 'dragon-tiger', name: 'Dragon Tiger', status: 'COMING_SOON' as GameInfo['status'], poolWalletId: 'catalog-dragon-tiger-pool', poolBalance: '0', minBet: '10', maxBet: '100000', description: 'Dragon Tiger card game', iconName: 'Flame', route: '/games/dragon-tiger' },
     { id: 'catalog-andar-bahar', code: 'andar-bahar', name: 'Andar Bahar', status: 'COMING_SOON' as GameInfo['status'], poolWalletId: 'catalog-andar-bahar-pool', poolBalance: '0', minBet: '10', maxBet: '100000', description: 'Andar Bahar card game', iconName: 'Layers', route: '/games/andar-bahar' },
@@ -292,7 +389,49 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
     return apiGame ? { ...catalogGame, ...apiGame } : catalogGame;
   });
 
-  const pendingRequests = requests.filter((r) => r.status === TokenRequestStatus.PENDING);
+  const incomingTokenRequests = isStaffDepositPortal
+    ? requests.filter((r) => r.approverId === user?.id)
+    : requests;
+  const pendingRequests = incomingTokenRequests.filter((r) => r.status === TokenRequestStatus.PENDING);
+  const pendingWithdrawalsCount = withdrawalRequests.filter(
+    (w) => w.status === WithdrawalRequestStatus.PENDING
+  ).length;
+  const managedAccounts = isSuperAdmin
+    ? users.filter((u) => u.role === UserRole.ADMIN && u.parentId === user?.id)
+    : users.filter((u) => u.role === UserRole.PLAYER);
+  const normalizedPlayerSearch = playerSearch.trim().toLowerCase();
+  const filteredManagedAccounts = normalizedPlayerSearch
+    ? managedAccounts.filter(
+        (u) =>
+          u.username.toLowerCase().includes(normalizedPlayerSearch) ||
+          u.email.toLowerCase().includes(normalizedPlayerSearch) ||
+          (u.referralCode || '').toLowerCase().includes(normalizedPlayerSearch)
+      )
+    : managedAccounts;
+
+  // Owner 3-level drill-down data
+  const ownerSuperAdmins = users.filter((u) => u.role === UserRole.SUPER_ADMIN);
+  const selectedSuperAdmin = ownerSuperAdmins.find((sa) => sa.id === selectedSuperAdminId) || null;
+  const ownerAdminsUnderSelectedSA = selectedSuperAdmin
+    ? users.filter((u) => u.role === UserRole.ADMIN && u.parentId === selectedSuperAdmin.id)
+    : [];
+  const selectedAdmin = ownerAdminsUnderSelectedSA.find((a) => a.id === selectedAdminId) || null;
+  const ownerPlayersUnderSelectedAdmin = selectedAdmin
+    ? users.filter((u) => u.role === UserRole.PLAYER && u.parentId === selectedAdmin.id)
+    : [];
+  const ownerActiveList = selectedAdmin
+    ? ownerPlayersUnderSelectedAdmin
+    : selectedSuperAdmin
+    ? ownerAdminsUnderSelectedSA
+    : ownerSuperAdmins;
+  const filteredOwnerActiveList = normalizedPlayerSearch
+    ? ownerActiveList.filter(
+        (u) =>
+          u.username.toLowerCase().includes(normalizedPlayerSearch) ||
+          u.email.toLowerCase().includes(normalizedPlayerSearch) ||
+          (u.referralCode || '').toLowerCase().includes(normalizedPlayerSearch)
+      )
+    : ownerActiveList;
 
   return (
     <div className={`w-full min-w-0 max-w-full overflow-x-clip px-3 py-2.5 space-y-3 ${isPlayer ? 'pb-6' : 'pb-24'} text-zinc-100`}>
@@ -516,13 +655,6 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
               <span>Direct Transfer</span>
             </button>
           </div>
-
-          {/* Admin Payment QR & UPI Configuration Section */}
-          {isAdmin && (
-            <div className="pt-2 border-t border-zinc-800/80">
-              <AdminPaymentSettingsCard onUpdated={loadData} />
-            </div>
-          )}
         </section>
       )}
 
@@ -587,9 +719,9 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
                     <span className="text-xs font-bold text-zinc-200 block truncate leading-tight group-hover:text-amber-300">
                       {g.name}
                     </span>
-                    <div className="flex items-center justify-between mt-1 pt-1 border-t border-zinc-800/60 text-[9px] text-zinc-500 font-mono">
-                      <span>Pool: ₹{parseInt(g.poolBalance || '0').toLocaleString()}</span>
-                      <span className="text-amber-400 font-bold group-hover:translate-x-0.5 transition-transform flex items-center">
+                    <div className="flex items-center justify-between gap-1 mt-1 pt-1 border-t border-zinc-800/60 text-[9px] text-zinc-500 font-mono">
+                      <span className="min-w-0 truncate">Pool: ₹{parseInt(g.poolBalance || '0').toLocaleString()}</span>
+                      <span className="text-amber-400 font-bold group-hover:translate-x-0.5 transition-transform flex items-center shrink-0 whitespace-nowrap">
                         Play &gt;
                       </span>
                     </div>
@@ -602,8 +734,223 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
       )}
 
       {/* =========================================================================
-          CARD 2: WALLET CARD
+          GLOBAL LEADERBOARD (PLAYER LOGIN LEADERBOARD TAB ONLY)
           ========================================================================= */}
+      {isPlayer && activeTab === 'leaderboard' && <GlobalLeaderboard />}
+
+      {/* =========================================================================
+          ADMIN DEPOSIT TAB: ONLY INCOMING DEPOSIT REQUESTS
+          ========================================================================= */}
+      {showAdminDepositCard && (
+        <section className="bg-zinc-950 rounded-2xl border border-amber-500/30 p-3 shadow-xl relative overflow-hidden transition-all space-y-2.5">
+          <div className="flex items-center justify-between pb-2 border-b border-zinc-800/80">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center border border-amber-500/30 shadow-sm">
+                <Clock className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-xs font-black text-amber-200 font-serif uppercase tracking-wider leading-none">
+                  Deposit Requests
+                </h2>
+                <span className="text-[9px] text-zinc-500 font-medium">
+                  {pendingRequests.length} Pending · {incomingTokenRequests.length} Total
+                </span>
+              </div>
+            </div>
+            <button
+              onClick={handleManualRefresh}
+              className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-amber-400 transition"
+              title="Refresh deposit requests"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-amber-400' : ''}`} />
+            </button>
+          </div>
+
+          {incomingTokenRequests.length === 0 ? (
+            <div className="text-center py-6 text-[11px] text-zinc-500 bg-zinc-900/40 rounded-xl border border-zinc-800/60">
+              No incoming deposit requests yet
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-[65vh] overflow-y-auto pr-0.5">
+              {incomingTokenRequests.map((req) => (
+                <div
+                  key={req.id}
+                  className="p-2.5 rounded-xl bg-zinc-900/80 border border-zinc-800 text-xs flex items-center justify-between gap-2"
+                >
+                  <div className="truncate flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-bold text-zinc-200 truncate">{req.requesterUsername}</span>
+                      <span
+                        className={`text-[8px] font-bold px-1.5 py-0.2 rounded uppercase ${
+                          req.status === TokenRequestStatus.PENDING
+                            ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                            : req.status === TokenRequestStatus.APPROVED
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                            : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                        }`}
+                      >
+                        {req.status}
+                      </span>
+                    </div>
+                    <div className="text-xs text-amber-300 font-mono font-bold mt-0.5">
+                      ₹{parseInt(req.amount).toLocaleString()} chips
+                    </div>
+                    {req.note && (
+                      <div className="text-[9px] text-zinc-400 truncate font-mono mt-0.5">
+                        UTR: {req.note}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {req.proofScreenshot ? (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedProofRequest(req)}
+                        className="p-1 px-2 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-[10px] font-bold flex items-center gap-1 transition active:scale-95 shadow-sm"
+                        title="View Player Payment Screenshot"
+                      >
+                        <Camera className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Screenshot</span>
+                      </button>
+                    ) : (
+                      <span className="text-[9px] text-zinc-600 font-mono px-1">No Screenshot</span>
+                    )}
+
+                    {req.status === TokenRequestStatus.PENDING && (
+                      <>
+                        <button
+                          onClick={() => handleApproveRequest(req.id)}
+                          className="p-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30 transition active:scale-90"
+                          title="Approve & Credit"
+                        >
+                          <CheckCircle className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleRejectRequest(req.id)}
+                          className="p-1.5 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500/30 transition active:scale-90"
+                          title="Reject"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* =========================================================================
+          ADMIN WITHDRAWALS TAB: ONLY INCOMING WITHDRAWAL REQUESTS
+          ========================================================================= */}
+      {showAdminWithdrawalCard && (
+        <section className="bg-zinc-950 rounded-2xl border border-rose-500/30 p-3 shadow-xl relative overflow-hidden transition-all space-y-2.5">
+          <div className="flex items-center justify-between pb-2 border-b border-zinc-800/80">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-rose-500/20 text-rose-400 flex items-center justify-center border border-rose-500/30 shadow-sm">
+                <ArrowUpFromLine className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-xs font-black text-rose-200 font-serif uppercase tracking-wider leading-none">
+                  Withdrawal Requests
+                </h2>
+                <span className="text-[9px] text-zinc-500 font-medium">
+                  {pendingWithdrawalsCount} Pending · {withdrawalRequests.length} Total
+                </span>
+              </div>
+            </div>
+            <button
+              onClick={handleManualRefresh}
+              className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-amber-400 transition"
+              title="Refresh withdrawal requests"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-amber-400' : ''}`} />
+            </button>
+          </div>
+
+          {withdrawalRequests.length === 0 ? (
+            <div className="text-center py-6 text-[11px] text-zinc-500 bg-zinc-900/40 rounded-xl border border-zinc-800/60">
+              No incoming withdrawal requests yet
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-[65vh] overflow-y-auto pr-0.5">
+              {withdrawalRequests.map((wd) => {
+                const canDecide =
+                  wd.status === WithdrawalRequestStatus.PENDING && wd.approverId === user?.id;
+                return (
+                  <div
+                    key={wd.id}
+                    className="p-2.5 rounded-xl bg-zinc-900/80 border border-zinc-800 text-xs flex items-center justify-between gap-2"
+                  >
+                    <div className="truncate flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold text-zinc-200 truncate">{wd.requesterUsername}</span>
+                        <span
+                          className={`text-[8px] font-bold px-1.5 py-0.2 rounded uppercase ${
+                            wd.status === WithdrawalRequestStatus.PENDING
+                              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                              : wd.status === WithdrawalRequestStatus.APPROVED
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                              : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                          }`}
+                        >
+                          {wd.status}
+                        </span>
+                      </div>
+                      <div className="text-xs text-amber-300 font-mono font-bold mt-0.5">
+                        {parseInt(wd.amount).toLocaleString()} tokens → {wd.superAdminUsername}
+                      </div>
+                      <div className="text-[9px] text-zinc-400 truncate font-mono mt-0.5">
+                        {wd.upiNumber ? `UPI No: ${wd.upiNumber}` : ''}
+                        {wd.upiNumber && wd.upiId ? ' · ' : ''}
+                        {wd.upiId ? `UPI ID: ${wd.upiId}` : ''}
+                        {!wd.upiNumber && !wd.upiId && wd.qrCodeImage ? 'QR Code Attached' : ''}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {wd.qrCodeImage && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedWithdrawalQr(wd)}
+                          className="p-1 px-2 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-[10px] font-bold flex items-center gap-1 transition active:scale-95"
+                          title="View Player Payout QR Code"
+                        >
+                          <QrCode className="w-3.5 h-3.5 text-amber-400" />
+                          <span>QR</span>
+                        </button>
+                      )}
+
+                      {canDecide && (
+                        <>
+                          <button
+                            onClick={() => handleApproveWithdrawal(wd.id)}
+                            className="p-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30 transition active:scale-90"
+                            title={`Approve & Send Tokens to Super Admin (${wd.superAdminUsername})`}
+                          >
+                            <CheckCircle className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => handleRejectWithdrawal(wd.id)}
+                            className="p-1.5 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500/30 transition active:scale-90"
+                            title="Reject & Refund Player"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
       {showWalletCard && (
         <section className="bg-zinc-950 rounded-2xl border border-amber-500/30 p-3 shadow-xl relative overflow-hidden transition-all">
           {/* Card Header */}
@@ -656,13 +1003,6 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
             </div>
           )}
 
-          {/* ADMIN ONLY: Admin Payment QR & UPI Configuration */}
-          {isAdmin && (
-            <div className="mb-3">
-              <AdminPaymentSettingsCard onUpdated={loadData} />
-            </div>
-          )}
-
           {/* Primary Action Buttons */}
           {isOwner ? (
             <div className="grid grid-cols-2 gap-2 mb-2.5">
@@ -684,6 +1024,23 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
               >
                 <Send className="w-3.5 h-3.5 text-amber-400" />
                 <span>Direct Transfer</span>
+              </button>
+            </div>
+          ) : isPlayer && onOpenWithdrawal ? (
+            <div className="grid grid-cols-2 gap-2 mb-2.5">
+              <button
+                onClick={() => setIsRequestModalOpen(true)}
+                className="py-2.5 rounded-xl font-bold text-xs bg-amber-500 hover:bg-amber-400 text-zinc-950 shadow-sm transition active:scale-[0.98] flex items-center justify-center gap-1.5"
+              >
+                <Coins className="w-3.5 h-3.5" />
+                <span>Deposit</span>
+              </button>
+              <button
+                onClick={onOpenWithdrawal}
+                className="py-2.5 rounded-xl font-bold text-xs bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 shadow-sm transition active:scale-[0.98] flex items-center justify-center gap-1.5"
+              >
+                <ArrowUpFromLine className="w-3.5 h-3.5 text-rose-300" />
+                <span>Withdrawals</span>
               </button>
             </div>
           ) : (
@@ -783,6 +1140,100 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
                       </div>
                     </div>
                   ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Player Withdrawal Requests Section (Admin approves -> Tokens settle to Super Admin wallet) */}
+          {hasStaffRole && (
+            <div className="mb-2.5 bg-zinc-900/90 border border-rose-500/30 rounded-xl p-2.5">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[10px] font-bold text-rose-300 uppercase flex items-center gap-1 font-serif">
+                  <ArrowUpFromLine className="w-3 h-3 text-rose-400" />
+                  <span>Player Withdrawals ({withdrawalRequests.length})</span>
+                </span>
+                <span className="text-[9px] text-zinc-400 font-mono">
+                  {withdrawalRequests.filter((w) => w.status === WithdrawalRequestStatus.PENDING).length} Pending
+                </span>
+              </div>
+
+              {withdrawalRequests.length === 0 ? (
+                <div className="text-center py-3 text-[11px] text-zinc-500">
+                  No withdrawal requests submitted yet
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-60 overflow-y-auto pr-0.5">
+                  {withdrawalRequests.slice(0, 15).map((wd) => {
+                    const canDecide =
+                      wd.status === WithdrawalRequestStatus.PENDING &&
+                      (isOwner || (isAdmin && wd.approverId === user?.id));
+                    return (
+                      <div
+                        key={wd.id}
+                        className="p-2.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-xs flex items-center justify-between gap-2"
+                      >
+                        <div className="truncate flex-1 min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-bold text-zinc-200 truncate">{wd.requesterUsername}</span>
+                            <span
+                              className={`text-[8px] font-bold px-1.5 py-0.2 rounded uppercase ${
+                                wd.status === WithdrawalRequestStatus.PENDING
+                                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                                  : wd.status === WithdrawalRequestStatus.APPROVED
+                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                  : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                              }`}
+                            >
+                              {wd.status}
+                            </span>
+                          </div>
+                          <div className="text-xs text-amber-300 font-mono font-bold mt-0.5">
+                            {parseInt(wd.amount).toLocaleString()} tokens → {wd.superAdminUsername}
+                          </div>
+                          <div className="text-[9px] text-zinc-400 truncate font-mono mt-0.5">
+                            {wd.upiNumber ? `UPI No: ${wd.upiNumber}` : ''}
+                            {wd.upiNumber && wd.upiId ? ' · ' : ''}
+                            {wd.upiId ? `UPI ID: ${wd.upiId}` : ''}
+                            {!wd.upiNumber && !wd.upiId && wd.qrCodeImage ? 'QR Code Attached' : ''}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {wd.qrCodeImage && (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedWithdrawalQr(wd)}
+                              className="p-1 px-2 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-[10px] font-bold flex items-center gap-1 transition active:scale-95"
+                              title="View Player Payout QR Code"
+                            >
+                              <QrCode className="w-3.5 h-3.5 text-amber-400" />
+                              <span>QR</span>
+                            </button>
+                          )}
+
+                          {canDecide && (
+                            <>
+                              <button
+                                onClick={() => handleApproveWithdrawal(wd.id)}
+                                className="p-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30 transition active:scale-90"
+                                title={`Approve & Send Tokens to Super Admin (${wd.superAdminUsername})`}
+                              >
+                                <CheckCircle className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => handleRejectWithdrawal(wd.id)}
+                                className="p-1.5 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500/30 transition active:scale-90"
+                                title="Reject & Refund Player"
+                              >
+                                <XCircle className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -895,8 +1346,809 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
       )}
 
       {/* =========================================================================
-          CARD 3: PROFILE CARD
+          ADMIN / SUPER ADMIN MANAGEMENT TAB: PLAYERS LIST (ADMIN) OR CREATED ADMINS (SUPER ADMIN)
           ========================================================================= */}
+      {showAdminManagementCard && (
+        <section className="bg-zinc-950 rounded-2xl border border-amber-500/30 p-3 shadow-xl space-y-2.5">
+          <div className="flex items-center justify-between pb-2 border-b border-zinc-800/80">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center border border-amber-500/30 shadow-sm">
+                <Users className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-xs font-black text-amber-200 font-serif uppercase tracking-wider leading-none">
+                  {isSuperAdmin ? 'Admins List' : 'Players List'}
+                </h2>
+                <span className="text-[9px] text-zinc-500 font-medium">
+                  {managedAccounts.length}{' '}
+                  {isSuperAdmin
+                    ? managedAccounts.length === 1
+                      ? 'Admin Created'
+                      : 'Admins Created'
+                    : managedAccounts.length === 1
+                    ? 'Player Registered'
+                    : 'Players Registered'}
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={handleManualRefresh}
+                className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-amber-400 transition"
+                title={isSuperAdmin ? 'Refresh admins' : 'Refresh players'}
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-amber-400' : ''}`} />
+              </button>
+              <button
+                onClick={() => setIsCreateModalOpen(true)}
+                className="text-[10px] font-bold px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 transition active:scale-95 flex items-center gap-1"
+              >
+                <UserPlus className="w-3 h-3" />
+                <span>{isSuperAdmin ? 'Add Admin' : 'Add Player'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Search Managed Accounts */}
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={playerSearch}
+              onChange={(e) => setPlayerSearch(e.target.value)}
+              placeholder={
+                isSuperAdmin
+                  ? 'Search admin username, email, or referral...'
+                  : 'Search player username, email, or referral...'
+              }
+              className="w-full bg-zinc-900/80 border border-zinc-800 focus:border-amber-500/40 rounded-xl pl-8 pr-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none"
+            />
+          </div>
+
+          {/* Managed Accounts List */}
+          {filteredManagedAccounts.length === 0 ? (
+            <div className="text-center py-6 text-xs text-zinc-500 bg-zinc-900/40 rounded-xl border border-zinc-800/60">
+              {managedAccounts.length === 0
+                ? isSuperAdmin
+                  ? 'No admins created under your account yet.'
+                  : 'No players registered under your account yet.'
+                : isSuperAdmin
+                ? 'No admins match your search.'
+                : 'No players match your search.'}
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-[60vh] overflow-y-auto pr-0.5">
+              {filteredManagedAccounts.map((account) => {
+                const accountBalance = account.wallet ? parseInt(account.wallet.balance || '0') : 0;
+                return (
+                  <div
+                    key={account.id}
+                    className="p-2.5 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="w-7 h-7 rounded-lg bg-blue-500/15 border border-blue-500/30 text-blue-300 flex items-center justify-center shrink-0">
+                          {isSuperAdmin ? (
+                            <UserCheck className="w-3.5 h-3.5" />
+                          ) : (
+                            <UserIcon className="w-3.5 h-3.5" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-bold text-zinc-100 truncate">
+                              {account.username}
+                            </span>
+                            <span className="text-[8px] font-bold px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-400 border border-zinc-700 uppercase">
+                              {account.role}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1 text-[10px] text-zinc-400 truncate">
+                            <Mail className="w-2.5 h-2.5 text-zinc-500 shrink-0" />
+                            <span className="truncate">{account.email}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <div className="text-[9px] text-zinc-500 uppercase font-semibold">Balance</div>
+                        <div className="text-xs font-mono font-black text-amber-300">
+                          {accountBalance.toLocaleString()} tokens
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1.5 border-t border-zinc-800/70 text-[10px] text-zinc-400">
+                      <span>
+                        Joined:{' '}
+                        <strong className="text-zinc-300 font-mono">
+                          {new Date(account.createdAt).toLocaleDateString()}
+                        </strong>
+                      </span>
+                      <div className="flex items-center gap-2">
+                        {account.referralCode && (
+                          <span className="font-mono text-zinc-400">
+                            Ref: <strong className="text-zinc-200">{account.referralCode}</strong>
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTransferTargetId(account.id);
+                            setExpandedSection(
+                              expandedSection === 'transfer' && transferTargetId === account.id
+                                ? null
+                                : 'transfer'
+                            );
+                          }}
+                          className="px-2 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 font-bold text-[10px] flex items-center gap-1 transition"
+                        >
+                          <Send className="w-2.5 h-2.5" />
+                          <span>Send Chips</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Quick Direct Transfer Drawer for selected Account */}
+          {expandedSection === 'transfer' && (
+            <form onSubmit={handleDirectTransfer} className="p-2.5 rounded-xl bg-zinc-900/90 border border-amber-500/30 space-y-2">
+              <span className="text-[10px] font-bold text-amber-300 uppercase block">
+                {isSuperAdmin ? 'Send Chips to Admin' : 'Send Chips to Player'}
+              </span>
+              <div>
+                <label className="text-[9px] text-zinc-400 uppercase block mb-0.5">
+                  {isSuperAdmin ? 'Admin' : 'Player'}
+                </label>
+                <select
+                  value={transferTargetId}
+                  onChange={(e) => setTransferTargetId(e.target.value)}
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-xs text-zinc-200"
+                >
+                  {managedAccounts.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.username} ({parseInt(u.wallet?.balance || '0').toLocaleString()} tokens)
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-[9px] text-zinc-400 uppercase block mb-0.5">Amount</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={transferAmount}
+                  onChange={(e) => setTransferAmount(e.target.value)}
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-xs text-zinc-200 font-mono"
+                />
+              </div>
+              <div className="flex justify-end gap-1.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setExpandedSection(null)}
+                  className="px-2.5 py-1 text-xs text-zinc-400"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={transferLoading || managedAccounts.length === 0}
+                  className="px-3 py-1 bg-amber-500 text-zinc-950 font-bold text-xs rounded-lg"
+                >
+                  {transferLoading ? 'Sending...' : 'Send'}
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+      )}
+
+      {/* =========================================================================
+          ADMIN / SUPER ADMIN PROFILE VIEW (Opened from Header top-right Profile button)
+          ========================================================================= */}
+      {showAdminProfileCard && (
+        <div className="space-y-3">
+          <section className="bg-zinc-950 rounded-2xl border border-amber-500/30 p-3 shadow-xl space-y-2.5">
+            <div className="flex items-center justify-between pb-2 border-b border-zinc-800/80">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center border border-amber-500/30 shadow-sm">
+                  <UserIcon className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-xs font-black text-amber-200 font-serif uppercase tracking-wider leading-none">
+                    {isSuperAdmin ? 'Super Admin Profile' : 'Admin Profile'}
+                  </h2>
+                  <span className="text-[9px] text-zinc-500 font-medium">Account, Wallet & Settings</span>
+                </div>
+              </div>
+              <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 uppercase">
+                {user?.role}
+              </span>
+            </div>
+
+            <div className="space-y-1.5 text-xs">
+              <div className="flex items-center justify-between p-2 rounded-lg bg-zinc-900/60 border border-zinc-800">
+                <span className="text-zinc-400 text-[11px]">Username:</span>
+                <span className="font-bold text-zinc-100">{user?.username}</span>
+              </div>
+              {user?.email && (
+                <div className="flex items-center justify-between p-2 rounded-lg bg-zinc-900/60 border border-zinc-800">
+                  <span className="text-zinc-400 text-[11px]">Email:</span>
+                  <span className="font-mono text-[11px] text-zinc-200">{user.email}</span>
+                </div>
+              )}
+              <div className="flex items-center justify-between p-2 rounded-lg bg-zinc-900/60 border border-zinc-800">
+                <span className="text-zinc-400 text-[11px]">Available Chips:</span>
+                <span className="font-mono font-black text-amber-300">
+                  {wallet ? parseInt(wallet.balance).toLocaleString() : '0'} tokens
+                </span>
+              </div>
+            </div>
+
+            <button
+              onClick={() => setIsRequestModalOpen(true)}
+              className="w-full py-2 rounded-xl font-bold text-xs bg-amber-500 hover:bg-amber-400 text-zinc-950 shadow-sm transition active:scale-[0.98] flex items-center justify-center gap-1.5"
+            >
+              <Coins className="w-3.5 h-3.5" />
+              <span>Request Additional Chips</span>
+            </button>
+
+            <div className="bg-gradient-to-r from-amber-950/30 to-zinc-900 p-2.5 rounded-xl border border-amber-500/20">
+              <div className="flex items-center justify-between mb-1.5">
+                <div className="flex items-center gap-1 text-[11px] text-amber-300 font-bold">
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span>My Referral Code</span>
+                </div>
+                <span className="text-[9px] text-zinc-500">Account Registration</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="flex-1 bg-zinc-950 border border-amber-500/40 rounded-lg px-2.5 py-1 text-center font-mono font-black text-amber-300 text-xs tracking-wider">
+                  {user?.referralCode || 'BIGDADDY777'}
+                </div>
+                <button
+                  onClick={handleCopyReferral}
+                  className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-xs transition flex items-center gap-1 shrink-0"
+                >
+                  {copiedReferral ? <Check className="w-3 h-3 text-emerald-950" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedReferral ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+            </div>
+
+            <button
+              onClick={logout}
+              className="w-full py-2 rounded-xl text-xs font-semibold text-rose-400 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 transition flex items-center justify-center gap-1.5"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign Out</span>
+            </button>
+          </section>
+
+          {isAdmin && <AdminPaymentSettingsCard onUpdated={loadData} />}
+        </div>
+      )}
+
+      {/* =========================================================================
+          OWNER MANAGEMENT TAB: 3-LEVEL HIERARCHY (SUPER ADMINS -> ADMINS -> PLAYERS)
+          ========================================================================= */}
+      {showOwnerManagementCard && (
+        <section className="bg-zinc-950 rounded-2xl border border-amber-500/30 p-3 shadow-xl space-y-2.5">
+          {/* Header */}
+          <div className="flex items-center justify-between pb-2 border-b border-zinc-800/80">
+            <div className="flex items-center gap-2 min-w-0">
+              {(selectedSuperAdmin || selectedAdmin) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlayerSearch('');
+                    if (selectedAdmin) {
+                      setSelectedAdminId(null);
+                    } else {
+                      setSelectedSuperAdminId(null);
+                    }
+                  }}
+                  className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-amber-300 hover:bg-zinc-800 transition shrink-0"
+                  title="Go back"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <div className="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center border border-amber-500/30 shadow-sm shrink-0">
+                {selectedAdmin ? (
+                  <UserIcon className="w-4 h-4" />
+                ) : selectedSuperAdmin ? (
+                  <UserCheck className="w-4 h-4" />
+                ) : (
+                  <Shield className="w-4 h-4" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-xs font-black text-amber-200 font-serif uppercase tracking-wider leading-none truncate">
+                  {selectedAdmin
+                    ? `${selectedAdmin.username} · Players`
+                    : selectedSuperAdmin
+                    ? `${selectedSuperAdmin.username} · Admins`
+                    : 'Total Super Admins'}
+                </h2>
+                <span className="text-[9px] text-zinc-500 font-medium block truncate">
+                  {selectedAdmin
+                    ? `${ownerPlayersUnderSelectedAdmin.length} ${
+                        ownerPlayersUnderSelectedAdmin.length === 1 ? 'Player' : 'Players'
+                      }`
+                    : selectedSuperAdmin
+                    ? `${ownerAdminsUnderSelectedSA.length} ${
+                        ownerAdminsUnderSelectedSA.length === 1 ? 'Admin' : 'Admins'
+                      }`
+                    : `${ownerSuperAdmins.length} Super Admins · ${
+                        users.filter((u) => u.role === UserRole.ADMIN).length
+                      } Admins · ${users.filter((u) => u.role === UserRole.PLAYER).length} Players`}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                onClick={handleManualRefresh}
+                className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-amber-400 transition"
+                title="Refresh list"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-amber-400' : ''}`} />
+              </button>
+              {!selectedSuperAdmin && !selectedAdmin && (
+                <button
+                  onClick={() => setIsCreateModalOpen(true)}
+                  className="text-[10px] font-bold px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 transition active:scale-95 flex items-center gap-1"
+                >
+                  <UserPlus className="w-3 h-3" />
+                  <span>Add Super Admin</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Breadcrumb Trail */}
+          {(selectedSuperAdmin || selectedAdmin) && (
+            <div className="flex flex-wrap items-center gap-1 text-[10px] bg-zinc-900/70 border border-zinc-800 rounded-xl px-2.5 py-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedSuperAdminId(null);
+                  setSelectedAdminId(null);
+                  setPlayerSearch('');
+                }}
+                className="text-amber-300 font-semibold hover:underline"
+              >
+                Super Admins
+              </button>
+              {selectedSuperAdmin && (
+                <>
+                  <ChevronRight className="w-3 h-3 text-zinc-500" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedAdminId(null);
+                      setPlayerSearch('');
+                    }}
+                    className={
+                      selectedAdmin
+                        ? 'text-amber-300 font-semibold hover:underline'
+                        : 'text-zinc-200 font-bold'
+                    }
+                  >
+                    {selectedSuperAdmin.username}
+                  </button>
+                </>
+              )}
+              {selectedAdmin && (
+                <>
+                  <ChevronRight className="w-3 h-3 text-zinc-500" />
+                  <span className="text-zinc-200 font-bold">{selectedAdmin.username}</span>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Search Current Level */}
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={playerSearch}
+              onChange={(e) => setPlayerSearch(e.target.value)}
+              placeholder={
+                selectedAdmin
+                  ? 'Search players under this admin...'
+                  : selectedSuperAdmin
+                  ? 'Search admins under this super admin...'
+                  : 'Search super admin username or email...'
+              }
+              className="w-full bg-zinc-900/80 border border-zinc-800 focus:border-amber-500/40 rounded-xl pl-8 pr-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none"
+            />
+          </div>
+
+          {/* Current Level List */}
+          {filteredOwnerActiveList.length === 0 ? (
+            <div className="text-center py-6 text-xs text-zinc-500 bg-zinc-900/40 rounded-xl border border-zinc-800/60">
+              {selectedAdmin
+                ? 'No players found under this admin.'
+                : selectedSuperAdmin
+                ? 'No admins found under this super admin.'
+                : 'No super admins found.'}
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-[62vh] overflow-y-auto pr-0.5">
+              {filteredOwnerActiveList.map((account) => {
+                const accountBalance = account.wallet ? parseInt(account.wallet.balance || '0') : 0;
+                const isSuperAdminItem = account.role === UserRole.SUPER_ADMIN;
+                const isAdminItem = account.role === UserRole.ADMIN;
+                const isClickable = isSuperAdminItem || isAdminItem;
+
+                const subAdmins = isSuperAdminItem
+                  ? users.filter((u) => u.role === UserRole.ADMIN && u.parentId === account.id)
+                  : [];
+                const subAdminIds = new Set(subAdmins.map((a) => a.id));
+                const subPlayersCount = isSuperAdminItem
+                  ? users.filter((u) => u.role === UserRole.PLAYER && u.parentId && subAdminIds.has(u.parentId)).length
+                  : isAdminItem
+                  ? users.filter((u) => u.role === UserRole.PLAYER && u.parentId === account.id).length
+                  : 0;
+
+                return (
+                  <div
+                    key={account.id}
+                    onClick={() => {
+                      if (isSuperAdminItem) {
+                        setSelectedSuperAdminId(account.id);
+                        setSelectedAdminId(null);
+                        setPlayerSearch('');
+                      } else if (isAdminItem) {
+                        setSelectedAdminId(account.id);
+                        setPlayerSearch('');
+                      }
+                    }}
+                    className={`p-2.5 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-1.5 ${
+                      isClickable
+                        ? 'cursor-pointer hover:border-amber-500/40 active:scale-[0.99] transition'
+                        : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div
+                          className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border ${
+                            isSuperAdminItem
+                              ? 'bg-purple-500/15 border-purple-500/30 text-purple-300'
+                              : isAdminItem
+                              ? 'bg-blue-500/15 border-blue-500/30 text-blue-300'
+                              : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                          }`}
+                        >
+                          {isSuperAdminItem ? (
+                            <Shield className="w-3.5 h-3.5" />
+                          ) : isAdminItem ? (
+                            <UserCheck className="w-3.5 h-3.5" />
+                          ) : (
+                            <UserIcon className="w-3.5 h-3.5" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-bold text-zinc-100 truncate">
+                              {account.username}
+                            </span>
+                            <span className="text-[8px] font-bold px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-400 border border-zinc-700 uppercase">
+                              {account.role}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1 text-[10px] text-zinc-400 truncate">
+                            <Mail className="w-2.5 h-2.5 text-zinc-500 shrink-0" />
+                            <span className="truncate">{account.email}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div className="text-right">
+                          <div className="text-[9px] text-zinc-500 uppercase font-semibold">Balance</div>
+                          <div className="text-xs font-mono font-black text-amber-300">
+                            {accountBalance.toLocaleString()} tokens
+                          </div>
+                        </div>
+                        {isClickable && <ChevronRight className="w-4 h-4 text-zinc-500" />}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1.5 border-t border-zinc-800/70 text-[10px] text-zinc-400">
+                      <span>
+                        Joined:{' '}
+                        <strong className="text-zinc-300 font-mono">
+                          {new Date(account.createdAt).toLocaleDateString()}
+                        </strong>
+                      </span>
+                      <div className="flex items-center gap-2">
+                        {isSuperAdminItem && (
+                          <span className="font-mono text-purple-300 font-semibold">
+                            {subAdmins.length} Admins · {subPlayersCount} Players
+                          </span>
+                        )}
+                        {isAdminItem && (
+                          <span className="font-mono text-blue-300 font-semibold">
+                            {subPlayersCount} {subPlayersCount === 1 ? 'Player' : 'Players'}
+                          </span>
+                        )}
+                        {!isClickable && account.referralCode && (
+                          <span className="font-mono text-zinc-400">
+                            Ref: <strong className="text-zinc-200">{account.referralCode}</strong>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* =========================================================================
+          OWNER PROFILE VIEW (Opened from Header top-right Profile button)
+          ========================================================================= */}
+      {showOwnerProfileCard && (
+        <div className="space-y-3">
+          <section className="bg-zinc-950 rounded-2xl border border-amber-500/30 p-3 shadow-xl space-y-2.5">
+            <div className="flex items-center justify-between pb-2 border-b border-zinc-800/80">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center border border-amber-500/30 shadow-sm">
+                  <Crown className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-xs font-black text-amber-200 font-serif uppercase tracking-wider leading-none">
+                    Owner Profile
+                  </h2>
+                  <span className="text-[9px] text-zinc-500 font-medium">Treasury, Pools & Account</span>
+                </div>
+              </div>
+              <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 uppercase">
+                {user?.role}
+              </span>
+            </div>
+
+            <div className="space-y-1.5 text-xs">
+              <div className="flex items-center justify-between p-2 rounded-lg bg-zinc-900/60 border border-zinc-800">
+                <span className="text-zinc-400 text-[11px]">Username:</span>
+                <span className="font-bold text-zinc-100">{user?.username}</span>
+              </div>
+              <div className="flex items-center justify-between p-2 rounded-lg bg-zinc-900/60 border border-zinc-800">
+                <span className="text-zinc-400 text-[11px]">Treasury Reserve:</span>
+                <span className="font-mono font-black text-amber-300">
+                  {wallet ? parseInt(wallet.balance).toLocaleString() : '0'} tokens
+                </span>
+              </div>
+            </div>
+
+            {supply && (
+              <div className="bg-gradient-to-r from-amber-950/30 via-zinc-900/90 to-zinc-950 border border-amber-500/30 rounded-xl p-2.5">
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-[10px] font-bold text-amber-300 uppercase flex items-center gap-1">
+                    <Activity className="w-3 h-3" />
+                    <span>Total Token Supply</span>
+                  </span>
+                  <span className="text-[9px] font-mono font-bold text-emerald-400">
+                    {parseInt(supply.maxSupply || '10000000000').toLocaleString()} max
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 text-[10px] font-mono">
+                  <div className="bg-zinc-950/60 p-1.5 rounded border border-zinc-800">
+                    <span className="text-zinc-500 text-[8px] uppercase block">Circulating</span>
+                    <span className="text-zinc-200 font-bold">
+                      {parseInt(supply.circulating || '0').toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="bg-zinc-950/60 p-1.5 rounded border border-zinc-800">
+                    <span className="text-zinc-500 text-[8px] uppercase block">In Treasury</span>
+                    <span className="text-amber-400 font-bold">
+                      {parseInt(supply.treasuryBalance || '0').toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                onClick={() => {
+                  setSelectedPoolGameId(games[0]?.id || 'game-aviator');
+                  setIsAllocateModalOpen(true);
+                }}
+                className="py-2 rounded-xl font-bold text-xs bg-amber-500 hover:bg-amber-400 text-zinc-950 shadow-sm transition active:scale-[0.98] flex items-center justify-center gap-1.5"
+              >
+                <Coins className="w-3.5 h-3.5" />
+                <span>Allocate Pool</span>
+              </button>
+              <button
+                onClick={() =>
+                  setExpandedSection(expandedSection === 'transfer' ? null : 'transfer')
+                }
+                className="py-2 rounded-xl font-bold text-xs bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 shadow-sm transition active:scale-[0.98] flex items-center justify-center gap-1.5"
+              >
+                <Send className="w-3.5 h-3.5 text-amber-400" />
+                <span>Direct Transfer</span>
+              </button>
+            </div>
+
+            {expandedSection === 'transfer' && (
+              <form onSubmit={handleDirectTransfer} className="p-2.5 rounded-xl bg-zinc-900/90 border border-amber-500/30 space-y-2">
+                <span className="text-[10px] font-bold text-amber-300 uppercase block">Transfer to Super Admin</span>
+                <div>
+                  <label className="text-[9px] text-zinc-400 uppercase block mb-0.5">Super Admin</label>
+                  <select
+                    value={transferTargetId}
+                    onChange={(e) => setTransferTargetId(e.target.value)}
+                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-xs text-zinc-200"
+                  >
+                    {ownerSuperAdmins.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.username} ({parseInt(u.wallet?.balance || '0').toLocaleString()} tokens)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[9px] text-zinc-400 uppercase block mb-0.5">Amount</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={transferAmount}
+                    onChange={(e) => setTransferAmount(e.target.value)}
+                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-xs text-zinc-200 font-mono"
+                  />
+                </div>
+                <div className="flex justify-end gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedSection(null)}
+                    className="px-2.5 py-1 text-xs text-zinc-400"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={transferLoading || ownerSuperAdmins.length === 0}
+                    className="px-3 py-1 bg-amber-500 text-zinc-950 font-bold text-xs rounded-lg"
+                  >
+                    {transferLoading ? 'Sending...' : 'Send'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <button
+              onClick={logout}
+              className="w-full py-2 rounded-xl text-xs font-semibold text-rose-400 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 transition flex items-center justify-center gap-1.5"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign Out</span>
+            </button>
+          </section>
+        </div>
+      )}
+
+      {/* =========================================================================
+          OWNER GAME POOLS TAB: LIQUIDITY RESERVES & ALLOCATION
+          ========================================================================= */}
+      {showOwnerGamePoolsCard && (
+        <section className="bg-zinc-950 rounded-2xl border border-amber-500/30 p-3 shadow-xl space-y-3">
+          <div className="flex items-center justify-between pb-2 border-b border-zinc-800/80">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center border border-amber-500/30 shadow-sm">
+                <Coins className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-xs font-black text-amber-200 font-serif uppercase tracking-wider leading-none">
+                  Game Pools
+                </h2>
+                <span className="text-[9px] text-zinc-500 font-medium">
+                  Liquidity Reserves & Allocation
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={handleManualRefresh}
+                className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-amber-400 transition"
+                title="Refresh game pools"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-amber-400' : ''}`} />
+              </button>
+              <button
+                onClick={() => {
+                  setSelectedPoolGameId(games[0]?.id || 'game-aviator');
+                  setIsAllocateModalOpen(true);
+                }}
+                className="text-[10px] font-bold px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 transition active:scale-95 flex items-center gap-1 shadow-sm"
+              >
+                <span>+ Transfer to Pool</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Treasury Reserve Summary */}
+          <div className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-2.5 flex items-center justify-between">
+            <div>
+              <span className="text-[9px] text-zinc-500 uppercase font-bold block">
+                Treasury Available
+              </span>
+              <span className="text-sm font-black font-mono text-amber-300">
+                {wallet ? parseInt(wallet.balance).toLocaleString() : '0'} tokens
+              </span>
+            </div>
+            {supply && (
+              <div className="text-right">
+                <span className="text-[9px] text-zinc-500 uppercase font-bold block">
+                  Total in Game Pools
+                </span>
+                <span className="text-sm font-black font-mono text-emerald-400">
+                  {parseInt(supply.gamePoolsBalance || '0').toLocaleString()} tokens
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Game Pools Cards Grid */}
+          {games.length === 0 ? (
+            <div className="text-center py-6 text-xs text-zinc-500 bg-zinc-900/40 rounded-xl border border-zinc-800/60">
+              No game pools available yet.
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              {games.map((g) => (
+                <div
+                  key={g.id}
+                  className="bg-zinc-900/90 border border-zinc-800 rounded-xl p-2.5 flex flex-col justify-between"
+                >
+                  <div className="flex items-center justify-between mb-1.5">
+                    <div className="w-6 h-6 rounded-lg bg-zinc-800 flex items-center justify-center border border-zinc-700/50">
+                      {getGameIcon(g.iconName)}
+                    </div>
+                    <span className="text-[8px] uppercase font-mono font-bold px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                      ● Solvency OK
+                    </span>
+                  </div>
+
+                  <div>
+                    <span className="text-xs font-bold text-zinc-200 block truncate">
+                      {g.name}
+                    </span>
+                    <span className="text-[11px] font-mono font-black text-amber-300 block mt-0.5">
+                      ₹{parseInt(g.poolBalance || '0').toLocaleString()}
+                    </span>
+                    <span className="text-[9px] text-zinc-500 font-mono block mt-0.5">
+                      Min: ₹{parseInt(g.minBet || '10').toLocaleString()}
+                    </span>
+                  </div>
+
+                  <button
+                    onClick={() => {
+                      setSelectedPoolGameId(g.id);
+                      setIsAllocateModalOpen(true);
+                    }}
+                    className="mt-2 w-full py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-[9px] font-bold transition flex items-center justify-center gap-1 active:scale-95"
+                  >
+                    <Coins className="w-2.5 h-2.5" />
+                    <span>Transfer Chips</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
       {showProfileCard && (
         <section className="bg-zinc-950 rounded-2xl border border-amber-500/30 p-3 shadow-xl relative overflow-hidden transition-all">
           {/* Card Header */}
@@ -1018,8 +2270,9 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
       <AllocatePoolModal
         isOpen={isAllocateModalOpen}
         games={games}
+        initialGameId={selectedPoolGameId}
         onClose={() => setIsAllocateModalOpen(false)}
-        onAllocated={loadData}
+        onAllocated={handleManualRefresh}
       />
 
       {/* Admin Payment Proof Screenshot Verification Modal */}
@@ -1036,6 +2289,81 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
           setSelectedProofRequest(null);
         }}
       />
+
+      {selectedWithdrawalQr && (
+        <div
+          onClick={() => setSelectedWithdrawalQr(null)}
+          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-3"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-zinc-950 border border-amber-500/40 rounded-2xl w-full max-w-[360px] p-4 shadow-2xl relative text-zinc-100 space-y-3"
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedWithdrawalQr(null)}
+              className="absolute top-3 right-3 p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <div>
+              <h3 className="text-xs font-black text-amber-300 uppercase font-serif">
+                Player Withdrawal Payout QR
+              </h3>
+              <p className="text-[11px] text-zinc-400 mt-0.5">
+                {selectedWithdrawalQr.requesterUsername} ·{' '}
+                <strong className="text-amber-300 font-mono">
+                  {parseInt(selectedWithdrawalQr.amount).toLocaleString()} tokens
+                </strong>
+              </p>
+            </div>
+            {selectedWithdrawalQr.qrCodeImage && (
+              <div className="mx-auto w-56 h-56 rounded-xl bg-white p-2">
+                <img
+                  src={selectedWithdrawalQr.qrCodeImage}
+                  alt={`QR for ${selectedWithdrawalQr.requesterUsername}`}
+                  className="w-full h-full object-contain"
+                />
+              </div>
+            )}
+            <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-2.5 text-[11px] font-mono space-y-1">
+              {selectedWithdrawalQr.upiNumber && <div>UPI No: {selectedWithdrawalQr.upiNumber}</div>}
+              {selectedWithdrawalQr.upiId && <div>UPI ID: {selectedWithdrawalQr.upiId}</div>}
+              {selectedWithdrawalQr.note && <div className="font-sans text-zinc-300">Note: {selectedWithdrawalQr.note}</div>}
+              <div className="text-emerald-300">
+                On Approval → {selectedWithdrawalQr.superAdminUsername} wallet
+              </div>
+            </div>
+            {selectedWithdrawalQr.status === WithdrawalRequestStatus.PENDING &&
+              (isOwner || (isAdmin && selectedWithdrawalQr.approverId === user?.id)) && (
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const id = selectedWithdrawalQr.id;
+                      setSelectedWithdrawalQr(null);
+                      void handleRejectWithdrawal(id);
+                    }}
+                    className="flex-1 py-2 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/40 text-xs font-bold"
+                  >
+                    Reject
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const id = selectedWithdrawalQr.id;
+                      setSelectedWithdrawalQr(null);
+                      void handleApproveWithdrawal(id);
+                    }}
+                    className="flex-1 py-2 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-black"
+                  >
+                    Approve → Super Admin
+                  </button>
+                </div>
+              )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

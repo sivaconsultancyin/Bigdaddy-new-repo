@@ -4,70 +4,27 @@ import {
   AppConfigInfo,
   AppMode,
   AdminPaymentInfo,
+  WithdrawalRequest,
+  GlobalLeaderboardResponse,
 } from '../../../shared/src/types';
 import { GAMES_CATALOG } from '../../../shared/src/constants';
 import { randomId } from '../utils/rng';
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api';
-const SESSION_USER_KEY = 'bigdaddy_active_user_v1';
-
-interface LocalDirectoryUser extends User {
-  password?: string;
+function resolveApiBase(): string {
+  const raw = String(import.meta.env.VITE_API_BASE_URL || '').trim();
+  if (!raw) return '/api';
+  let normalized = raw.replace(/\/+$/, '');
+  if (!/^https?:\/\//i.test(normalized) && !normalized.startsWith('/')) {
+    normalized = `https://${normalized}`;
+  }
+  if (!normalized.endsWith('/api')) {
+    normalized = `${normalized}/api`;
+  }
+  return normalized;
 }
 
-const DEFAULT_DIRECTORY_USERS: LocalDirectoryUser[] = [
-  {
-    id: 'user-owner-001',
-    username: 'owner',
-    email: 'owner@bigdaddy.casino',
-    role: UserRole.OWNER,
-    parentId: null,
-    createdAt: '2026-01-01T00:00:00.000Z',
-    updatedAt: '2026-01-01T00:00:00.000Z',
-  },
-  {
-    id: 'user-superadmin-001',
-    username: 'superadmin_alpha',
-    email: 'superadmin@bigdaddy.casino',
-    role: UserRole.SUPER_ADMIN,
-    parentId: 'user-owner-001',
-    createdAt: '2026-01-01T00:00:00.000Z',
-    updatedAt: '2026-01-01T00:00:00.000Z',
-  },
-  {
-    id: 'user-admin-001',
-    username: 'admin_bravo',
-    email: 'admin@bigdaddy.casino',
-    role: UserRole.ADMIN,
-    parentId: 'user-superadmin-001',
-    upiId: 'admin.bravo@oksbi',
-    paymentAccountName: 'BigDaddy Admin Bravo Official',
-    upiQrCode:
-      'https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=upi://pay?pa=admin.bravo@oksbi%26pn=BigDaddy%20Admin%20Bravo%26cu=INR',
-    createdAt: '2026-01-01T00:00:00.000Z',
-    updatedAt: '2026-01-01T00:00:00.000Z',
-  },
-  {
-    id: 'user-player-001',
-    username: 'player_charlie',
-    email: 'charlie@gmail.com',
-    role: UserRole.PLAYER,
-    parentId: 'user-admin-001',
-    referralCode: 'BIGDADDY777',
-    createdAt: '2026-01-01T00:00:00.000Z',
-    updatedAt: '2026-01-01T00:00:00.000Z',
-  },
-  {
-    id: 'user-player-test',
-    username: 'testplayer',
-    email: 'testplayer@bigdaddy.casino',
-    role: UserRole.PLAYER,
-    parentId: 'user-admin-001',
-    referralCode: 'TEST777',
-    createdAt: '2026-01-01T00:00:00.000Z',
-    updatedAt: '2026-01-01T00:00:00.000Z',
-  },
-];
+const API_BASE = resolveApiBase();
+const SESSION_USER_KEY = 'bigdaddy_active_user_v1';
 
 export class ApiRequestError extends Error {
   constructor(public readonly status: number, message: string) {
@@ -188,6 +145,20 @@ export class ApiClient {
     this.setCurrentSessionUser(null);
   }
 
+  public static getWebSocketUrl(): string {
+    if (API_BASE.startsWith('http://') || API_BASE.startsWith('https://')) {
+      const url = new URL(API_BASE);
+      const wsProtocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+      const basePath = url.pathname.replace(/\/api\/?$/, '');
+      return `${wsProtocol}//${url.host}${basePath}/ws`;
+    }
+    if (typeof window !== 'undefined') {
+      const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      return `${wsProtocol}//${window.location.host}/ws`;
+    }
+    return 'ws://localhost:3000/ws';
+  }
+
   public static async request<T = any>(
     endpoint: string,
     options: RequestInit = {}
@@ -214,8 +185,15 @@ export class ApiClient {
         signal: options.signal ?? controller.signal,
       });
 
-      const contentType = response.headers.get('content-type') || '';
-      const data = contentType.includes('application/json') ? await response.json() : null;
+      const rawText = await response.text();
+      let data: any = null;
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          data = null;
+        }
+      }
 
       if (!response.ok) {
         throw new ApiRequestError(response.status, data?.message || data?.error || `API request failed (${response.status})`);
@@ -306,8 +284,11 @@ export class ApiClient {
   public static async getUsers() {
     try {
       return await this.request('/auth/users');
-    } catch {
-      return { users: DEFAULT_DIRECTORY_USERS };
+    } catch (err) {
+      if (err instanceof ApiRequestError && (err.status === 401 || err.status === 403)) {
+        throw err;
+      }
+      return { users: [] };
     }
   }
 
@@ -376,20 +357,45 @@ export class ApiClient {
     });
   }
 
+  // Player Withdrawals -> Admin Approval -> Super Admin Wallet
+  public static async createWithdrawalRequest(payload: {
+    amount: string;
+    upiNumber?: string;
+    upiId?: string;
+    qrCodeImage?: string;
+    note?: string;
+  }): Promise<{ message: string; request: WithdrawalRequest; wallet?: any }> {
+    return this.request('/withdrawals/create', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  public static async getWithdrawalRequests(): Promise<{ requests: WithdrawalRequest[] }> {
+    try {
+      return await this.request('/withdrawals/list');
+    } catch {
+      return { requests: [] };
+    }
+  }
+
+  public static async approveWithdrawalRequest(id: string, payload?: { decisionNote?: string }) {
+    return this.request(`/withdrawals/${id}/approve`, {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    });
+  }
+
+  public static async rejectWithdrawalRequest(id: string, payload?: { decisionNote?: string }) {
+    return this.request(`/withdrawals/${id}/reject`, {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    });
+  }
+
   // Admin Payment Details (UPI & QR Photo)
   public static async getAdminPaymentInfo(): Promise<AdminPaymentInfo> {
-    try {
-      return await this.request('/auth/admin-payment-info');
-    } catch {
-      const admin = DEFAULT_DIRECTORY_USERS.find((u) => u.role === UserRole.ADMIN)!;
-      return {
-        adminId: admin.id,
-        adminUsername: admin.username,
-        upiId: admin.upiId || 'admin.bravo@oksbi',
-        upiQrCode: admin.upiQrCode || null,
-        paymentAccountName: admin.paymentAccountName || 'BigDaddy Admin Official',
-      };
-    }
+    return this.request<AdminPaymentInfo>('/auth/admin-payment-info');
   }
 
   public static async updatePaymentDetails(payload: {
@@ -450,6 +456,10 @@ export class ApiClient {
       gameCode: game.code,
       status: 'ACTIVE',
     };
+  }
+
+  public static async getLeaderboard(limit = 10): Promise<GlobalLeaderboardResponse> {
+    return this.request<GlobalLeaderboardResponse>(`/games/leaderboard?limit=${encodeURIComponent(String(limit))}`);
   }
 
   // Audit

@@ -17,6 +17,7 @@ interface InternalAviatorRound {
   status: RoundStatus;
   multiplier: number;
   crashMultiplier: number;
+  waitingEndsAtMs: number | null;
   startedAtMs: number | null;
   crashedAtMs: number | null;
   totalBetsCount: number;
@@ -30,7 +31,9 @@ export class AviatorEngine {
   private currentRound: InternalAviatorRound;
   private currentBets: Map<string, AviatorBet> = new Map();
   private idempotencyBets: Map<string, AviatorBet> = new Map();
+  private playerBetsHistory: Map<string, AviatorBet[]> = new Map();
   private settlingPromises: Map<string, Promise<any>> = new Map();
+  private crashingRoundId: string | null = null;
   private history: Array<{ roundNumber: number; crashMultiplier: number; timestamp: string }> = [];
   private listeners: Set<AviatorEventListener> = new Set();
   private phaseTimer: NodeJS.Timeout | null = null;
@@ -73,11 +76,12 @@ export class AviatorEngine {
     const crashMultiplier = this.generateCrashPoint(serverSeed, this.roundCount);
 
     return {
-      id: `round-aviator-${this.roundCount}`,
+      id: crypto.randomUUID(),
       roundNumber: this.roundCount,
       status: RoundStatus.WAITING,
       multiplier: 1.0,
       crashMultiplier,
+      waitingEndsAtMs: Date.now() + this.WAITING_DURATION_MS,
       startedAtMs: null,
       crashedAtMs: null,
       totalBetsCount: 0,
@@ -116,6 +120,7 @@ export class AviatorEngine {
 
   private startWaitingPhase() {
     this.clearTimers();
+    this.crashingRoundId = null;
     this.currentBets.clear();
     this.settlingPromises.clear();
     this.currentRound = this.createNextRound();
@@ -130,6 +135,7 @@ export class AviatorEngine {
   private startRunningPhase() {
     this.clearTimers();
     this.currentRound.status = RoundStatus.RUNNING;
+    this.currentRound.waitingEndsAtMs = null;
     this.currentRound.startedAtMs = Date.now();
     this.currentRound.multiplier = 1.0;
     this.currentRound.tickSequence += 1;
@@ -176,6 +182,14 @@ export class AviatorEngine {
   }
 
   private async crashCurrentRound(finalMultiplier: number) {
+    if (
+      this.crashingRoundId === this.currentRound.id ||
+      this.currentRound.status === RoundStatus.CRASHED ||
+      this.currentRound.status === RoundStatus.SETTLED
+    ) {
+      return;
+    }
+    this.crashingRoundId = this.currentRound.id;
     this.clearTimers();
     this.currentRound.status = RoundStatus.CRASHED;
     this.currentRound.multiplier = finalMultiplier;
@@ -247,8 +261,9 @@ export class AviatorEngine {
       }
 
       const stakeBigInt = BigInt(bet.betAmount);
-      const payoutNum = Math.max(Number(stakeBigInt), Math.floor(Number(stakeBigInt) * cashoutMultiplier));
-      const payoutBigInt = BigInt(payoutNum);
+      const multiplierBps = BigInt(Math.max(100, Math.round(cashoutMultiplier * 100)));
+      const computedPayout = (stakeBigInt * multiplierBps) / 100n;
+      const payoutBigInt = computedPayout > stakeBigInt ? computedPayout : stakeBigInt;
       const profitBigInt = payoutBigInt - stakeBigInt;
 
       const playerWallet = await backendWalletService.getWalletByUserId(bet.userId, UserRole.PLAYER);
@@ -349,6 +364,18 @@ export class AviatorEngine {
       throw new Error(`Insufficient balance: available ${playerWallet.balance}, required ${amt.toString()}`);
     }
 
+    let normalizedAutoCashout: number | null = null;
+    if (params.autoCashoutMultiplier != null) {
+      if (
+        !Number.isFinite(params.autoCashoutMultiplier) ||
+        params.autoCashoutMultiplier < 1.01 ||
+        params.autoCashoutMultiplier > 1000
+      ) {
+        throw new Error('Auto-cashout multiplier must be between 1.01x and 1000x');
+      }
+      normalizedAutoCashout = Number(params.autoCashoutMultiplier.toFixed(2));
+    }
+
     const betId = `aviator-bet-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
     const txKey = params.idempotencyKey ? `AVIATOR_LOCK_${params.idempotencyKey}` : `AVIATOR_LOCK_${betId}`;
 
@@ -368,7 +395,7 @@ export class AviatorEngine {
       userId: params.userId,
       username: params.username,
       betAmount: amt.toString(),
-      autoCashoutMultiplier: params.autoCashoutMultiplier ?? null,
+      autoCashoutMultiplier: normalizedAutoCashout,
       cashedOutMultiplier: null,
       winAmount: null,
       status: BetStatus.PENDING,
@@ -376,6 +403,9 @@ export class AviatorEngine {
     };
 
     this.currentBets.set(bet.id, bet);
+    const existingPlayerHistory = this.playerBetsHistory.get(params.userId) ?? [];
+    this.playerBetsHistory.set(params.userId, [bet, ...existingPlayerHistory].slice(0, 50));
+
     if (params.idempotencyKey) {
       this.idempotencyBets.set(params.idempotencyKey, bet);
       if (this.idempotencyBets.size > 500) {
@@ -434,6 +464,65 @@ export class AviatorEngine {
     return { result, bet };
   }
 
+  public async cancelBet(params: { betId: string; userId: string }): Promise<{ bet: AviatorBet }> {
+    const bet = this.currentBets.get(params.betId);
+    if (!bet) {
+      throw new Error('Active bet not found in current round');
+    }
+    if (bet.userId !== params.userId) {
+      throw new Error('Not authorized to cancel this bet');
+    }
+    if (this.currentRound.status !== RoundStatus.WAITING) {
+      throw new Error('Cannot cancel bet after flight has started');
+    }
+    if (bet.status !== BetStatus.PENDING) {
+      throw new Error(`Bet is already ${bet.status}`);
+    }
+
+    const existingPromise = this.settlingPromises.get(bet.id);
+    if (existingPromise) {
+      await existingPromise;
+      return { bet };
+    }
+
+    const cancelPromise = (async () => {
+      const playerWallet = await backendWalletService.getWalletByUserId(bet.userId, UserRole.PLAYER);
+      if (!playerWallet) {
+        throw new Error('Player wallet not found');
+      }
+
+      await backendWalletService.executeTransfer({
+        sourceWalletId: SYSTEM_WALLETS.BET_ESCROW,
+        targetWalletId: playerWallet.id,
+        amount: bet.betAmount,
+        type: TransactionType.BET_ESCROW_REFUND,
+        idempotencyKey: `AVIATOR_CANCEL_${bet.id}`,
+        description: `Aviator Round #${this.currentRound.roundNumber} Bet Cancelled`,
+        metadata: { roundId: this.currentRound.id, betId: bet.id },
+      });
+
+      bet.status = BetStatus.CANCELLED;
+      this.currentBets.delete(bet.id);
+      this.currentRound.totalBetsCount = Math.max(0, this.currentRound.totalBetsCount - 1);
+      const nextTotal = BigInt(this.currentRound.totalBetAmount) - BigInt(bet.betAmount);
+      this.currentRound.totalBetAmount = (nextTotal > 0n ? nextTotal : 0n).toString();
+
+      this.emit('aviator:bet_cancelled', {
+        roundId: this.currentRound.id,
+        betId: bet.id,
+      });
+
+      return { bet };
+    })();
+
+    this.settlingPromises.set(bet.id, cancelPromise);
+    try {
+      return await cancelPromise;
+    } finally {
+      this.settlingPromises.delete(bet.id);
+    }
+  }
+
   public getPublicRoundState() {
     const isTerminal =
       this.currentRound.status === RoundStatus.CRASHED ||
@@ -444,6 +533,7 @@ export class AviatorEngine {
       roundNumber: this.currentRound.roundNumber,
       status: this.currentRound.status,
       multiplier: isTerminal ? this.currentRound.crashMultiplier : this.currentRound.multiplier,
+      waitingEndsAt: this.currentRound.status === RoundStatus.WAITING ? this.currentRound.waitingEndsAtMs : null,
       startedAt: this.currentRound.startedAtMs
         ? new Date(this.currentRound.startedAtMs).toISOString()
         : null,
@@ -452,12 +542,17 @@ export class AviatorEngine {
       totalBetAmount: this.currentRound.totalBetAmount,
       tickSequence: this.currentRound.tickSequence,
       serverSeedHash: this.currentRound.serverSeedHash,
+      serverSeed: isTerminal ? this.currentRound.serverSeed : null,
       serverTime: new Date().toISOString(),
     };
   }
 
   public getCurrentRoundBets(): AviatorBet[] {
     return Array.from(this.currentBets.values()).reverse();
+  }
+
+  public getPlayerBets(userId: string): AviatorBet[] {
+    return (this.playerBetsHistory.get(userId) ?? []).map((b) => ({ ...b }));
   }
 
   public getHistory() {

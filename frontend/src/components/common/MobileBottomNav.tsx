@@ -1,28 +1,54 @@
 import React from 'react';
-import { Home, Coins, Users, Activity } from 'lucide-react';
+import { Home, Coins, Users, Activity, ArrowDownToLine, ArrowUpFromLine } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { UserRole } from '../../../../shared/src/types';
 
-export type MobileTab = 'dashboard' | 'games' | 'wallet' | 'profile' | 'api-health' | 'deposit' | 'withdrawal';
+export type MobileTab = 'dashboard' | 'games' | 'leaderboard' | 'wallet' | 'profile' | 'management' | 'game-pools' | 'api-health' | 'deposit' | 'withdrawal';
 
 interface MobileBottomNavProps {
   activeTab: MobileTab;
   onSelectTab: (tab: MobileTab) => void;
   pendingRequestsCount?: number;
+  pendingDepositCount?: number;
+  pendingWithdrawalCount?: number;
 }
 
-export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ activeTab, onSelectTab, pendingRequestsCount = 0 }) => {
+export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
+  activeTab,
+  onSelectTab,
+  pendingRequestsCount = 0,
+  pendingDepositCount = 0,
+  pendingWithdrawalCount = 0,
+}) => {
   const { user } = useAuth();
   const isPlayer = user?.role === UserRole.PLAYER;
   const isOwner = user?.role === UserRole.OWNER;
+  const isAdmin = user?.role === UserRole.ADMIN;
+  const isSuperAdmin = user?.role === UserRole.SUPER_ADMIN;
   if (isPlayer) return null;
 
-  const tabs = [
-    { id: 'dashboard' as MobileTab, label: 'Overview', icon: Home },
-    { id: 'wallet' as MobileTab, label: 'Requests', icon: Coins, badge: pendingRequestsCount > 0 ? pendingRequestsCount : undefined },
-    { id: 'profile' as MobileTab, label: 'Management', icon: Users },
-    ...(!isOwner ? [] : [{ id: 'api-health' as MobileTab, label: 'API Health', icon: Activity }]),
-  ];
+  const tabs = isAdmin
+    ? [
+        { id: 'deposit' as MobileTab, label: 'Deposit', icon: ArrowDownToLine, badge: pendingDepositCount > 0 ? pendingDepositCount : undefined },
+        { id: 'withdrawal' as MobileTab, label: 'Withdrawals', icon: ArrowUpFromLine, badge: pendingWithdrawalCount > 0 ? pendingWithdrawalCount : undefined },
+        { id: 'management' as MobileTab, label: 'Management', icon: Users },
+      ]
+    : isSuperAdmin
+    ? [
+        { id: 'deposit' as MobileTab, label: 'Deposit', icon: ArrowDownToLine, badge: pendingDepositCount > 0 ? pendingDepositCount : undefined },
+        { id: 'management' as MobileTab, label: 'Management', icon: Users },
+      ]
+    : isOwner
+    ? [
+        { id: 'management' as MobileTab, label: 'Management', icon: Users },
+        { id: 'game-pools' as MobileTab, label: 'Game Pools', icon: Coins },
+        { id: 'api-health' as MobileTab, label: 'API Health', icon: Activity },
+      ]
+    : [
+        { id: 'dashboard' as MobileTab, label: 'Overview', icon: Home },
+        { id: 'wallet' as MobileTab, label: 'Requests', icon: Coins, badge: pendingRequestsCount > 0 ? pendingRequestsCount : undefined },
+        { id: 'profile' as MobileTab, label: 'Management', icon: Users },
+      ];
 
   return (
     <nav className="fixed bottom-0 left-1/2 z-40 w-full max-w-[430px] -translate-x-1/2 border-t border-amber-500/20 bg-zinc-950/95 px-2 pb-[env(safe-area-inset-bottom)] pt-1 shadow-[0_-8px_20px_rgba(0,0,0,0.6)] backdrop-blur-xl">

@@ -4,6 +4,7 @@ import { GameStateProvider } from '../frontend/src/context/GameStateContext';
 import { Header } from '../frontend/src/components/common/Header';
 import { TokenRequestModal } from '../frontend/src/components/common/TokenRequestModal';
 import { MobileBottomNav, MobileTab } from '../frontend/src/components/common/MobileBottomNav';
+import { PlayerSideNav } from '../frontend/src/components/player/PlayerSideNav';
 import { MobileDashboard } from '../frontend/src/pages/MobileDashboard';
 import { PlayerProfilePage } from '../frontend/src/pages/PlayerProfilePage';
 import { PlayerDepositPage } from '../frontend/src/pages/PlayerDepositPage';
@@ -20,7 +21,13 @@ const MainLayout: React.FC = () => {
   const [activeGameCode, setActiveGameCode] = useState<string | null>(null);
   const [isTokenRequestOpen, setIsTokenRequestOpen] = useState(false);
   const [pendingRequestsCount, setPendingRequestsCount] = useState<number>(0);
+  const [pendingDepositCount, setPendingDepositCount] = useState<number>(0);
+  const [pendingWithdrawalCount, setPendingWithdrawalCount] = useState<number>(0);
   const isPlayer = user?.role === UserRole.PLAYER;
+  const isOwner = user?.role === UserRole.OWNER;
+  const isAdmin = user?.role === UserRole.ADMIN;
+  const isSuperAdmin = user?.role === UserRole.SUPER_ADMIN;
+  const isStaffDepositPortal = isAdmin || isSuperAdmin;
 
   useEffect(() => {
     void initAndroidNativeShell();
@@ -40,13 +47,21 @@ const MainLayout: React.FC = () => {
         setActiveTab('games');
         return true;
       }
-      if (!isPlayer && activeTab !== 'dashboard') {
+      if (isOwner && activeTab !== 'management') {
+        setActiveTab('management');
+        return true;
+      }
+      if (isStaffDepositPortal && activeTab !== 'deposit') {
+        setActiveTab('deposit');
+        return true;
+      }
+      if (!isPlayer && !isOwner && !isStaffDepositPortal && activeTab !== 'dashboard') {
         setActiveTab('dashboard');
         return true;
       }
       return false;
     });
-  }, [isTokenRequestOpen, activeGameCode, activeTab, isPlayer]);
+  }, [isTokenRequestOpen, activeGameCode, activeTab, isPlayer, isOwner, isStaffDepositPortal]);
 
   if (configError) {
     return (
@@ -80,35 +95,49 @@ const MainLayout: React.FC = () => {
   };
 
   return (
-    <div className="min-h-[100dvh] w-full bg-zinc-950 flex justify-center items-start selection:bg-amber-500 selection:text-zinc-950 font-sans overflow-x-hidden">
-      <div className="w-full max-w-[430px] min-h-[100dvh] bg-zinc-950 border-x border-zinc-800/60 shadow-[0_0_60px_rgba(0,0,0,0.9)] flex flex-col relative overflow-x-hidden">
+    <div className="min-h-[100dvh] w-full bg-zinc-950 flex justify-center items-start selection:bg-amber-500 selection:text-zinc-950 font-sans overflow-x-clip">
+      <div className="w-full max-w-[430px] min-h-[100dvh] bg-zinc-950 border-x border-zinc-800/60 shadow-[0_0_60px_rgba(0,0,0,0.9)] flex flex-col relative overflow-x-clip">
         <Header
           onOpenTokenRequest={() => setIsTokenRequestOpen(true)}
-          onGoToLobby={() => playerNavigate('games')}
+          onGoToLobby={() => playerNavigate(isPlayer ? 'games' : isOwner ? 'management' : isStaffDepositPortal ? 'deposit' : 'dashboard')}
           onOpenProfile={() => playerNavigate('profile')}
           onOpenDeposit={() => playerNavigate('deposit')}
           onOpenWithdrawal={() => playerNavigate('withdrawal')}
         />
-        <main className="flex-1 min-w-0">
-          {isPlayer && activeTab === 'profile' ? (
-            <PlayerProfilePage onBack={() => playerNavigate('games')} />
-          ) : isPlayer && activeTab === 'deposit' ? (
-            <PlayerDepositPage onBack={() => playerNavigate('games')} onOpenRequest={() => setIsTokenRequestOpen(true)} />
-          ) : isPlayer && activeTab === 'withdrawal' ? (
-            <PlayerWithdrawalPage onBack={() => playerNavigate('games')} />
-          ) : (
-            <MobileDashboard
-              activeTab={activeTab}
-              setActiveTab={setActiveTab}
-              activeGameCode={activeGameCode}
-              setActiveGameCode={setActiveGameCode}
-              onOpenTokenRequest={() => setIsTokenRequestOpen(true)}
-              setPendingRequestsCount={setPendingRequestsCount}
-            />
+        <div className={isPlayer && !activeGameCode ? 'flex flex-1 min-w-0 items-stretch' : 'flex-1 min-w-0 flex flex-col'}>
+          {isPlayer && !activeGameCode && (
+            <PlayerSideNav activeTab={activeTab} onSelectTab={playerNavigate} />
           )}
-        </main>
+          <main className="flex-1 min-w-0">
+            {isPlayer && activeTab === 'profile' ? (
+              <PlayerProfilePage onBack={() => playerNavigate('games')} />
+            ) : isPlayer && activeTab === 'deposit' ? (
+              <PlayerDepositPage onBack={() => playerNavigate('games')} onOpenRequest={() => setIsTokenRequestOpen(true)} />
+            ) : isPlayer && activeTab === 'withdrawal' ? (
+              <PlayerWithdrawalPage onBack={() => playerNavigate('games')} />
+            ) : (
+              <MobileDashboard
+                activeTab={activeTab}
+                setActiveTab={setActiveTab}
+                activeGameCode={activeGameCode}
+                setActiveGameCode={setActiveGameCode}
+                onOpenTokenRequest={() => setIsTokenRequestOpen(true)}
+                onOpenWithdrawal={() => playerNavigate('withdrawal')}
+                setPendingRequestsCount={setPendingRequestsCount}
+                setPendingDepositCount={setPendingDepositCount}
+                setPendingWithdrawalCount={setPendingWithdrawalCount}
+              />
+            )}
+          </main>
+        </div>
         {!isPlayer && !activeGameCode && (
-          <MobileBottomNav activeTab={activeTab} onSelectTab={(tab) => { setActiveGameCode(null); setActiveTab(tab); }} pendingRequestsCount={pendingRequestsCount} />
+          <MobileBottomNav
+            activeTab={activeTab}
+            onSelectTab={(tab) => { setActiveTab(tab); setActiveGameCode(null); }}
+            pendingRequestsCount={pendingRequestsCount}
+            pendingDepositCount={pendingDepositCount}
+            pendingWithdrawalCount={pendingWithdrawalCount}
+          />
         )}
         <TokenRequestModal isOpen={isTokenRequestOpen} onClose={() => setIsTokenRequestOpen(false)} onRequestSubmitted={refreshWallet} />
       </div>
@@ -118,8 +147,52 @@ const MainLayout: React.FC = () => {
 
 const AppShell: React.FC = () => <><ApiStatusBanner /><MainLayout /></>;
 
+class AppErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Unexpected rendering error' };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen w-full bg-zinc-950 flex items-center justify-center p-4 text-center">
+          <div className="w-full max-w-[400px] bg-zinc-900 border border-rose-500/30 rounded-2xl p-6 shadow-2xl space-y-3">
+            <AlertTriangle className="w-8 h-8 text-rose-400 mx-auto" />
+            <h1 className="text-base font-bold text-zinc-100">Something went wrong</h1>
+            <p className="text-xs text-zinc-400">{this.state.message}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-xs transition"
+            >
+              Reload App
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export function App() {
-  return <AuthProvider><GameStateProvider><AppShell /></GameStateProvider></AuthProvider>;
+  return (
+    <AppErrorBoundary>
+      <AuthProvider>
+        <GameStateProvider>
+          <AppShell />
+        </GameStateProvider>
+      </AuthProvider>
+    </AppErrorBoundary>
+  );
 }
 
 export default App;

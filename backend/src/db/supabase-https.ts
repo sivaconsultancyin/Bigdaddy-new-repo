@@ -1,0 +1,565 @@
+import {
+  AuditLog,
+  GameInfo,
+  LedgerEntry,
+  TokenRequest,
+  Wallet,
+  WalletTransaction,
+  WithdrawalRequest,
+} from '../../../shared/src/types';
+import {
+  mapAuditLogRow,
+  mapGameRow,
+  mapHealthFailureRow,
+  mapLedgerRow,
+  mapReferralCodeRow,
+  mapTokenRequestRow,
+  mapTransactionRow,
+  mapUserRow,
+  mapWalletRow,
+  mapWithdrawalRequestRow,
+  toAuditLogDbRow,
+  toGameDbRow,
+  toHealthFailureDbRow,
+  toLedgerDbRow,
+  toReferralCodeDbRow,
+  toTokenRequestDbRow,
+  toTransactionDbRow,
+  toUserDbRow,
+  toWalletDbRow,
+  toWithdrawalRequestDbRow,
+} from './mappers';
+import type {
+  HealthFailureRecord,
+  ReferralCodeRecord,
+  StorageSnapshot,
+  StoredUserRecord,
+} from './postgres';
+
+export interface SupabaseHttpsCredentials {
+  url: string;
+  apiKey: string;
+}
+
+export function parseSupabaseHttpsConfig():
+  | { configured: false }
+  | { configured: true; valid: true; credentials: SupabaseHttpsCredentials }
+  | { configured: true; valid: false; error: string } {
+  const rawUrl = String(process.env.SUPABASE_URL || process.env.SUPABASE_HTTPS_URL || '').trim();
+  const apiKey = String(
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      process.env.SUPABASE_SECRET_KEY ||
+      process.env.SUPABASE_KEY ||
+      process.env.SUPABASE_ANON_KEY ||
+      ''
+  ).trim();
+
+  if (!rawUrl && !apiKey) {
+    return { configured: false };
+  }
+  if (!rawUrl) {
+    return {
+      configured: true,
+      valid: false,
+      error: 'SUPABASE_URL is missing. Set SUPABASE_URL=https://<project-ref>.supabase.co',
+    };
+  }
+  if (!apiKey) {
+    return {
+      configured: true,
+      valid: false,
+      error: 'SUPABASE_SERVICE_ROLE_KEY (or SUPABASE_KEY) is missing for Supabase HTTPS access',
+    };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return {
+      configured: true,
+      valid: false,
+      error: 'SUPABASE_URL is invalid. Expected https://<project-ref>.supabase.co',
+    };
+  }
+
+  if (parsed.protocol !== 'https:') {
+    return {
+      configured: true,
+      valid: false,
+      error: 'SUPABASE_URL must use HTTPS (https://...)',
+    };
+  }
+  if (parsed.username || parsed.password) {
+    return {
+      configured: true,
+      valid: false,
+      error: 'SUPABASE_URL must not contain embedded credentials',
+    };
+  }
+
+  const normalizedUrl = `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
+  return {
+    configured: true,
+    valid: true,
+    credentials: { url: normalizedUrl, apiKey },
+  };
+}
+
+class SupabaseHttpsApiError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly code: string | null,
+    message: string
+  ) {
+    super(message);
+    this.name = 'SupabaseHttpsApiError';
+  }
+}
+
+export class SupabaseHttpsStore {
+  private ready = false;
+  private lastError: string | null = null;
+  private writeQueue: Promise<void> = Promise.resolve();
+
+  public isConfigured(): boolean {
+    return parseSupabaseHttpsConfig().configured;
+  }
+
+  public isReady(): boolean {
+    return this.ready;
+  }
+
+  public getLastError(): string | null {
+    return this.lastError;
+  }
+
+  private getCredentials(): SupabaseHttpsCredentials {
+    const parsed = parseSupabaseHttpsConfig();
+    if (!parsed.configured) {
+      throw new Error('Supabase HTTPS credentials are not configured');
+    }
+    if (!parsed.valid) {
+      throw new Error(parsed.error);
+    }
+    return parsed.credentials;
+  }
+
+  private async request<T = any>(
+    method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+    pathWithQuery: string,
+    options?: {
+      body?: unknown;
+      prefer?: string;
+      headers?: Record<string, string>;
+    }
+  ): Promise<T> {
+    const creds = this.getCredentials();
+    const targetUrl = `${creds.url}/rest/v1/${pathWithQuery.replace(/^\/+/, '')}`;
+    const headers: Record<string, string> = {
+      apikey: creds.apiKey,
+      Authorization: `Bearer ${creds.apiKey}`,
+      Accept: 'application/json',
+      ...(options?.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(options?.prefer ? { Prefer: options.prefer } : {}),
+      ...(options?.headers || {}),
+    };
+
+    const res = await fetch(targetUrl, {
+      method,
+      headers,
+      body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
+      signal: AbortSignal.timeout(12000),
+    });
+
+    const rawText = await res.text();
+    let parsed: any = null;
+    if (rawText) {
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        parsed = null;
+      }
+    }
+
+    if (!res.ok) {
+      const code = parsed?.code ? String(parsed.code) : null;
+      const msg = parsed?.message || parsed?.hint || rawText || `Supabase HTTPS error (${res.status})`;
+      throw new SupabaseHttpsApiError(res.status, code, msg);
+    }
+
+    return parsed as T;
+  }
+
+  private async selectAll<T = any>(table: string, queryParams: string): Promise<T[]> {
+    const pageSize = 1000;
+    const allRows: T[] = [];
+    for (let page = 0; page < 50; page++) {
+      const start = page * pageSize;
+      const end = start + pageSize - 1;
+      const rows = await this.request<T[]>('GET', `${table}?${queryParams}`, {
+        headers: {
+          'Range-Unit': 'items',
+          Range: `${start}-${end}`,
+        },
+      });
+      if (!Array.isArray(rows) || rows.length === 0) break;
+      allRows.push(...rows);
+      if (rows.length < pageSize) break;
+    }
+    return allRows;
+  }
+
+  private async upsertChunked(
+    table: string,
+    rows: Record<string, any>[],
+    onConflict: string,
+    resolution: 'merge-duplicates' | 'ignore-duplicates'
+  ): Promise<void> {
+    if (rows.length === 0) return;
+    const chunkSize = 200;
+    for (let i = 0; i < rows.length; i += chunkSize) {
+      const chunk = rows.slice(i, i + chunkSize);
+      await this.request('POST', `${table}?on_conflict=${encodeURIComponent(onConflict)}`, {
+        body: chunk,
+        prefer: `resolution=${resolution},return=minimal`,
+      });
+    }
+  }
+
+  public async connectAndVerifySchema(ensureSchemaViaPg?: () => Promise<boolean>): Promise<boolean> {
+    const parsed = parseSupabaseHttpsConfig();
+    if (!parsed.configured) {
+      this.ready = false;
+      this.lastError = null;
+      return false;
+    }
+    if (!parsed.valid) {
+      this.ready = false;
+      this.lastError = parsed.error;
+      console.error(`❌ Supabase HTTPS configuration error: ${parsed.error}`);
+      return false;
+    }
+
+    try {
+      await this.request('GET', 'users?select=id&limit=1');
+      this.ready = true;
+      this.lastError = null;
+      return true;
+    } catch (err) {
+      const isMissingTable =
+        err instanceof SupabaseHttpsApiError &&
+        (err.status === 404 || err.code === 'PGRST205' || err.code === '42P01');
+
+      if (isMissingTable && ensureSchemaViaPg) {
+        try {
+          const bootstrapped = await ensureSchemaViaPg();
+          if (bootstrapped) {
+            await this.request('GET', 'users?select=id&limit=1');
+            this.ready = true;
+            this.lastError = null;
+            return true;
+          }
+        } catch {
+          // Fall through to report schema not initialized
+        }
+      }
+
+      this.ready = false;
+      this.lastError = isMissingTable
+        ? 'SUPABASE_SCHEMA_NOT_INITIALIZED'
+        : err instanceof Error
+        ? err.message
+        : String(err);
+
+      if (isMissingTable) {
+        console.error(
+          '⚠️ Supabase HTTPS connected, but tables do not exist yet. Run /supabase/schema.sql in Supabase SQL Editor.'
+        );
+      } else {
+        console.error(`⚠️ Supabase HTTPS verification failed: ${this.lastError}`);
+      }
+      return false;
+    }
+  }
+
+  public async checkConnection(): Promise<boolean> {
+    if (!this.isConfigured()) return false;
+    try {
+      await this.request('GET', 'users?select=id&limit=1');
+      this.ready = true;
+      this.lastError = null;
+      return true;
+    } catch (err) {
+      this.lastError = err instanceof Error ? err.message : String(err);
+      return false;
+    }
+  }
+
+  public async loadSnapshot(): Promise<StorageSnapshot | null> {
+    if (!this.isReady()) return null;
+
+    const [usersRows, walletsRows] = await Promise.all([
+      this.selectAll('users', 'select=*&order=id.asc'),
+      this.selectAll('wallets', 'select=*&order=id.asc'),
+    ]);
+
+    if (usersRows.length === 0 || walletsRows.length === 0) {
+      return null;
+    }
+
+    const [txRows, ledgerRows, tokenReqRows, wdReqRows, referralRows, gameRows, auditRows] =
+      await Promise.all([
+        this.selectAll('wallet_transactions', 'select=*&order=created_at.asc,id.asc'),
+        this.selectAll('ledger_entries', 'select=*&order=timestamp.asc,id.asc'),
+        this.selectAll('token_requests', 'select=*&order=created_at.asc,id.asc'),
+        this.selectAll('withdrawal_requests', 'select=*&order=created_at.asc,id.asc'),
+        this.selectAll('referral_codes', 'select=*&order=code.asc'),
+        this.selectAll('games', 'select=*&order=id.asc'),
+        this.request<any[]>('GET', 'audit_logs?select=*&order=timestamp.desc,id.desc&limit=500'),
+      ]);
+
+    return {
+      users: usersRows.map(mapUserRow),
+      wallets: walletsRows.map(mapWalletRow),
+      transactions: txRows.map(mapTransactionRow),
+      ledger: ledgerRows.map(mapLedgerRow),
+      tokenRequests: tokenReqRows.map(mapTokenRequestRow),
+      withdrawalRequests: wdReqRows.map(mapWithdrawalRequestRow),
+      referralCodes: referralRows.map(mapReferralCodeRow),
+      games: gameRows.map(mapGameRow),
+      auditLogs: (Array.isArray(auditRows) ? auditRows : []).map(mapAuditLogRow),
+    };
+  }
+
+  public async seedInitialState(snapshot: StorageSnapshot): Promise<void> {
+    if (!this.isReady()) return;
+    await this.upsertChunked('users', snapshot.users.map(toUserDbRow), 'id', 'merge-duplicates');
+    await this.upsertChunked('wallets', snapshot.wallets.map(toWalletDbRow), 'id', 'merge-duplicates');
+    await this.upsertChunked('games', snapshot.games.map(toGameDbRow), 'id', 'merge-duplicates');
+    await this.upsertChunked(
+      'referral_codes',
+      snapshot.referralCodes.map(toReferralCodeDbRow),
+      'code',
+      'ignore-duplicates'
+    );
+    await this.upsertChunked(
+      'wallet_transactions',
+      snapshot.transactions.map(toTransactionDbRow),
+      'id',
+      'ignore-duplicates'
+    );
+    await this.upsertChunked(
+      'ledger_entries',
+      snapshot.ledger.map(toLedgerDbRow),
+      'id',
+      'ignore-duplicates'
+    );
+    await this.upsertChunked(
+      'token_requests',
+      snapshot.tokenRequests.map(toTokenRequestDbRow),
+      'id',
+      'merge-duplicates'
+    );
+    await this.upsertChunked(
+      'withdrawal_requests',
+      snapshot.withdrawalRequests.map(toWithdrawalRequestDbRow),
+      'id',
+      'merge-duplicates'
+    );
+    await this.upsertChunked(
+      'audit_logs',
+      snapshot.auditLogs.map(toAuditLogDbRow),
+      'id',
+      'ignore-duplicates'
+    );
+  }
+
+  private enqueue(label: string, fn: () => Promise<void>) {
+    if (!this.isReady()) return;
+    this.writeQueue = this.writeQueue
+      .then(() => fn())
+      .catch((err) => {
+        console.error(
+          `Supabase HTTPS persistence failed (${label}):`,
+          err instanceof Error ? err.message : String(err)
+        );
+      });
+  }
+
+  public persistTransfer(params: {
+    transaction: WalletTransaction;
+    sourceWallet?: Wallet;
+    targetWallet: Wallet;
+    debitEntry?: LedgerEntry;
+    creditEntry: LedgerEntry;
+    updatedGames: GameInfo[];
+  }) {
+    const snapshot = {
+      transaction: { ...params.transaction },
+      sourceWallet: params.sourceWallet ? { ...params.sourceWallet } : undefined,
+      targetWallet: { ...params.targetWallet },
+      debitEntry: params.debitEntry ? { ...params.debitEntry } : undefined,
+      creditEntry: { ...params.creditEntry },
+      updatedGames: params.updatedGames.map((g) => ({ ...g })),
+    };
+
+    this.enqueue('transfer', async () => {
+      if (snapshot.sourceWallet) {
+        await this.request(
+          'PATCH',
+          `wallets?id=eq.${encodeURIComponent(snapshot.sourceWallet.id)}`,
+          {
+            body: {
+              balance: snapshot.sourceWallet.balance,
+              updated_at: snapshot.sourceWallet.updatedAt,
+            },
+            prefer: 'return=minimal',
+          }
+        );
+      }
+
+      await this.request(
+        'PATCH',
+        `wallets?id=eq.${encodeURIComponent(snapshot.targetWallet.id)}`,
+        {
+          body: {
+            balance: snapshot.targetWallet.balance,
+            updated_at: snapshot.targetWallet.updatedAt,
+          },
+          prefer: 'return=minimal',
+        }
+      );
+
+      await this.upsertChunked(
+        'wallet_transactions',
+        [toTransactionDbRow(snapshot.transaction)],
+        'id',
+        'ignore-duplicates'
+      );
+
+      const entries = [snapshot.debitEntry, snapshot.creditEntry]
+        .filter((e): e is LedgerEntry => Boolean(e))
+        .map(toLedgerDbRow);
+      await this.upsertChunked('ledger_entries', entries, 'id', 'ignore-duplicates');
+
+      for (const g of snapshot.updatedGames) {
+        await this.request('PATCH', `games?id=eq.${encodeURIComponent(g.id)}`, {
+          body: { pool_balance: g.poolBalance },
+          prefer: 'return=minimal',
+        });
+      }
+    });
+  }
+
+  public persistUserCreated(params: {
+    user: StoredUserRecord;
+    wallet: Wallet;
+    referral?: ReferralCodeRecord;
+  }) {
+    const snapshot = {
+      user: { ...params.user },
+      wallet: { ...params.wallet },
+      referral: params.referral ? { ...params.referral } : undefined,
+    };
+
+    this.enqueue('user-created', async () => {
+      await this.upsertChunked('users', [toUserDbRow(snapshot.user)], 'id', 'merge-duplicates');
+      await this.upsertChunked('wallets', [toWalletDbRow(snapshot.wallet)], 'id', 'merge-duplicates');
+      if (snapshot.referral) {
+        await this.upsertChunked(
+          'referral_codes',
+          [toReferralCodeDbRow(snapshot.referral)],
+          'code',
+          'ignore-duplicates'
+        );
+      }
+    });
+  }
+
+  public persistUserPaymentDetails(user: StoredUserRecord) {
+    const snapshot = { ...user };
+    this.enqueue('user-payment-details', async () => {
+      await this.request('PATCH', `users?id=eq.${encodeURIComponent(snapshot.id)}`, {
+        body: {
+          upi_id: snapshot.upiId ?? null,
+          upi_qr_code: snapshot.upiQrCode ?? null,
+          payment_account_name: snapshot.paymentAccountName ?? null,
+          updated_at: snapshot.updatedAt,
+        },
+        prefer: 'return=minimal',
+      });
+    });
+  }
+
+  public persistTokenRequest(request: TokenRequest) {
+    const snapshot = { ...request };
+    this.enqueue('token-request', async () => {
+      await this.upsertChunked(
+        'token_requests',
+        [toTokenRequestDbRow(snapshot)],
+        'id',
+        'merge-duplicates'
+      );
+    });
+  }
+
+  public persistWithdrawalRequest(request: WithdrawalRequest) {
+    const snapshot = { ...request };
+    this.enqueue('withdrawal-request', async () => {
+      await this.upsertChunked(
+        'withdrawal_requests',
+        [toWithdrawalRequestDbRow(snapshot)],
+        'id',
+        'merge-duplicates'
+      );
+    });
+  }
+
+  public persistAuditLog(log: AuditLog) {
+    const snapshot = { ...log };
+    this.enqueue('audit-log', async () => {
+      await this.upsertChunked(
+        'audit_logs',
+        [toAuditLogDbRow(snapshot)],
+        'id',
+        'ignore-duplicates'
+      );
+    });
+  }
+
+  public persistHealthFailure(event: HealthFailureRecord) {
+    const snapshot = { ...event };
+    this.enqueue('health-failure', async () => {
+      await this.upsertChunked(
+        'health_failures',
+        [toHealthFailureDbRow(snapshot)],
+        'id',
+        'ignore-duplicates'
+      );
+    });
+  }
+
+  public async fetchHealthFailures(limit = 100): Promise<HealthFailureRecord[] | null> {
+    if (!this.isReady()) return null;
+    try {
+      const bounded = Math.min(250, Math.max(1, Math.floor(limit)));
+      const rows = await this.request<any[]>(
+        'GET',
+        `health_failures?select=*&order=occurred_at.desc&limit=${bounded}`
+      );
+      return (Array.isArray(rows) ? rows : []).map(mapHealthFailureRow);
+    } catch {
+      return null;
+    }
+  }
+
+  public async flushAndClose(): Promise<void> {
+    try {
+      await this.writeQueue;
+    } catch {
+      // Ignore pending write error during shutdown
+    }
+    this.ready = false;
+  }
+}

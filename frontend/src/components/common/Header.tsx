@@ -2,7 +2,7 @@ import React from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useGameState } from '../../context/GameStateContext';
 import { UserRole } from '../../../../shared/src/types';
-import { Coins, Home, RefreshCw, Sparkles, User as UserIcon, ArrowDownToLine, ArrowUpFromLine } from 'lucide-react';
+import { Coins, RefreshCw, Sparkles, User as UserIcon, ArrowDownToLine, ArrowUpFromLine } from 'lucide-react';
 
 interface HeaderProps {
   onOpenTokenRequest?: () => void;
@@ -53,7 +53,15 @@ export const Header: React.FC<HeaderProps> = ({ onOpenTokenRequest, onGoToLobby,
               <button onClick={onOpenProfile} aria-label="Open profile" title="Profile" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-500/40 bg-amber-500/15 text-amber-300"><UserIcon className="h-4 w-4" /></button>
             </>
           ) : (
-            <button onClick={onGoToLobby} title="Dashboard" className="flex shrink-0 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/20 px-2.5 py-1.5 text-[11px] font-bold text-amber-300"><Home className="h-3.5 w-3.5" /><span>Dashboard</span></button>
+            <button
+              onClick={onOpenProfile}
+              aria-label="Open profile"
+              title="Profile"
+              className="flex shrink-0 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/20 px-2.5 py-1.5 text-[11px] font-bold text-amber-300"
+            >
+              <UserIcon className="h-3.5 w-3.5" />
+              <span>Profile</span>
+            </button>
           )}
         </div>
       </div>

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { postgresStore } from '../db/postgres';
 
 export type HealthFailure = {
   id: string;
@@ -21,7 +22,9 @@ function safeText(value: unknown, max = 240): string {
   const text = typeof value === 'string' ? value : '';
   return text
     .replace(/(?:postgres(?:ql)?:\/\/)[^\s"'<>]+/gi, '[database-url-redacted]')
-    .replace(/(password|token|secret|authorization)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]')
+    .replace(/(password|token|secret|authorization|apikey|api_key)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]')
+    .replace(/\bsb_(?:secret|publishable)_[A-Za-z0-9_-]+/g, '[supabase-key-redacted]')
+    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[jwt-redacted]')
     .replace(/[\r\n\t]+/g, ' ')
     .slice(0, max);
 }
@@ -60,10 +63,19 @@ export function recordHealthFailure(input: Omit<HealthFailure, 'id' | 'occurredA
 
   recentEvents.unshift(event);
   if (recentEvents.length > MAX_MEMORY_EVENTS) recentEvents.length = MAX_MEMORY_EVENTS;
+  if (postgresStore.isReady()) {
+    postgresStore.persistHealthFailure(event);
+  }
   console.error('[health-failure]', JSON.stringify(event));
 }
 
-export async function getRecentHealthFailures(limit = 100): Promise<{ events: HealthFailure[]; persistence: 'memory-fallback' }> {
+export async function getRecentHealthFailures(limit = 100): Promise<{ events: HealthFailure[]; persistence: 'database' | 'memory-fallback' }> {
   const boundedLimit = Math.min(250, Math.max(1, Math.floor(limit)));
+  if (postgresStore.isReady()) {
+    const dbEvents = await postgresStore.fetchHealthFailures(boundedLimit);
+    if (dbEvents) {
+      return { events: dbEvents, persistence: 'database' };
+    }
+  }
   return { events: recentEvents.slice(0, boundedLimit), persistence: 'memory-fallback' };
 }

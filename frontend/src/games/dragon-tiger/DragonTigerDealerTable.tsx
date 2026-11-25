@@ -5,7 +5,7 @@ import {
   SUIT_SYMBOLS,
   SUIT_COLORS,
   getRankLabel,
-} from '../../../../shared/src/utils/teenPatti';
+} from '../../../../shared/src/utils/cards';
 import { DragonTigerRoundStatus } from '../../../../shared/src/types';
 
 export type DragonTigerRevealStage =

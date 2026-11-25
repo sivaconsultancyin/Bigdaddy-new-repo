@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ApiClient } from '../../api/client';
 import { ShieldCheck, X, CheckCircle, AlertCircle, Coins } from 'lucide-react';
 import { GameInfo } from '../../../../shared/src/types';
@@ -6,6 +6,7 @@ import { GameInfo } from '../../../../shared/src/types';
 interface AllocatePoolModalProps {
   isOpen: boolean;
   games: GameInfo[];
+  initialGameId?: string;
   onClose: () => void;
   onAllocated?: () => void;
 }
@@ -13,14 +14,21 @@ interface AllocatePoolModalProps {
 export const AllocatePoolModal: React.FC<AllocatePoolModalProps> = ({
   isOpen,
   games,
+  initialGameId,
   onClose,
   onAllocated,
 }) => {
-  const [selectedGameId, setSelectedGameId] = useState(games[0]?.id || 'game-aviator');
+  const [selectedGameId, setSelectedGameId] = useState(initialGameId || games[0]?.id || 'game-aviator');
   const [amount, setAmount] = useState('1000000');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setSelectedGameId(initialGameId || games[0]?.id || 'game-aviator');
+    }
+  }, [isOpen, initialGameId, games]);
 
   if (!isOpen) return null;
 

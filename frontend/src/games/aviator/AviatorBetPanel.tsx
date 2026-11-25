@@ -1,57 +1,163 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { AviatorApi } from './aviator.api';
 import { AviatorBet, BetStatus } from '../../../../shared/src/types';
 import confetti from 'canvas-confetti';
-import { Sparkles, Check, AlertCircle } from 'lucide-react';
+import { Sparkles, AlertCircle, Zap } from 'lucide-react';
 
 interface AviatorBetPanelProps {
   panelIndex: number;
+  defaultAmount?: string;
+  roundId?: string;
   status: 'WAITING' | 'RUNNING' | 'CRASHED' | 'SETTLED';
   currentMultiplier: number;
   activeBet: AviatorBet | null;
   onBetPlaced: (bet: AviatorBet) => void;
   onBetCashedOut: (bet: AviatorBet) => void;
+  onBetCancelled: (betId: string) => void;
 }
+
+const QUICK_AMOUNTS = [10, 20, 50, 100];
+const QUICK_MULTIPLIERS = [1.2, 1.5, 2.0, 3.0, 5.0];
 
 export const AviatorBetPanel: React.FC<AviatorBetPanelProps> = ({
   panelIndex,
+  defaultAmount = '100',
+  roundId,
   status,
   currentMultiplier,
   activeBet,
   onBetPlaced,
   onBetCashedOut,
+  onBetCancelled,
 }) => {
-  const { refreshWallet } = useAuth();
-  const [betAmount, setBetAmount] = useState('100');
+  const { wallet, refreshWallet } = useAuth();
+  const [betAmount, setBetAmount] = useState(defaultAmount);
+  const [mode, setMode] = useState<'bet' | 'auto'>('bet');
+  const [autoCashoutInput, setAutoCashoutInput] = useState('2.00');
+  const [autoBetNextRound, setAutoBetNextRound] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const pendingBetRequest = useRef<{ amount: string; key: string } | null>(null);
+  const pendingBetRequest = useRef<{ signature: string; key: string } | null>(null);
+  const autoPlacedRoundRef = useRef<string | null>(null);
+
+  const parsedAmountNum = Number.parseInt(betAmount || '0', 10);
+  const isAmountValid = Number.isFinite(parsedAmountNum) && parsedAmountNum >= 10 && parsedAmountNum <= 100000;
+
+  const parsedAutoCashout = Number.parseFloat(autoCashoutInput || '0');
+  const isAutoCashoutValid =
+    mode === 'bet' ||
+    (Number.isFinite(parsedAutoCashout) && parsedAutoCashout >= 1.01 && parsedAutoCashout <= 1000);
+
+  let hasInsufficientBalance = false;
+  if (wallet?.balance && /^\d+$/.test(wallet.balance) && isAmountValid) {
+    try {
+      hasInsufficientBalance = BigInt(parsedAmountNum) > BigInt(wallet.balance);
+    } catch {
+      hasInsufficientBalance = false;
+    }
+  }
 
   const handlePlaceBet = async () => {
+    if (!isAmountValid) {
+      setError('Bet amount must be between 10 and 100,000 chips');
+      return;
+    }
+    if (!isAutoCashoutValid) {
+      setError('Auto cashout must be between 1.01x and 1000x');
+      return;
+    }
+    if (hasInsufficientBalance) {
+      setError(`Insufficient balance (available ${Number(wallet?.balance || 0).toLocaleString()} chips)`);
+      return;
+    }
+
     setError(null);
     setLoading(true);
 
     try {
-      // Reuse the same key for a retry of the same amount, so network retries
-      // cannot create a second bet. A changed amount gets a fresh key.
-      if (!pendingBetRequest.current || pendingBetRequest.current.amount !== betAmount) {
-        pendingBetRequest.current = { amount: betAmount, key: 'aviator-bet-' + crypto.randomUUID() };
+      const autoCashoutMultiplier =
+        mode === 'auto' ? Number(parsedAutoCashout.toFixed(2)) : null;
+      const signature = `${roundId ?? 'cur'}:${parsedAmountNum}:${autoCashoutMultiplier ?? 'bet'}`;
+
+      if (!pendingBetRequest.current || pendingBetRequest.current.signature !== signature) {
+        pendingBetRequest.current = { signature, key: 'aviator-bet-' + crypto.randomUUID() };
       }
       const requestKey = pendingBetRequest.current.key;
-      const res = await AviatorApi.placeBet({ amount: betAmount }, requestKey);
+      const res = await AviatorApi.placeBet(
+        {
+          amount: String(parsedAmountNum),
+          autoCashoutMultiplier,
+        },
+        requestKey,
+      );
 
       pendingBetRequest.current = null;
-      // The bet is confirmed by the server; update the game UI immediately.
-      // Wallet refresh is secondary and must not keep the bet button in loading state.
       onBetPlaced(res.bet);
       void refreshWallet().catch(() => undefined);
     } catch (err: any) {
+      setAutoBetNextRound(false);
       setError(err.message || 'Failed to place bet');
     } finally {
       setLoading(false);
     }
   };
+
+  const handleCancelBet = async () => {
+    if (!activeBet) return;
+    setError(null);
+    setLoading(true);
+
+    try {
+      await AviatorApi.cancelBet({ betId: activeBet.id });
+      pendingBetRequest.current = null;
+      onBetCancelled(activeBet.id);
+      void refreshWallet().catch(() => undefined);
+    } catch (err: any) {
+      setError(err.message || 'Failed to cancel bet');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Optional hands-free Auto-Bet when enabled in Auto mode
+  useEffect(() => {
+    if (
+      mode !== 'auto' ||
+      !autoBetNextRound ||
+      status !== 'WAITING' ||
+      !roundId ||
+      activeBet ||
+      loading ||
+      !isAmountValid ||
+      !isAutoCashoutValid ||
+      hasInsufficientBalance
+    ) {
+      return;
+    }
+
+    if (autoPlacedRoundRef.current === roundId) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      autoPlacedRoundRef.current = roundId;
+      void handlePlaceBet();
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    mode,
+    autoBetNextRound,
+    status,
+    roundId,
+    activeBet,
+    loading,
+    isAmountValid,
+    isAutoCashoutValid,
+    hasInsufficientBalance,
+  ]);
 
   const handleCashout = async () => {
     if (!activeBet) return;
@@ -63,9 +169,6 @@ export const AviatorBetPanel: React.FC<AviatorBetPanelProps> = ({
         betId: activeBet.id,
       });
 
-      // The backend returns { result: { betId, status, payoutAmount, cashoutMultiplier } },
-      // not { bet }. Merge the authoritative settlement into the existing bet so
-      // the parent game never receives undefined (which can crash the whole screen).
       const result = res?.result;
       if (!result || result.betId !== activeBet.id || result.status !== BetStatus.WON) {
         throw new Error('Cashout response was incomplete. Refresh the game state before retrying.');
@@ -75,12 +178,12 @@ export const AviatorBetPanel: React.FC<AviatorBetPanelProps> = ({
         ...activeBet,
         status: BetStatus.WON,
         winAmount: String(result.payoutAmount ?? activeBet.winAmount ?? '0'),
-        cashedOutMultiplier: result.cashoutMultiplier != null
-          ? Number(result.cashoutMultiplier)
-          : currentMultiplier,
+        cashedOutMultiplier:
+          result.cashoutMultiplier != null
+            ? Number(result.cashoutMultiplier)
+            : currentMultiplier,
       };
       onBetCashedOut(settledBet);
-      // Wallet refresh is secondary; do not block the game UI on it.
       void refreshWallet().catch(() => undefined);
 
       confetti({
@@ -95,169 +198,277 @@ export const AviatorBetPanel: React.FC<AviatorBetPanelProps> = ({
     }
   };
 
-  const currentPayout = activeBet
+  const liveWinnings = activeBet
     ? Math.floor(parseInt(activeBet.betAmount, 10) * currentMultiplier).toLocaleString()
     : '0';
 
   const adjustBet = (delta: number) => {
-    const val = Math.max(10, parseInt(betAmount || '0', 10) + delta);
+    const val = Math.min(100000, Math.max(10, (parseInt(betAmount || '0', 10) || 0) + delta));
     setBetAmount(val.toString());
-  };
-
-  const multiplyBet = (factor: number) => {
-    const val = Math.max(10, Math.floor(parseInt(betAmount || '0', 10) * factor));
-    setBetAmount(val.toString());
+    setError(null);
   };
 
   const isPending = !!activeBet && activeBet.status === BetStatus.PENDING;
 
   return (
-    <div className="bg-zinc-900/95 border border-zinc-800 rounded-xl p-2 shadow-md">
-      {/* Top Bar: Panel Label + Quick Chip Multipliers */}
-      <div className="flex items-center justify-between gap-1 mb-1.5">
-        <div className="flex items-center gap-1.5 shrink-0">
-          <span className="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
-          <span className="text-[10px] font-extrabold text-zinc-300 uppercase tracking-wider">
-            Bet {panelIndex}
-          </span>
+    <div
+      data-testid={`aviator-bet-panel-${panelIndex}`}
+      className="bg-zinc-900/95 border border-zinc-800/90 rounded-[14px] p-2.5 shadow-md space-y-2 transition-colors duration-200"
+    >
+      {/* Top Bar: Bet | Auto Segmented Tabs */}
+      <div className="flex items-center justify-center">
+        <div className="inline-flex items-center bg-zinc-950 border border-zinc-800 rounded-full p-0.5">
+          <button
+            type="button"
+            disabled={isPending}
+            onClick={() => {
+              setMode('bet');
+              setAutoBetNextRound(false);
+            }}
+            className={`px-4 py-1 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0 transition-all duration-200 ${
+              mode === 'bet'
+                ? 'bg-zinc-800 text-white shadow-sm'
+                : 'text-zinc-400 hover:text-zinc-200'
+            } disabled:opacity-60`}
+          >
+            Bet
+          </button>
+          <button
+            type="button"
+            disabled={isPending}
+            onClick={() => setMode('auto')}
+            className={`px-4 py-1 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0 transition-all duration-200 ${
+              mode === 'auto'
+                ? 'bg-zinc-800 text-white shadow-sm'
+                : 'text-zinc-400 hover:text-zinc-200'
+            } disabled:opacity-60`}
+          >
+            Auto
+          </button>
         </div>
-
-        {/* Compact Quick Adjustment Chips */}
-        {!isPending && (
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-            <button
-              type="button"
-              onClick={() => adjustBet(50)}
-              className="text-[8px] font-bold h-4.5 px-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 shrink-0 transition active:scale-95"
-            >
-              +50
-            </button>
-            <button
-              type="button"
-              onClick={() => adjustBet(100)}
-              className="text-[8px] font-bold h-4.5 px-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 shrink-0 transition active:scale-95"
-            >
-              +100
-            </button>
-            <button
-              type="button"
-              onClick={() => multiplyBet(2)}
-              className="text-[8px] font-bold h-4.5 px-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 shrink-0 transition active:scale-95"
-            >
-              2X
-            </button>
-            <button
-              type="button"
-              onClick={() => multiplyBet(0.5)}
-              className="text-[8px] font-bold h-4.5 px-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 shrink-0 transition active:scale-95"
-            >
-              ½
-            </button>
-          </div>
-        )}
       </div>
 
-      {error && (
-        <div className="mb-1.5 p-1 rounded bg-rose-500/10 border border-rose-500/30 text-rose-300 text-[9px] flex items-center gap-1">
-          <AlertCircle className="w-3 h-3 shrink-0" />
-          <span className="truncate">{error}</span>
-        </div>
-      )}
+      {/* Main Split Controls: Left (Amount Input + Quick Chips) | Right (Large Action Button) */}
+      <div className="flex items-stretch gap-2.5">
+        {/* Left Controls */}
+        <div className="w-[48%] shrink-0 flex flex-col justify-between gap-2">
+          {/* Amount Input with - and + */}
+          <div className="flex items-center bg-zinc-950 border border-zinc-800 rounded-full px-1 py-0.5">
+            <button
+              type="button"
+              onClick={() => adjustBet(-10)}
+              disabled={isPending}
+              aria-label={`Decrease panel ${panelIndex} bet`}
+              className="w-7 h-7 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold text-sm flex items-center justify-center transition-all duration-150 active:scale-95 disabled:opacity-40 shrink-0"
+            >
+              -
+            </button>
+            <input
+              type="number"
+              min="10"
+              max="100000"
+              disabled={isPending}
+              value={betAmount}
+              onChange={(e) => {
+                setBetAmount(e.target.value);
+                setError(null);
+              }}
+              aria-label={`Panel ${panelIndex} bet amount`}
+              className="w-full min-w-0 bg-transparent text-white font-mono tabular-nums text-sm font-bold focus:outline-none text-center"
+            />
+            <button
+              type="button"
+              onClick={() => adjustBet(10)}
+              disabled={isPending}
+              aria-label={`Increase panel ${panelIndex} bet`}
+              className="w-7 h-7 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold text-sm flex items-center justify-center transition-all duration-150 active:scale-95 disabled:opacity-40 shrink-0"
+            >
+              +
+            </button>
+          </div>
 
-      {/* Side-by-Side (Pakapakkana) Bet Input & Action Button */}
-      <div className="flex items-center gap-1.5">
-        {/* Left Side: Compact Stepper Input (Size thagginchi) */}
-        <div className="w-[45%] shrink-0 flex items-center">
-          <button
-            type="button"
-            onClick={() => adjustBet(-10)}
-            disabled={isPending}
-            className="h-9 w-6 rounded-l-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-bold text-xs flex items-center justify-center border-y border-l border-zinc-700 transition active:scale-95 disabled:opacity-40 shrink-0"
-          >
-            -
-          </button>
-          <input
-            type="number"
-            min="10"
-            disabled={isPending}
-            value={betAmount}
-            onChange={(e) => setBetAmount(e.target.value)}
-            className="w-full min-w-0 bg-zinc-950 border-y border-zinc-700 focus:border-amber-500 h-9 px-1 text-zinc-100 font-mono text-xs font-bold focus:outline-none text-center"
-          />
-          <button
-            type="button"
-            onClick={() => adjustBet(10)}
-            disabled={isPending}
-            className="h-9 w-6 rounded-r-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-bold text-xs flex items-center justify-center border-y border-r border-zinc-700 transition active:scale-95 disabled:opacity-40 shrink-0"
-          >
-            +
-          </button>
+          {/* Quick Chips: 10, 20, 50, 100 */}
+          <div className="grid grid-cols-4 gap-1.5">
+            {QUICK_AMOUNTS.map((amt) => (
+              <button
+                key={amt}
+                type="button"
+                disabled={isPending}
+                onClick={() => {
+                  setBetAmount(String(amt));
+                  setError(null);
+                }}
+                className={`h-7 rounded-full text-[11px] font-mono tabular-nums font-bold border transition-all duration-150 active:scale-95 disabled:opacity-40 ${
+                  parsedAmountNum === amt
+                    ? 'bg-zinc-700 border-zinc-500 text-white'
+                    : 'bg-zinc-950 border-zinc-800 text-zinc-300 hover:bg-zinc-800'
+                }`}
+              >
+                {amt}
+              </button>
+            ))}
+          </div>
         </div>
 
-        {/* Right Side: Action Button (Side-by-side) */}
-        <div className="flex-1 min-w-0">
-          {/* State 1: Active Bet & Round Running -> Cashout Button */}
+        {/* Right Large Action Button */}
+        <div className="flex-1 min-w-0 flex">
+          {/* State 1: While flying with an active bet -> Orange (#d07206) CASH OUT with live winnings */}
           {isPending && status === 'RUNNING' && (
             <button
               type="button"
               onClick={handleCashout}
               disabled={loading}
               aria-live="polite"
-              className={`w-full h-9 rounded-lg font-black text-[11px] uppercase tracking-wide bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-500 hover:from-amber-300 text-zinc-950 shadow-md shadow-amber-500/30 transition-all flex flex-col items-center justify-center leading-tight active:scale-95 px-1 ${loading ? 'opacity-80 cursor-wait' : 'animate-pulse'}`}
+              className="w-full min-h-[68px] rounded-[12px] bg-[#d07206] hover:bg-[#e5800a] border border-orange-300/50 text-white shadow-[0_0_18px_rgba(208,114,6,0.48),inset_0_1px_0_rgba(255,255,255,0.22)] transition-all duration-200 active:scale-[0.98] flex flex-col items-center justify-center px-3 disabled:opacity-80"
             >
-              <span className="font-black text-[11px]">{loading ? 'CASHING OUT…' : 'CASHOUT'}</span>
-              <span className="text-[9px] font-mono font-black truncate">
-                {loading ? 'CONFIRMING WITH SERVER' : `${currentPayout} (${currentMultiplier.toFixed(2)}x)`}
+              <span className="text-sm font-black uppercase tracking-wide leading-tight whitespace-nowrap">
+                {loading ? 'CASHING OUT...' : 'CASH OUT'}
+              </span>
+              <span className="text-sm font-mono tabular-nums font-bold leading-tight mt-0.5 whitespace-nowrap">
+                {loading ? 'CONFIRMING' : liveWinnings}
               </span>
             </button>
           )}
 
-          {/* State 2: Active Bet & Round Waiting */}
+          {/* State 2: After betting during waiting -> Grey-green CANCEL */}
           {isPending && status === 'WAITING' && (
-            <div className="w-full h-9 rounded-lg flex items-center justify-center gap-1 bg-zinc-850 bg-zinc-800/80 border border-amber-500/40 text-amber-300 font-bold text-[9px] px-1 text-center leading-tight">
-              <Check className="w-3 h-3 text-emerald-400 shrink-0" />
-              <span className="truncate">PLACED: {parseInt(activeBet.betAmount).toLocaleString()}</span>
-            </div>
+            <button
+              type="button"
+              onClick={handleCancelBet}
+              disabled={loading}
+              className="w-full min-h-[68px] rounded-[12px] bg-[#364437] hover:bg-[#415342] border border-emerald-400/30 text-zinc-100 shadow-[0_0_14px_rgba(52,211,153,0.16),inset_0_1px_0_rgba(255,255,255,0.12)] transition-all duration-200 active:scale-[0.98] flex flex-col items-center justify-center px-3 disabled:opacity-70"
+            >
+              <span className="text-sm font-black uppercase tracking-wide leading-tight whitespace-nowrap">
+                {loading ? 'CANCELLING...' : 'CANCEL'}
+              </span>
+              <span className="text-xs font-mono tabular-nums text-emerald-200/85 mt-0.5 whitespace-nowrap">
+                {parseInt(activeBet.betAmount, 10).toLocaleString()}
+              </span>
+            </button>
           )}
 
           {/* State 3: Active Bet Crashed */}
-          {isPending && status === 'CRASHED' && (
-            <div className="w-full h-9 rounded-lg flex items-center justify-center bg-rose-950/50 border border-rose-500/40 text-rose-300 font-bold text-[9px] px-1 text-center truncate">
-              <span>CRASHED ({parseInt(activeBet.betAmount).toLocaleString()})</span>
+          {isPending && (status === 'CRASHED' || status === 'SETTLED') && (
+            <div className="w-full min-h-[68px] rounded-[12px] flex flex-col items-center justify-center bg-rose-950/55 border border-rose-500/45 shadow-[0_0_14px_rgba(244,63,94,0.22)] text-rose-200 font-bold text-xs px-3 text-center transition-all duration-200">
+              <span className="uppercase tracking-wide font-black">CRASHED</span>
+              <span className="text-xs font-mono tabular-nums opacity-85 mt-0.5">
+                -{parseInt(activeBet.betAmount, 10).toLocaleString()}
+              </span>
             </div>
           )}
 
           {/* State 4: Cashed Out Won */}
           {activeBet && activeBet.status === BetStatus.WON && (
-            <div className="w-full h-9 rounded-lg flex items-center justify-center gap-1 bg-emerald-950/50 border border-emerald-500/40 text-emerald-300 font-bold text-[9px] px-1 text-center truncate">
-              <Sparkles className="w-3 h-3 text-amber-400 shrink-0" />
-              <span className="truncate">WON +{parseInt(activeBet.winAmount || '0').toLocaleString()}</span>
+            <div className="w-full min-h-[68px] rounded-[12px] flex flex-col items-center justify-center bg-emerald-950/55 border border-emerald-400/50 shadow-[0_0_16px_rgba(16,185,129,0.25)] text-emerald-200 font-bold text-xs px-3 text-center transition-all duration-200">
+              <span className="flex items-center gap-1 uppercase tracking-wide font-black">
+                <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                WON
+              </span>
+              <span className="text-xs font-mono tabular-nums font-bold text-emerald-200 mt-0.5">
+                +{parseInt(activeBet.winAmount || '0', 10).toLocaleString()} ({activeBet.cashedOutMultiplier?.toFixed(2)}x)
+              </span>
             </div>
           )}
 
-          {/* State 5: No Active Bet -> Place Bet CTA */}
+          {/* State 5: No Active Bet -> Green (#28a909) BET with amount below */}
           {!isPending && activeBet?.status !== BetStatus.WON && (
             <button
               type="button"
               onClick={handlePlaceBet}
-              disabled={status !== 'WAITING' || loading}
-              className={`w-full h-9 rounded-lg font-black text-[11px] uppercase tracking-wide transition flex items-center justify-center px-1 truncate ${
-                status === 'WAITING'
-                  ? 'bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-400 text-zinc-950 shadow-md shadow-emerald-500/20 active:scale-95'
-                  : 'bg-zinc-800 text-zinc-500 cursor-not-allowed border border-zinc-700/50'
+              disabled={
+                status !== 'WAITING' ||
+                loading ||
+                !isAmountValid ||
+                !isAutoCashoutValid ||
+                hasInsufficientBalance
+              }
+              className={`w-full min-h-[68px] rounded-[12px] transition-all duration-200 flex flex-col items-center justify-center px-3 ${
+                hasInsufficientBalance
+                  ? 'bg-rose-950/60 text-rose-300 border border-rose-500/40 cursor-not-allowed'
+                  : status === 'WAITING' && isAmountValid && isAutoCashoutValid
+                  ? 'bg-[#28a909] hover:bg-[#2ec20b] border border-green-300/45 text-white shadow-[0_0_16px_rgba(40,169,9,0.45),inset_0_1px_0_rgba(255,255,255,0.22)] active:scale-[0.98]'
+                  : 'bg-[#28a909]/35 text-white/60 cursor-not-allowed border border-[#28a909]/30'
               }`}
             >
-              {loading ? (
-                'PLACING...'
-              ) : status === 'WAITING' ? (
-                `BET ${parseInt(betAmount || '0').toLocaleString()}`
-              ) : (
-                'WAIT ROUND'
-              )}
+              <span className="text-sm font-black uppercase tracking-wide leading-tight whitespace-nowrap">
+                {loading
+                  ? 'PLACING...'
+                  : hasInsufficientBalance
+                  ? 'LOW BALANCE'
+                  : 'BET'}
+              </span>
+              <span className="text-xs font-mono tabular-nums font-bold opacity-95 mt-0.5 whitespace-nowrap">
+                {isAmountValid ? parsedAmountNum.toLocaleString() : '0'}
+              </span>
             </button>
           )}
         </div>
       </div>
+
+      {/* Auto Cashout Controls (when Auto tab is selected) */}
+      {mode === 'auto' && !isPending && (
+        <div className="bg-zinc-950/90 border border-zinc-800 rounded-[12px] p-2 space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 flex-1 min-w-0">
+              <Zap className="w-3 h-3 text-amber-400 shrink-0" />
+              <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 shrink-0">
+                Auto Cashout
+              </span>
+              <div className="relative flex items-center flex-1 max-w-[84px]">
+                <input
+                  type="number"
+                  step="0.1"
+                  min="1.01"
+                  max="1000"
+                  value={autoCashoutInput}
+                  onChange={(e) => setAutoCashoutInput(e.target.value)}
+                  className="w-full bg-zinc-900 border border-zinc-700 focus:border-amber-400 rounded-md h-6 px-1.5 pr-4 text-zinc-100 font-mono tabular-nums text-[11px] font-bold focus:outline-none text-right"
+                />
+                <span className="absolute right-1.5 text-[10px] font-mono font-bold text-amber-400">
+                  x
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setAutoBetNextRound((v) => !v)}
+              className={`px-2 py-1 rounded-md text-[10px] font-black uppercase tracking-wider border transition-all duration-150 shrink-0 whitespace-nowrap ${
+                autoBetNextRound
+                  ? 'bg-[#28a909]/25 border-[#28a909]/60 text-green-300'
+                  : 'bg-zinc-900 border-zinc-700 text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              {autoBetNextRound ? 'Auto-Bet ON' : 'Auto-Bet'}
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1 flex-wrap">
+            {QUICK_MULTIPLIERS.map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setAutoCashoutInput(m.toFixed(2))}
+                className={`text-[10px] font-mono tabular-nums font-bold px-2 py-0.5 rounded border transition-all duration-150 ${
+                  Math.abs(parsedAutoCashout - m) < 0.001
+                    ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+                    : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {m.toFixed(1)}x
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {error && (
+        <div className="p-1.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-[10px] flex items-center gap-1">
+          <AlertCircle className="w-3 h-3 shrink-0" />
+          <span className="truncate">{error}</span>
+        </div>
+      )}
     </div>
   );
 };
+

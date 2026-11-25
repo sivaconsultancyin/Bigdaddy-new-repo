@@ -30,12 +30,18 @@ const CHIP_VALUES = [10, 50, 100, 500, 1000, 5000];
 
 export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobby }) => {
   const { user, wallet, refreshUser } = useAuth();
-  const { rouletteRound: polledRound, rouletteHistory: polledHistory } = useGameState();
+  const { rouletteRound: polledRound, rouletteHistory: polledHistory, getServerNow } = useGameState();
   const [authoritativeRound, setAuthoritativeRound] = useState<any | null>(null);
   const [authoritativeHistory, setAuthoritativeHistory] = useState<any[]>([]);
-  // Once the authoritative round has loaded, use the API state directly.
-  const rouletteRound = authoritativeRound ?? polledRound;
-  const rouletteHistory = authoritativeRound ? authoritativeHistory : polledHistory;
+  // Prefer live WebSocket-synced GameStateContext round once initialized so all players see transitions together.
+  const hasLivePolledRound = Boolean(polledRound?.id && polledRound.id !== 'round-roulette-init');
+  const rouletteRound = hasLivePolledRound ? polledRound : (authoritativeRound ?? polledRound);
+  const rouletteHistory =
+    hasLivePolledRound && polledHistory.length > 0
+      ? polledHistory
+      : authoritativeHistory.length > 0
+      ? authoritativeHistory
+      : polledHistory;
 
   const [selectedChip, setSelectedChip] = useState<number>(50);
   // Staged bets in user's betting UI
@@ -72,7 +78,7 @@ export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackTo
     setLastSettledNumber(landedNum);
   };
 
-  // Poll authoritative backend game state for Roulette availability, myBets, and history.
+  // Sync Roulette availability, myBets, and history on mount, round transitions, and as a safety check
   useEffect(() => {
     let mounted = true;
     const refreshAvailability = async () => {
@@ -110,17 +116,17 @@ export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackTo
     };
 
     void refreshAvailability();
-    const interval = window.setInterval(() => void refreshAvailability(), 1000);
+    const interval = window.setInterval(() => void refreshAvailability(), 3500);
     return () => {
       mounted = false;
       window.clearInterval(interval);
     };
-  }, []);
+  }, [polledRound?.id, polledRound?.status, user?.id]);
 
-  // Update timer countdown every 200ms based on round phase endsAt timestamp
+  // Update timer countdown every 200ms based on server-aligned round phase endsAt timestamp
   useEffect(() => {
     const interval = setInterval(() => {
-      const now = Date.now();
+      const now = getServerNow();
       if (rouletteRound.status === 'BETTING') {
         const diff = Math.max(0, Math.ceil((rouletteRound.bettingEndsAt - now) / 1000));
         setTimeLeftSec(diff);
@@ -133,7 +139,7 @@ export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackTo
     }, 200);
 
     return () => clearInterval(interval);
-  }, [rouletteRound.status, rouletteRound.bettingEndsAt, rouletteRound.spinEndsAt]);
+  }, [rouletteRound.status, rouletteRound.bettingEndsAt, rouletteRound.spinEndsAt, getServerNow]);
 
   // Handle round transitions, authoritative result announcement & automatic reset
   useEffect(() => {
@@ -574,6 +580,7 @@ export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackTo
           }
           spinEndsAt={rouletteRound.status === 'SPINNING' ? rouletteRound.spinEndsAt : null}
           spinDuration={9500}
+          getServerNow={getServerNow}
           size={255}
           onSpinComplete={handleSpinComplete}
         />

@@ -9,11 +9,14 @@ import { db } from './backend/src/db/storage';
 import { authRouter } from './backend/src/routes/auth.routes';
 import { walletRouter } from './backend/src/routes/wallet.routes';
 import { tokenRequestRouter } from './backend/src/routes/tokenRequest.routes';
+import { withdrawalRouter } from './backend/src/routes/withdrawal.routes';
 import { gameRouter } from './backend/src/routes/game.routes';
 import { auditRouter } from './backend/src/routes/audit.routes';
 import { healthMonitorRouter } from './backend/src/routes/health-monitor.routes';
-import { mountBackendGameModules, getBackendGameRouters } from './backend/src/games';
+import { mountBackendGameModules, getBackendGameRouters, BACKEND_GAME_MODULES } from './backend/src/games';
 import { recordHealthFailure } from './backend/src/services/health-monitor.service';
+import { postgresStore } from './backend/src/db/postgres';
+import { attachRealtimeWebSocketServer } from './backend/src/services/realtime-ws.service';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -61,7 +64,7 @@ function createAuthRateLimiter(maxRequests = 40, windowMs = 60_000): express.Req
   };
 }
 
-function isAllowedCorsOrigin(origin: string, req: express.Request): boolean {
+function isOriginAllowed(origin: string, hostHeader?: string): boolean {
   if (config.corsOrigins.includes('*') || config.corsOrigins.includes(origin)) {
     return true;
   }
@@ -85,8 +88,7 @@ function isAllowedCorsOrigin(origin: string, req: express.Request): boolean {
   }
 
   // Allow same-host origin behind Render reverse proxy
-  const host = req.get('host');
-  if (host && (origin === `https://${host}` || origin === `http://${host}`)) {
+  if (hostHeader && (origin === `https://${hostHeader}` || origin === `http://${hostHeader}`)) {
     return true;
   }
 
@@ -98,13 +100,19 @@ function isAllowedCorsOrigin(origin: string, req: express.Request): boolean {
   return false;
 }
 
+function isAllowedCorsOrigin(origin: string, req: express.Request): boolean {
+  return isOriginAllowed(origin, req.get('host'));
+}
+
 async function startServer() {
   assertValidConfiguration();
+  await db.init();
 
   const routers = [
     authRouter,
     walletRouter,
     tokenRequestRouter,
+    withdrawalRouter,
     gameRouter,
     auditRouter,
     healthMonitorRouter,
@@ -190,35 +198,84 @@ async function startServer() {
 
   const distDir = path.join(__dirname, 'dist');
   const distIndexPath = path.join(distDir, 'index.html');
-  const serveProductionStatic = process.env.NODE_ENV === 'production' && !process.env.DEV_MODE;
-  const distReady = !serveProductionStatic || fs.existsSync(distIndexPath);
+  const hasDistBundle = fs.existsSync(distIndexPath);
+  const serveProductionStatic =
+    process.env.NODE_ENV === 'production' &&
+    !process.env.DEV_MODE &&
+    config.serveStatic &&
+    hasDistBundle;
+  const distReady = !config.serveStatic || process.env.NODE_ENV !== 'production' || Boolean(process.env.DEV_MODE) || hasDistBundle;
 
-  app.get('/api/health', (_req, res) => {
-    res.json({
-      status: 'ok',
+  let realtimeHub: ReturnType<typeof attachRealtimeWebSocketServer> | null = null;
+
+  app.get('/api/health', async (_req, res) => {
+    const usingSupabase = postgresStore.isConfigured();
+    const transportMode = postgresStore.getTransportMode();
+    const isHttps = postgresStore.isHttpsMode();
+    const dbOk = usingSupabase ? await postgresStore.checkConnection() : true;
+    res.status(dbOk ? 200 : 503).json({
+      status: dbOk ? 'ok' : 'degraded',
       service: 'BigDaddy Casino Render Game Engine Server',
       mode: config.mode,
-      databaseConnected: true,
-      businessDataPersistence: config.dataDir ? 'DISK_SNAPSHOT_LEDGER' : 'BACKEND_LEDGER',
+      databaseProvider: transportMode,
+      supabaseTransport: isHttps ? 'https' : usingSupabase ? 'postgresql' : 'none',
+      supabaseHttpsLinked: isHttps && dbOk,
+      databaseConnected: dbOk,
+      businessDataPersistence: isHttps
+        ? 'SUPABASE_HTTPS'
+        : usingSupabase
+        ? 'SUPABASE_POSTGRES'
+        : config.dataDir
+        ? 'DISK_SNAPSHOT_LEDGER'
+        : 'IN_MEMORY_LEDGER',
+      gamesEngineRunning: true,
+      activeGameEngines: BACKEND_GAME_MODULES.map((m) => m.code),
+      realtimeWebSocketClients: realtimeHub ? realtimeHub.getConnectedCount() : 0,
       productionFinancialApisEnabled: true,
       uptimeSeconds: Math.floor(process.uptime()),
       timestamp: new Date().toISOString(),
     });
   });
 
-  app.get('/api/ready', (_req, res) => {
-    if (!distReady) {
+  app.get('/api/ready', async (_req, res) => {
+    const usingSupabase = postgresStore.isConfigured();
+    const isHttps = postgresStore.isHttpsMode();
+    const dbOk = usingSupabase ? await postgresStore.checkConnection() : true;
+
+    if (!dbOk) {
+      const storeErr = postgresStore.getLastError();
+      const reason =
+        storeErr === 'SUPABASE_SCHEMA_NOT_INITIALIZED'
+          ? 'SUPABASE_SCHEMA_NOT_INITIALIZED'
+          : isHttps
+          ? 'SUPABASE_HTTPS_UNREACHABLE'
+          : 'SUPABASE_DATABASE_UNREACHABLE';
       return res.status(503).json({
         ready: false,
-        reason: 'MISSING_PRODUCTION_BUILD_DIST',
-        databaseConnected: true,
+        reason,
+        databaseProvider: postgresStore.getTransportMode(),
+        databaseConnected: false,
         timestamp: new Date().toISOString(),
       });
     }
+
+    if (serveProductionStatic && !distReady) {
+      return res.status(503).json({
+        ready: false,
+        reason: 'MISSING_PRODUCTION_BUILD_DIST',
+        databaseProvider: postgresStore.getTransportMode(),
+        databaseConnected: dbOk,
+        timestamp: new Date().toISOString(),
+      });
+    }
+
     return res.json({
       ready: true,
       reason: null,
-      databaseConnected: true,
+      databaseProvider: postgresStore.getTransportMode(),
+      supabaseHttpsLinked: isHttps && dbOk,
+      databaseConnected: dbOk,
+      gamesEngineRunning: true,
       timestamp: new Date().toISOString(),
     });
   });
@@ -228,13 +285,21 @@ async function startServer() {
   });
 
   const authRateLimiter = createAuthRateLimiter(40, 60_000);
+  const writeRateLimiter = createAuthRateLimiter(240, 60_000);
   app.use('/api/auth/login', authRateLimiter);
   app.use('/api/auth/register-referral', authRateLimiter);
+  app.use('/api', (req, res, next) => {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+      return next();
+    }
+    return writeRateLimiter(req, res, next);
+  });
 
   app.use('/api/monitoring', healthMonitorRouter);
   app.use('/api/auth', authRouter);
   app.use('/api/wallet', walletRouter);
   app.use('/api/requests', tokenRequestRouter);
+  app.use('/api/withdrawals', withdrawalRouter);
   mountBackendGameModules(app);
   app.use('/api/games', gameRouter);
   app.use('/api/audit', auditRouter);
@@ -246,6 +311,12 @@ async function startServer() {
 
   app.use((error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (res.headersSent) return next(error);
+    const errObj = error as { type?: string; status?: number; message?: string } | null;
+    if (error instanceof SyntaxError && (errObj?.type === 'entity.parse.failed' || errObj?.status === 400)) {
+      res.locals.healthReasonCode = 'INVALID_JSON';
+      res.locals.healthReason = 'Malformed JSON request body.';
+      return res.status(400).json({ error: 'INVALID_JSON', message: 'Invalid JSON request body.' });
+    }
     const detail = error instanceof Error ? error.message : String(error);
     res.locals.healthReasonCode = 'UNHANDLED_API_EXCEPTION';
     res.locals.healthReason = 'Unhandled backend exception.';
@@ -254,6 +325,7 @@ async function startServer() {
   });
 
   const server = http.createServer(app);
+  realtimeHub = attachRealtimeWebSocketServer(server, isOriginAllowed);
 
   if (serveProductionStatic) {
     if (!distReady) {
@@ -268,6 +340,16 @@ async function startServer() {
       res.setHeader('Cache-Control', 'no-cache');
       return res.sendFile(distIndexPath);
     });
+  } else if (process.env.NODE_ENV === 'production' && !process.env.DEV_MODE) {
+    app.get('/', (_req, res) => {
+      return res.json({
+        service: 'BigDaddy Casino Render Backend & Game Engines',
+        status: 'ok',
+        gamesEngineRunning: true,
+        activeGameEngines: BACKEND_GAME_MODULES.map((m) => m.code),
+        health: '/api/health',
+      });
+    });
   } else {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -279,9 +361,11 @@ async function startServer() {
 
   const shutdown = (signal: string) => {
     console.log(`🛑 Received ${signal}, flushing state and shutting down gracefully...`);
-    db.flushToDisk();
-    server.close(() => {
-      process.exit(0);
+    realtimeHub?.close();
+    Promise.resolve(db.flushAll()).finally(() => {
+      server.close(() => {
+        process.exit(0);
+      });
     });
     setTimeout(() => process.exit(0), 5000).unref();
   };

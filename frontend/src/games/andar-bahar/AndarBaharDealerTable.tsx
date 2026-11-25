@@ -5,7 +5,7 @@ import {
   SUIT_SYMBOLS,
   SUIT_COLORS,
   getRankLabel,
-} from '../../../../shared/src/utils/teenPatti';
+} from '../../../../shared/src/utils/cards';
 import { AndarBaharRoundStatus } from '../../../../shared/src/types';
 
 export interface DealtCardItem {

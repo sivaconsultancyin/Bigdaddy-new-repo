@@ -15,7 +15,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useGameState } from '../../context/GameStateContext';
 import { DragonTigerApi } from './dragonTiger.api';
-import { getRankLabel } from '../../../../shared/src/utils/teenPatti';
+import { getRankLabel } from '../../../../shared/src/utils/cards';
 import {
   DragonTigerHistoryItem,
   DragonTigerRound,
@@ -44,6 +44,7 @@ export const DragonTigerGame: React.FC<{ onBackToLobby: () => void }> = ({ onBac
     dragonTigerHistory: polledHistory,
     dragonTigerLiveBets: polledLiveBets,
     dragonTigerMyBets: polledMyBets,
+    getServerNow,
   } = useGameState();
 
   const [authoritativeRound, setAuthoritativeRound] = useState<DragonTigerRound | null>(null);
@@ -58,9 +59,16 @@ export const DragonTigerGame: React.FC<{ onBackToLobby: () => void }> = ({ onBac
     payoutAmount: string;
   }> | null>(null);
 
-  const dragonTigerRound = authoritativeRound ?? polledRound;
-  const dragonTigerHistory = authoritativeRound ? authoritativeHistory : polledHistory;
-  const dragonTigerLiveBets = authoritativeLiveBets ?? polledLiveBets;
+  const hasLivePolledRound = Boolean(polledRound?.id && polledRound.id !== 'round-dt-init');
+  const dragonTigerRound = hasLivePolledRound ? polledRound : (authoritativeRound ?? polledRound);
+  const dragonTigerHistory =
+    hasLivePolledRound && polledHistory.length > 0
+      ? polledHistory
+      : authoritativeHistory.length > 0
+      ? authoritativeHistory
+      : polledHistory;
+  const dragonTigerLiveBets =
+    hasLivePolledRound ? polledLiveBets : (authoritativeLiveBets ?? polledLiveBets);
   const dragonTigerMyBets = authoritativeMyBets ?? polledMyBets;
 
   const hasAuthoritativeRound = Boolean(dragonTigerRound.id);
@@ -119,7 +127,7 @@ export const DragonTigerGame: React.FC<{ onBackToLobby: () => void }> = ({ onBac
     dragonTigerAudio.enabled = soundEnabled;
   }, [soundEnabled]);
 
-  // Fast authoritative polling (450ms) so slow reveal starts cleanly with server
+  // Sync personal myBets and fallback state on mount, round changes, and every 3s
   useEffect(() => {
     let mounted = true;
     const syncState = async () => {
@@ -137,22 +145,22 @@ export const DragonTigerGame: React.FC<{ onBackToLobby: () => void }> = ({ onBac
           setAuthoritativeMyBets(data.myBets);
         }
       } catch {
-        // Fallback to polled context
+        // Fallback to live WebSocket context
       }
     };
 
     void syncState();
-    const interval = window.setInterval(() => void syncState(), 450);
+    const interval = window.setInterval(() => void syncState(), 3000);
     return () => {
       mounted = false;
       window.clearInterval(interval);
     };
-  }, []);
+  }, [polledRound?.id, polledRound?.status, user?.id]);
 
-  // Synchronized countdown timer
+  // Synchronized countdown timer (server-clock aligned)
   useEffect(() => {
     const interval = setInterval(() => {
-      const now = Date.now();
+      const now = getServerNow();
       if (dragonTigerRound.status === DragonTigerRoundStatus.BETTING) {
         const diff = Math.max(0, Math.ceil((dragonTigerRound.bettingEndsAt - now) / 1000));
         setTimeLeftSec(diff);
@@ -167,7 +175,7 @@ export const DragonTigerGame: React.FC<{ onBackToLobby: () => void }> = ({ onBac
     }, 250);
 
     return () => clearInterval(interval);
-  }, [dragonTigerRound.status, dragonTigerRound.bettingEndsAt]);
+  }, [dragonTigerRound.status, dragonTigerRound.bettingEndsAt, getServerNow]);
 
   // Reconcile personal bet totals from server myBets
   useEffect(() => {

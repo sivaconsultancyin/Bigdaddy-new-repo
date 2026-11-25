@@ -13,7 +13,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useGameState } from '../../context/GameStateContext';
 import { AndarBaharApi } from './andarBahar.api';
-import { SUIT_COLORS } from '../../../../shared/src/utils/teenPatti';
+import { SUIT_COLORS } from '../../../../shared/src/utils/cards';
 import {
   AndarBaharHistoryItem,
   AndarBaharRound,
@@ -35,16 +35,23 @@ const CHIP_DENOMINATIONS = [
 ];
 
 export const AndarBaharGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobby }) => {
-  const { refreshWallet } = useAuth();
+  const { user, refreshWallet } = useAuth();
   const {
     andarBaharRound: polledRound,
     andarBaharHistory: polledHistory,
+    getServerNow,
   } = useGameState();
 
   const [authoritativeRound, setAuthoritativeRound] = useState<AndarBaharRound | null>(null);
   const [authoritativeHistory, setAuthoritativeHistory] = useState<AndarBaharHistoryItem[]>([]);
-  const andarBaharRound = authoritativeRound ?? polledRound;
-  const andarBaharHistory = authoritativeRound ? authoritativeHistory : polledHistory;
+  const hasLivePolledRound = Boolean(polledRound?.id && polledRound.id !== 'round-ab-init');
+  const andarBaharRound = hasLivePolledRound ? polledRound : (authoritativeRound ?? polledRound);
+  const andarBaharHistory =
+    hasLivePolledRound && polledHistory.length > 0
+      ? polledHistory
+      : authoritativeHistory.length > 0
+      ? authoritativeHistory
+      : polledHistory;
 
   // Audio & Rules Modal
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
@@ -77,7 +84,7 @@ export const AndarBaharGame: React.FC<{ onBackToLobby: () => void }> = ({ onBack
     andarBaharAudio.enabled = soundEnabled;
   }, [soundEnabled]);
 
-  // Fast authoritative polling for smooth one-by-one card dealing & synced myBets
+  // Sync personal myBets on mount, round transitions, and as a safety refresh
   useEffect(() => {
     let mounted = true;
     const syncState = async () => {
@@ -99,22 +106,22 @@ export const AndarBaharGame: React.FC<{ onBackToLobby: () => void }> = ({ onBack
           setMyBets(aggregated);
         }
       } catch {
-        // Retain fallback polled state from GameStateContext
+        // Retain live WebSocket state from GameStateContext
       }
     };
 
     void syncState();
-    const interval = window.setInterval(() => void syncState(), 400);
+    const interval = window.setInterval(() => void syncState(), 3000);
     return () => {
       mounted = false;
       window.clearInterval(interval);
     };
-  }, []);
+  }, [polledRound?.id, polledRound?.status, user?.id]);
 
-  // Synchronized countdown timer
+  // Synchronized countdown timer (server-clock aligned)
   useEffect(() => {
     const interval = window.setInterval(() => {
-      const now = Date.now();
+      const now = getServerNow();
       if (andarBaharRound.status === AndarBaharRoundStatus.BETTING) {
         const diff = Math.max(0, Math.ceil((andarBaharRound.bettingEndsAt - now) / 1000));
         setTimeLeftSec(diff);
@@ -124,7 +131,7 @@ export const AndarBaharGame: React.FC<{ onBackToLobby: () => void }> = ({ onBack
     }, 200);
 
     return () => window.clearInterval(interval);
-  }, [andarBaharRound.status, andarBaharRound.bettingEndsAt]);
+  }, [andarBaharRound.status, andarBaharRound.bettingEndsAt, getServerNow]);
 
   // Clear timers on unmount
   useEffect(() => {

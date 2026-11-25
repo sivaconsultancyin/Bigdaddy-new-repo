@@ -12,7 +12,7 @@
     overflow-x: clip;
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   }
   body, #root {
     min-height: 100vh;
@@ -28,6 +28,197 @@
   button, a { touch-action: manipulation; }
   img, video, canvas, svg { max-width: 100%; }
 }
+.font-mono {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+@keyframes pillSlideInLeft {
+  0% {
+    opacity: 0;
+    transform: translateX(-18px) scale(0.82);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+.animate-pill-in {
+  animation: pillSlideInLeft 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-pill-in,
+  .lucky10-die-showcase,
+  .lucky10-die-tumble,
+  .lucky10-die-land,
+  .lucky10-shadow-idle,
+  .lucky10-shadow-bounce,
+  .lucky10-impact-ring,
+  .lucky10-spark {
+    animation: none !important;
+  }
+}
+
+.lucky10-perspective {
+  perspective: 950px;
+}
+
+.lucky10-die-cube {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.lucky10-die-face {
+  position: absolute;
+  inset: 0;
+  width: 92px;
+  height: 92px;
+  border-radius: 20px;
+  backface-visibility: hidden;
+  box-shadow: inset 0 2px 6px rgba(255, 255, 255, 0.35), inset 0 -6px 14px rgba(0, 0, 0, 0.32);
+}
+
+.lucky10-face-front {
+  transform: translateZ(46px);
+}
+.lucky10-face-back {
+  transform: rotateY(180deg) translateZ(46px);
+}
+.lucky10-face-right {
+  transform: rotateY(90deg) translateZ(46px);
+}
+.lucky10-face-left {
+  transform: rotateY(-90deg) translateZ(46px);
+}
+.lucky10-face-top {
+  transform: rotateX(90deg) translateZ(46px);
+}
+.lucky10-face-bottom {
+  transform: rotateX(-90deg) translateZ(46px);
+}
+
+@keyframes lucky10DieShowcase {
+  0%, 100% {
+    transform: translateY(0px) rotateX(-16deg) rotateY(-24deg) rotateZ(0deg);
+  }
+  33% {
+    transform: translateY(-7px) rotateX(-10deg) rotateY(20deg) rotateZ(3deg);
+  }
+  66% {
+    transform: translateY(-4px) rotateX(-22deg) rotateY(-6deg) rotateZ(-3deg);
+  }
+}
+
+@keyframes lucky10DieTumble {
+  0% {
+    transform: translateY(0px) scale(1) rotateX(0deg) rotateY(0deg) rotateZ(0deg);
+  }
+  20% {
+    transform: translateY(-30px) scale(1.08) rotateX(190deg) rotateY(145deg) rotateZ(45deg);
+  }
+  45% {
+    transform: translateY(3px) scale(0.95) rotateX(380deg) rotateY(310deg) rotateZ(110deg);
+  }
+  70% {
+    transform: translateY(-22px) scale(1.06) rotateX(560deg) rotateY(510deg) rotateZ(200deg);
+  }
+  100% {
+    transform: translateY(0px) scale(1) rotateX(720deg) rotateY(720deg) rotateZ(360deg);
+  }
+}
+
+@keyframes lucky10DieLand {
+  0% {
+    transform: translateY(-34px) scale(1.15) rotateX(-165deg) rotateY(135deg) rotateZ(-20deg);
+  }
+  58% {
+    transform: translateY(4px) scale(0.95) rotateX(-6deg) rotateY(-8deg) rotateZ(3deg);
+  }
+  80% {
+    transform: translateY(-5px) scale(1.03) rotateX(-14deg) rotateY(-16deg) rotateZ(-1deg);
+  }
+  100% {
+    transform: translateY(0px) scale(1) rotateX(-11deg) rotateY(-14deg) rotateZ(0deg);
+  }
+}
+
+@keyframes lucky10ShadowIdle {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+  50% {
+    transform: scale(0.88);
+    opacity: 0.4;
+  }
+}
+
+@keyframes lucky10ShadowBounce {
+  0%, 45%, 100% {
+    transform: scale(1.08);
+    opacity: 0.72;
+  }
+  20%, 70% {
+    transform: scale(0.68);
+    opacity: 0.32;
+  }
+}
+
+@keyframes lucky10ResultRing {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.95);
+    opacity: 0;
+  }
+}
+
+@keyframes lucky10SparkRise {
+  0% {
+    transform: translateY(8px) scale(0.5);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-42px) scale(1.1);
+    opacity: 0;
+  }
+}
+
+.lucky10-die-showcase {
+  animation: lucky10DieShowcase 4.2s ease-in-out infinite;
+}
+
+.lucky10-die-tumble {
+  animation: lucky10DieTumble 0.85s cubic-bezier(0.36, 0.08, 0.28, 0.96) infinite;
+}
+
+.lucky10-die-land {
+  animation: lucky10DieLand 620ms cubic-bezier(0.22, 1.28, 0.36, 1) forwards;
+}
+
+.lucky10-shadow-idle {
+  animation: lucky10ShadowIdle 4.2s ease-in-out infinite;
+}
+
+.lucky10-shadow-bounce {
+  animation: lucky10ShadowBounce 0.85s ease-in-out infinite;
+}
+
+.lucky10-impact-ring {
+  animation: lucky10ResultRing 850ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.lucky10-spark {
+  animation: lucky10SparkRise 1s ease-out infinite;
+}
+
 ::-webkit-scrollbar { width: 4px; height: 4px; }
-::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.2); }
-::-webkit-scrollbar-thumb { background: rgba(234, 179, 8, 0.25); border-radius: 9999px; }
+::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.25); }
+::-webkit-scrollbar-thumb { background: rgba(225, 29, 72, 0.3); border-radius: 9999px; }
+

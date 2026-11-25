@@ -1,9 +1,10 @@
 services:
+  # 1. Render Backend Service (Express API + All 5 Authoritative Game Engines + Supabase Postgres)
   - type: web
-    name: bigdaddy-casino
+    name: bigdaddy-casino-backend
     runtime: node
     plan: starter
-    buildCommand: npm install --include=dev && npm run build
+    buildCommand: npm install --include=dev
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
@@ -11,9 +12,38 @@ services:
         value: production
       - key: APP_MODE
         value: production
+      - key: SERVE_STATIC
+        value: "false"
       - key: PORT
         value: "3000"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: SESSION_SECRET
         generateValue: true
+
+  # 2. Render Frontend Static Site (React + Vite SPA connected to Render Backend)
+  - type: web
+    name: bigdaddy-casino-frontend
+    runtime: static
+    buildCommand: npm install --include=dev && npm run build
+    staticPublishPath: ./dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_BASE_URL
+        fromService:
+          type: web
+          name: bigdaddy-casino-backend
+          property: host

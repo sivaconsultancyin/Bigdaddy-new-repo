@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import { db } from '../db/storage';
 import { AuthService } from '../services/auth.service';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.middleware';
-import { loginSchema, createUserSchema, referralRegisterSchema } from '../../../shared/src/schemas';
+import { loginSchema, createUserSchema, referralRegisterSchema, updatePaymentDetailsSchema } from '../../../shared/src/schemas';
 import { UserRole, TransactionType } from '../../../shared/src/types';
 import { config } from '../config';
 
@@ -243,18 +243,27 @@ authRouter.get('/admin-payment-info', authenticateJWT, (req: AuthenticatedReques
 });
 
 // PUT /api/auth/payment-details
-// For Admin (or authorized staff) to update their UPI ID and QR code photo
-authRouter.put('/payment-details', authenticateJWT, (req: AuthenticatedRequest, res: Response) => {
-  const { upiId, upiQrCode, paymentAccountName } = req.body;
-  const user = db.getUserById(req.user!.id);
-  if (!user) return res.status(404).json({ error: 'User not found' });
+// For Admin, Super Admin, or Owner to update their UPI ID and QR code photo
+authRouter.put(
+  '/payment-details',
+  authenticateJWT,
+  requireRole(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.OWNER),
+  (req: AuthenticatedRequest, res: Response) => {
+    const parseResult = updatePaymentDetailsSchema.safeParse(req.body);
+    if (!parseResult.success) {
+      return res.status(400).json({ error: parseResult.error.issues[0]?.message || 'Validation error' });
+    }
 
-  try {
-    const updatedUser = db.updateUserPaymentDetails(user.id, {
-      upiId: typeof upiId === 'string' ? upiId.trim() : user.upiId,
-      upiQrCode: typeof upiQrCode === 'string' ? upiQrCode.trim() : user.upiQrCode,
-      paymentAccountName: typeof paymentAccountName === 'string' ? paymentAccountName.trim() : user.paymentAccountName,
-    });
+    const { upiId, upiQrCode, paymentAccountName } = parseResult.data;
+    const user = db.getUserById(req.user!.id);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    try {
+      const updatedUser = db.updateUserPaymentDetails(user.id, {
+        upiId: upiId !== undefined ? upiId : user.upiId,
+        upiQrCode: upiQrCode !== undefined ? (upiQrCode || undefined) : user.upiQrCode,
+        paymentAccountName: paymentAccountName !== undefined ? paymentAccountName : user.paymentAccountName,
+      });
 
     db.logAudit({
       actorId: user.id,

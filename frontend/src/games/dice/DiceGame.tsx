@@ -15,12 +15,13 @@ import {
   AlertCircle,
   Users,
   Lock,
+  Dice5,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useGameState } from '../../context/GameStateContext';
 import { DiceApi } from './dice.api';
 import { diceAudio } from './DiceAudio';
-import { CssDiceArena } from './CssDiceArena';
+import { CssDiceArena, LUCKY_NUMBER_PALETTES } from './CssDiceArena';
 
 const CHIP_DENOMINATIONS = [10, 50, 100, 500, 1000, 5000];
 const NUMBERS_1_TO_10 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -32,6 +33,7 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
     diceRound: polledDiceRound,
     diceHistory: polledDiceHistory,
     diceLiveBets: polledDiceLiveBets,
+    getServerNow,
   } = useGameState();
 
   // Local authoritative state synced via HTTP polling
@@ -84,15 +86,43 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
   // Shared GameStateContext owns the single active-game poller;
   // do not start a second Dice state poller here.
 
+  // Hydrate player's existing bets for the active round on mount/refresh or round change
+  useEffect(() => {
+    if (!user?.id || !roundState.id || roundState.id === 'round-dice-init') return;
+    let mounted = true;
+    DiceApi.getState(user.id)
+      .then((data: any) => {
+        if (!mounted || !Array.isArray(data?.myBets)) return;
+        const roundId = data?.round?.id ?? roundState.id;
+        if (roundId !== roundState.id) return;
+        const hydrated: Record<string, number> = {};
+        for (const bet of data.myBets) {
+          const amt = Number(bet.amount) || 0;
+          if (amt > 0 && bet.type) {
+            hydrated[String(bet.type)] = (hydrated[String(bet.type)] || 0) + amt;
+          }
+        }
+        if (Object.keys(hydrated).length > 0) {
+          setMyBets(hydrated);
+        }
+      })
+      .catch(() => {
+        // Ignored; live WS state continues updating round
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [roundState.id, user?.id]);
+
   // Sound toggle sync
   useEffect(() => {
     diceAudio.enabled = soundEnabled;
   }, [soundEnabled]);
 
-  // Synchronized Countdown Timer
+  // Synchronized Countdown Timer (server-clock aligned)
   useEffect(() => {
     const interval = setInterval(() => {
-      const now = Date.now();
+      const now = getServerNow();
       if (roundState.status === 'BETTING') {
         const diff = Math.max(0, Math.ceil((roundState.bettingEndsAt - now) / 1000));
         setTimeLeftSec(diff);
@@ -105,7 +135,7 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
     }, 250);
 
     return () => clearInterval(interval);
-  }, [roundState.status, roundState.bettingEndsAt]);
+  }, [roundState.status, roundState.bettingEndsAt, getServerNow]);
 
   // Handle Synchronized Round State Changes (BETTING -> ROLLING -> RESULT)
   useEffect(() => {
@@ -429,7 +459,7 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
             <span className="text-[11px] font-bold uppercase tracking-wider">
               {roundState.status === 'BETTING' && (
                 <span className="flex items-center gap-1.5 text-emerald-400 font-extrabold">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+                  <Dice5 className="w-3.5 h-3.5 text-amber-400" />
                   PLACE BETS (నంబర్లు ఎంచుకోండి)
                 </span>
               )}
@@ -489,19 +519,21 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
           {history.length === 0 ? (
             <span className="text-[10px] text-zinc-600">గత రౌండ్ల నంబర్లు ఇక్కడ కనిపిస్తాయి...</span>
           ) : (
-            history.map((item, idx) => (
-              <div
-                key={idx}
-                title={`Round #${item.roundNumber}: Rolled #${item.rolledNumber} (గత ఫలితం)`}
-                className={`w-7 h-7 rounded-xl flex items-center justify-center text-xs font-mono font-black shrink-0 border transition transform hover:scale-110 shadow-sm ${
-                  isResult && item.rolledNumber === currentWinNum && idx === 0
-                    ? 'bg-amber-500/30 text-amber-300 border-amber-400 shadow-[0_0_10px_rgba(245,158,11,0.5)]'
-                    : 'bg-zinc-900 text-zinc-300 border-zinc-700'
-                }`}
-              >
-                {item.rolledNumber}
-              </div>
-            ))
+            history.map((item, idx) => {
+              const palette = LUCKY_NUMBER_PALETTES[item.rolledNumber];
+              const isLatestWinner = isResult && item.rolledNumber === currentWinNum && idx === 0;
+              return (
+                <div
+                  key={idx}
+                  title={`Round #${item.roundNumber}: Rolled #${item.rolledNumber} (గత ఫలితం)`}
+                  className={`w-7 h-7 rounded-xl flex items-center justify-center text-xs font-mono font-black shrink-0 border transition transform hover:scale-110 shadow-sm tabular-nums ${
+                    palette ? palette.historyBadge : 'bg-zinc-900 text-zinc-300 border-zinc-700'
+                  } ${isLatestWinner ? 'ring-2 ring-amber-300 scale-110 shadow-[0_0_12px_rgba(245,158,11,0.65)]' : ''}`}
+                >
+                  {item.rolledNumber}
+                </div>
+              );
+            })
           )}
         </div>
       </div>
@@ -554,6 +586,7 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
               // STRICT: Only highlight winning number in RESULT phase!
               const isWinningNumber = isResult && currentWinNum === num;
               const totalRoomBetOnNum = roundState.numberBetsAmount?.[numStr] || '0';
+              const palette = LUCKY_NUMBER_PALETTES[num];
 
               return (
                 <button
@@ -562,10 +595,10 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
                   disabled={roundState.status !== 'BETTING' || isSubmittingBet}
                   className={`relative p-2.5 sm:p-3 rounded-2xl border flex flex-col items-center justify-between transition-all duration-200 active:scale-95 shadow-md ${
                     isWinningNumber
-                      ? 'bg-gradient-to-b from-amber-500/50 via-emerald-600/40 to-zinc-950 border-amber-300 ring-2 ring-amber-400/90 shadow-[0_0_25px_rgba(245,158,11,0.6)] scale-105'
+                      ? `${palette.faceGradient} border-amber-200 ring-2 ring-amber-300 shadow-[0_0_25px_rgba(245,158,11,0.65)] scale-105`
                       : myBetOnNum > 0
-                      ? 'bg-amber-950/60 border-amber-500 ring-1 ring-amber-500/70 shadow-amber-900/40'
-                      : 'bg-zinc-900/90 hover:bg-zinc-800/90 border-zinc-800 hover:border-amber-500/40 text-zinc-200'
+                      ? 'bg-amber-950/60 border-amber-400 ring-1 ring-amber-400/70 shadow-amber-900/40'
+                      : `${palette.tileAccent} text-zinc-100`
                   } ${roundState.status !== 'BETTING' ? 'opacity-80 cursor-not-allowed' : 'cursor-pointer'}`}
                 >
                   {/* Winning Badge (strictly in RESULT phase only) */}
@@ -577,12 +610,12 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
 
                   {/* Main Number Digit */}
                   <span
-                    className={`text-xl sm:text-2xl font-black font-mono leading-none ${
+                    className={`text-xl sm:text-2xl font-black font-mono leading-none tabular-nums ${
                       isWinningNumber
-                        ? 'text-amber-200'
+                        ? 'text-white drop-shadow'
                         : myBetOnNum > 0
-                        ? 'text-amber-400'
-                        : 'text-zinc-100'
+                        ? 'text-amber-300'
+                        : palette.numeralText
                     }`}
                   >
                     {num}

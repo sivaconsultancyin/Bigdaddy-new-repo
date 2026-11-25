@@ -14,12 +14,6 @@ import {
   AndarBaharPreview,
   AndarBaharApi,
 } from './andar-bahar';
-import {
-  teenPattiFrontendModule,
-  TeenPattiGame,
-  TeenPattiPreview,
-  TeenPattiApi,
-} from './teen-patti';
 
 export interface FrontendGameModule {
   code: string;
@@ -32,7 +26,6 @@ export interface FrontendGameModule {
 export const FRONTEND_GAME_MODULES: FrontendGameModule[] = [
   aviatorFrontendModule,
   rouletteFrontendModule,
-  teenPattiFrontendModule,
   diceFrontendModule,
   dragonTigerFrontendModule,
   andarBaharFrontendModule,
@@ -50,7 +43,6 @@ export {
   diceFrontendModule,
   dragonTigerFrontendModule,
   andarBaharFrontendModule,
-  teenPattiFrontendModule,
   AviatorGame,
   AviatorApi,
   RouletteGame,
@@ -65,7 +57,4 @@ export {
   AndarBaharGame,
   AndarBaharPreview,
   AndarBaharApi,
-  TeenPattiGame,
-  TeenPattiPreview,
-  TeenPattiApi,
 };

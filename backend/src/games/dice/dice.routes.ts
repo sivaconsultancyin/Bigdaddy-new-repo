@@ -9,8 +9,16 @@ import { diceEngine } from './dice.engine';
 export const diceRouter = Router();
 
 // GET /api/games/dice/state
-diceRouter.get('/state', async (_req, res: Response) => {
+diceRouter.get('/state', async (req, res: Response) => {
   const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.DICE_POOL);
+  const authHeader = req.headers.authorization;
+  let myBets: any[] = [];
+  if (authHeader?.startsWith('Bearer ')) {
+    const payload = await backendWalletService.verifySessionToken(authHeader.slice(7));
+    if (payload?.id) {
+      myBets = diceEngine.getCurrentRoundBets().filter((b) => b.userId === payload.id);
+    }
+  }
 
   return res.json({
     game: 'dice',
@@ -21,8 +29,10 @@ diceRouter.get('/state', async (_req, res: Response) => {
     poolBalance: poolWallet ? poolWallet.balance : '0',
     round: diceEngine.getPublicRoundState(),
     allBets: diceEngine.getCurrentRoundBets(),
+    myBets,
     history: diceEngine.getHistory(),
     serverSeedHash: diceEngine.getServerSeedHash(),
+    serverTime: Date.now(),
   });
 });
 

@@ -30,6 +30,7 @@ rouletteRouter.get('/state', async (req, res: Response) => {
     allBets: rouletteEngine.getCurrentRoundBets(),
     myBets,
     history: rouletteEngine.getHistory(),
+    serverTime: Date.now(),
   });
 });
 

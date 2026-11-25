@@ -15,6 +15,7 @@ interface RouletteWheelProps {
   targetNumber: number | null;
   spinEndsAt?: number | null;
   spinDuration?: number;
+  getServerNow?: () => number;
   onSpinComplete?: (num: number) => void;
   size?: number;
   onManualSpinRequest?: () => void;
@@ -36,6 +37,7 @@ export const RouletteWheel: React.FC<RouletteWheelProps> = ({
   targetNumber,
   spinEndsAt,
   spinDuration = 9500,
+  getServerNow,
   onSpinComplete,
   size = 320,
   onManualSpinRequest,
@@ -62,6 +64,8 @@ export const RouletteWheel: React.FC<RouletteWheelProps> = ({
   const settledNumberRef = useRef<number | null>(null);
   const onSpinCompleteRef = useRef(onSpinComplete);
   onSpinCompleteRef.current = onSpinComplete;
+  const getServerNowRef = useRef(getServerNow);
+  getServerNowRef.current = getServerNow;
 
   useEffect(() => {
     settledNumberRef.current = settledNumber;
@@ -137,7 +141,7 @@ export const RouletteWheel: React.FC<RouletteWheelProps> = ({
     if (isSpinning) {
       settledNumberRef.current = null;
       setSettledNumber(null);
-      const now = Date.now();
+      const now = getServerNowRef.current ? getServerNowRef.current() : Date.now();
       let duration = spinDuration;
 
       if (spinEndsAt && spinEndsAt > now) {

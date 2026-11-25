@@ -31,6 +31,7 @@ andarBaharRouter.get('/state', async (req, res: Response) => {
     allBets: andarBaharEngine.getCurrentRoundBets(),
     myBets,
     history: andarBaharEngine.getHistory(),
+    serverTime: Date.now(),
   });
 });
 

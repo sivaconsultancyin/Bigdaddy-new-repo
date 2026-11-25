@@ -21,6 +21,12 @@ export enum TokenRequestStatus {
   CANCELLED = 'CANCELLED',
 }
 
+export enum WithdrawalRequestStatus {
+  PENDING = 'PENDING',
+  APPROVED = 'APPROVED',
+  REJECTED = 'REJECTED',
+}
+
 export enum TransactionType {
   SYSTEM_INITIALIZATION = 'SYSTEM_INITIALIZATION',
   TREASURY_TO_ROLE = 'TREASURY_TO_ROLE',
@@ -32,6 +38,9 @@ export enum TransactionType {
   BET_ESCROW_REFUND = 'BET_ESCROW_REFUND',
   BET_WIN_PAYOUT = 'BET_WIN_PAYOUT',
   BET_LOSS_TREASURY = 'BET_LOSS_TREASURY',
+  WITHDRAWAL_ESCROW_LOCK = 'WITHDRAWAL_ESCROW_LOCK',
+  WITHDRAWAL_SETTLED_TO_SUPER_ADMIN = 'WITHDRAWAL_SETTLED_TO_SUPER_ADMIN',
+  WITHDRAWAL_ESCROW_REFUND = 'WITHDRAWAL_ESCROW_REFUND',
 }
 
 export enum LedgerDirection {
@@ -128,6 +137,27 @@ export interface TokenRequest {
   note?: string;
   proofScreenshot?: string; // Base64 data URL or image URL of deposit receipt
   decisionNote?: string;
+  transactionId?: string | null;
+  createdAt: string;
+  resolvedAt?: string | null;
+}
+
+export interface WithdrawalRequest {
+  id: string;
+  requesterId: string;
+  requesterUsername: string;
+  approverId: string;
+  approverUsername: string;
+  superAdminId: string;
+  superAdminUsername: string;
+  amount: string; // BIGINT string
+  upiNumber?: string;
+  upiId?: string;
+  qrCodeImage?: string; // Validated base64 image data URL
+  note?: string;
+  status: WithdrawalRequestStatus;
+  decisionNote?: string;
+  lockTransactionId?: string | null;
   transactionId?: string | null;
   createdAt: string;
   resolvedAt?: string | null;
@@ -385,4 +415,23 @@ export interface DiceHistoryItem {
   timestamp: string;
 }
 
+export type LeaderboardTrend = 'UP' | 'DOWN' | 'SAME' | 'NEW';
 
+export interface LeaderboardEntry {
+  rank: number;
+  previousRank: number | null;
+  rankChange: number | null;
+  trend: LeaderboardTrend;
+  userId: string;
+  username: string;
+  totalWinnings: string;
+  winCount: number;
+  isCurrentUser?: boolean;
+}
+
+export interface GlobalLeaderboardResponse {
+  entries: LeaderboardEntry[];
+  currentPlayerRank: LeaderboardEntry | null;
+  totalPlayers: number;
+  updatedAt: string;
+}

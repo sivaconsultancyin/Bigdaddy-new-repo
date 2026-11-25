@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: bigdaddy-casino
+  namespace: bigdaddy-casino
+  labels:
+    app: bigdaddy-casino
+spec:
+  type: ClusterIP
+  selector:
+    app: bigdaddy-casino
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP

@@ -39,6 +39,7 @@ dragonTigerRouter.get('/state', async (req, res: Response) => {
     allBets: dragonTigerEngine.getCurrentRoundBets(),
     myBets,
     history: dragonTigerEngine.getHistory(),
+    serverTime: Date.now(),
   });
 });
 

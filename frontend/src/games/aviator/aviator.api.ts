@@ -6,6 +6,10 @@ export const AviatorApi = {
     return ApiClient.request('/games/aviator/state');
   },
 
+  async getMyBets() {
+    return ApiClient.request<{ bets: any[] }>('/games/aviator/my-bets');
+  },
+
   async placeBet(
     payload: { amount: string; autoCashoutMultiplier?: number | null },
     idempotencyKey?: string,
@@ -23,6 +27,13 @@ export const AviatorApi = {
 
   async cashoutBet(payload: { betId: string }) {
     return ApiClient.request('/games/aviator/cashout', {
+      method: 'POST',
+      body: JSON.stringify({ betId: payload.betId }),
+    });
+  },
+
+  async cancelBet(payload: { betId: string }) {
+    return ApiClient.request('/games/aviator/cancel', {
       method: 'POST',
       body: JSON.stringify({ betId: payload.betId }),
     });

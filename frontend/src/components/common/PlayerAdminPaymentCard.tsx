@@ -6,7 +6,6 @@ import {
   Copy,
   Check,
   ShieldCheck,
-  Sparkles,
   ExternalLink,
   Coins,
   Maximize2,
@@ -271,23 +270,6 @@ export const PlayerAdminPaymentCard: React.FC<PlayerAdminPaymentCardProps> = ({
               )}
             </button>
           </div>
-        </div>
-
-        {/* Step-by-Step Deposit Instructions (Telugu & English) */}
-        <div className="w-full bg-amber-950/20 border border-amber-500/20 rounded-xl p-2.5 mb-3 text-[10px] space-y-1 text-zinc-300">
-          <div className="text-[10px] font-bold text-amber-300 uppercase flex items-center gap-1 mb-1">
-            <Sparkles className="w-3 h-3" />
-            <span>How to Deposit Chips / చిప్స్ ఎలా పొందాలి:</span>
-          </div>
-          <p className="leading-tight text-zinc-300">
-            1. పైన ఉన్న <strong>QR ఫోటోను స్కాన్ చేయండి</strong> లేదా <strong>UPI ID ని కాపీ చేయండి</strong>.
-          </p>
-          <p className="leading-tight text-zinc-300">
-            2. Google Pay / PhonePe / Paytm లో కావలసిన మొత్తం పేమెంట్ చేయండి.
-          </p>
-          <p className="leading-tight text-zinc-300">
-            3. పేమెంట్ పూర్తయిన తర్వాత కింద ఉన్న <strong>"Request Additional Chips"</strong> బటన్ నొక్కి అమౌంట్ & UTR నోట్ సబ్మిట్ చేయండి. మీ అడ్మిన్ వెంటనే చిప్స్ యాడ్ చేస్తారు!
-          </p>
         </div>
 
         {/* Action Button: Open Token Request Modal */}

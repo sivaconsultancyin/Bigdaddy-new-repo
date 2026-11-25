@@ -8,7 +8,7 @@ type FailureEvent = { id: string; occurredAt: string; requestId: string; method:
 type FailureResponse = { events: FailureEvent[]; persistence: 'database' | 'memory-fallback'; note: string };
 
 const probes: Probe[] = [
-  // Keep this inventory aligned with server.ts and all 6 mounted game routers.
+  // Keep this inventory aligned with server.ts and all 5 mounted game routers.
   { method: 'GET', path: '/health', label: 'API liveness', safe: true },
   { method: 'GET', path: '/ready', label: 'API readiness / dependencies', safe: true },
   { method: 'GET', path: '/config', label: 'Public configuration', safe: true },
@@ -25,7 +25,6 @@ const probes: Probe[] = [
   { method: 'GET', path: '/games/dice/state', label: 'Dice state', safe: true },
   { method: 'GET', path: '/games/dragon-tiger/state', label: 'Dragon Tiger state', safe: true },
   { method: 'GET', path: '/games/andar-bahar/state', label: 'Andar Bahar state', safe: true },
-  { method: 'GET', path: '/games/teen-patti/state', label: 'Teen Patti state', safe: true },
   { method: 'POST', path: '/auth/login', label: 'Login', safe: true, validationOnly: true },
   { method: 'POST', path: '/auth/register-referral', label: 'Referral registration', safe: true, validationOnly: true },
   { method: 'POST', path: '/auth/create-user', label: 'Create user', safe: true, validationOnly: true },
@@ -41,8 +40,6 @@ const probes: Probe[] = [
   { method: 'POST', path: '/games/dice/bet', label: 'Dice bet', safe: false },
   { method: 'POST', path: '/games/dragon-tiger/bet', label: 'Dragon Tiger bet', safe: false },
   { method: 'POST', path: '/games/andar-bahar/bet', label: 'Andar Bahar bet', safe: false },
-  { method: 'POST', path: '/games/teen-patti/boot', label: 'Teen Patti boot', safe: false },
-  { method: 'POST', path: '/games/teen-patti/action', label: 'Teen Patti action', safe: false },
 ];
 
 export const ApiHealthPanel: React.FC = () => {
@@ -97,10 +94,10 @@ export const ApiHealthPanel: React.FC = () => {
       if (!probe.safe) return { ...probe, status: 'manual', checkedAt, error: 'Skipped for safety: this endpoint can change data, balances, or game state.' };
       const started = performance.now();
       try {
-        // For selected POST routes, send JSON null: Zod object schemas reject it before database access or mutations.
+        // For selected POST routes, send an empty JSON object: Zod schemas reject it before database access or mutations.
         // Never send credentials, referral codes, usernames, or valid mutation payloads from a health check.
         await ApiClient.request(probe.path, probe.validationOnly
-          ? { method: 'POST', body: JSON.stringify(null) }
+          ? { method: 'POST', body: JSON.stringify({}) }
           : { method: 'GET' });
         return { ...probe, status: 'online', code: 200, latencyMs: Math.round(performance.now() - started), checkedAt };
       } catch (error) {
@@ -233,7 +230,7 @@ export const ApiHealthPanel: React.FC = () => {
           </div>
         )}
       </div>
-      <p className="text-[10px] leading-relaxed text-zinc-500">Route inventory is matched to registered backend routes. Read-only GET routes are probed normally. Login, referral registration, and create-user use a validation-only POST with JSON null; expected 400/422 confirms input validation rejected it before mutation. No credentials or valid mutation payloads are sent. All other financial/game-changing POST routes remain skipped. HTTP 5xx shows the backend reason; network/timeouts show No response. “Responding” confirms an HTTP response, not successful business logic.</p>
+      <p className="text-[10px] leading-relaxed text-zinc-500">Route inventory is matched to registered backend routes. Read-only GET routes are probed normally. Login, referral registration, and create-user use a validation-only POST with an empty JSON object; expected 400/422 confirms input validation rejected it before mutation. No credentials or valid mutation payloads are sent. All other financial/game-changing POST routes remain skipped. HTTP 5xx shows the backend reason; network/timeouts show No response. “Responding” confirms an HTTP response, not successful business logic.</p>
     </section>
   );
 };

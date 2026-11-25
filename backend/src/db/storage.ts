@@ -8,6 +8,8 @@ import {
   WalletType,
   TokenRequest,
   TokenRequestStatus,
+  WithdrawalRequest,
+  WithdrawalRequestStatus,
   LedgerEntry,
   LedgerDirection,
   WalletTransaction,
@@ -17,6 +19,9 @@ import {
   AviatorBet,
   BetStatus,
   RoundStatus,
+  LeaderboardEntry,
+  LeaderboardTrend,
+  GlobalLeaderboardResponse,
 } from '../../../shared/src/types';
 import {
   MAX_TOKEN_SUPPLY_BIGINT,
@@ -24,6 +29,7 @@ import {
   SYSTEM_WALLETS,
   GAMES_CATALOG,
 } from '../../../shared/src/constants';
+import { postgresStore, StorageSnapshot } from './postgres';
 
 interface StoredUser extends User {
   passwordHash: string;
@@ -36,12 +42,14 @@ export class StorageEngine {
   private transactions: Map<string, WalletTransaction> = new Map();
   private idempotencyKeys: Set<string> = new Set();
   private tokenRequests: Map<string, TokenRequest> = new Map();
+  private withdrawalRequests: Map<string, WithdrawalRequest> = new Map();
   private referralCodes: Map<string, { code: string; ownerUserId: string; adminId: string; active: boolean }> = new Map();
   private games: Map<string, GameInfo> = new Map();
   private auditLogs: AuditLog[] = [];
   private isInitialized = false;
   private snapshotFilePath: string | null = null;
   private saveTimer: NodeJS.Timeout | null = null;
+  private leaderboardRankState: Map<string, { rank: number; previousRank: number | null; updatedAt: number }> = new Map();
 
   constructor() {
     this.snapshotFilePath = this.resolveSnapshotPath();
@@ -49,6 +57,67 @@ export class StorageEngine {
       this.initializeGenesisState();
       this.flushToDisk();
     }
+    this.refreshLeaderboardRankSnapshots(true);
+  }
+
+  public async init(): Promise<void> {
+    if (!postgresStore.isConfigured()) {
+      return;
+    }
+
+    const connected = await postgresStore.connectAndEnsureSchema();
+    if (!connected) {
+      return;
+    }
+
+    const transportLabel = postgresStore.isHttpsMode() ? 'Supabase HTTPS' : 'Supabase PostgreSQL';
+    const snapshot = await postgresStore.loadSnapshot();
+    if (snapshot) {
+      this.applySnapshot(snapshot);
+      this.validateTokenSupplyInvariant();
+      console.log(`🗄️ Hydrated BigDaddy Casino ledger from ${transportLabel} (${this.users.size} users, ${this.wallets.size} wallets)`);
+    } else {
+      await postgresStore.seedInitialState(this.exportSnapshot());
+      console.log(`🗄️ Seeded initial BigDaddy Casino genesis state into ${transportLabel}`);
+    }
+  }
+
+  public isPostgresConnected(): boolean {
+    return postgresStore.isReady();
+  }
+
+  public async flushAll(): Promise<void> {
+    this.flushToDisk();
+    await postgresStore.flushAndClose();
+  }
+
+  private exportSnapshot(): StorageSnapshot {
+    return {
+      users: Array.from(this.users.values()),
+      wallets: Array.from(this.wallets.values()),
+      transactions: Array.from(this.transactions.values()),
+      ledger: [...this.ledger],
+      tokenRequests: Array.from(this.tokenRequests.values()),
+      withdrawalRequests: Array.from(this.withdrawalRequests.values()),
+      referralCodes: Array.from(this.referralCodes.values()),
+      games: Array.from(this.games.values()),
+      auditLogs: [...this.auditLogs],
+    };
+  }
+
+  private applySnapshot(snapshot: StorageSnapshot) {
+    this.users = new Map(snapshot.users.map((u) => [u.id, u]));
+    this.wallets = new Map(snapshot.wallets.map((w) => [w.id, w]));
+    this.transactions = new Map(snapshot.transactions.map((t) => [t.id, t]));
+    this.idempotencyKeys = new Set(snapshot.transactions.map((t) => t.idempotencyKey));
+    this.ledger = snapshot.ledger;
+    this.tokenRequests = new Map(snapshot.tokenRequests.map((r) => [r.id, r]));
+    this.withdrawalRequests = new Map(snapshot.withdrawalRequests.map((w) => [w.id, w]));
+    this.referralCodes = new Map(snapshot.referralCodes.map((c) => [c.code, c]));
+    this.games = new Map(snapshot.games.map((g) => [g.id, g]));
+    this.auditLogs = snapshot.auditLogs;
+    this.isInitialized = true;
+    this.refreshLeaderboardRankSnapshots(true);
   }
 
   private resolveSnapshotPath(): string | null {
@@ -76,6 +145,7 @@ export class StorageEngine {
       this.transactions = new Map(Array.isArray(parsed.transactions) ? parsed.transactions : []);
       this.idempotencyKeys = new Set(Array.isArray(parsed.idempotencyKeys) ? parsed.idempotencyKeys : []);
       this.tokenRequests = new Map(Array.isArray(parsed.tokenRequests) ? parsed.tokenRequests : []);
+      this.withdrawalRequests = new Map(Array.isArray(parsed.withdrawalRequests) ? parsed.withdrawalRequests : []);
       this.referralCodes = new Map(Array.isArray(parsed.referralCodes) ? parsed.referralCodes : []);
       this.games = new Map(Array.isArray(parsed.games) ? parsed.games : []);
       this.auditLogs = Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [];
@@ -113,6 +183,7 @@ export class StorageEngine {
         transactions: Array.from(this.transactions.entries()),
         idempotencyKeys: Array.from(this.idempotencyKeys.values()),
         tokenRequests: Array.from(this.tokenRequests.entries()),
+        withdrawalRequests: Array.from(this.withdrawalRequests.entries()),
         referralCodes: Array.from(this.referralCodes.entries()),
         games: Array.from(this.games.entries()),
         auditLogs: this.auditLogs,
@@ -295,16 +366,6 @@ export class StorageEngine {
       type: TransactionType.POOL_ALLOCATION,
       idempotencyKey: 'SEED_POOL_ROULETTE',
       description: 'Initial seed allocation to European Roulette Game Pool',
-    });
-
-    // Allocate 2,000,000 tokens from Treasury to Teen Patti Game Pool
-    this.executeTransfer({
-      sourceWalletId: SYSTEM_WALLETS.TREASURY,
-      targetWalletId: SYSTEM_WALLETS.TEEN_PATTI_POOL,
-      amount: '2000000',
-      type: TransactionType.POOL_ALLOCATION,
-      idempotencyKey: 'SEED_POOL_TEEN_PATTI',
-      description: 'Initial seed allocation to Teen Patti Game Pool',
     });
 
     // Allocate 2,000,000 tokens from Treasury to Dragon Tiger Game Pool
@@ -559,6 +620,7 @@ export class StorageEngine {
     // Atomic Execution
     const txId = `tx-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
     const now = new Date().toISOString();
+    let debitEntry: LedgerEntry | undefined;
 
     if (sourceWallet) {
       const newSourceBalance = (BigInt(sourceWallet.balance) - amountBigInt).toString();
@@ -566,7 +628,7 @@ export class StorageEngine {
       sourceWallet.updatedAt = now;
 
       // Double-entry DEBIT
-      this.ledger.push({
+      debitEntry = {
         id: `led-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
         transactionId: txId,
         walletId: sourceWallet.id,
@@ -575,7 +637,8 @@ export class StorageEngine {
         balanceAfter: newSourceBalance,
         description: `DEBIT: ${description}`,
         timestamp: now,
-      });
+      };
+      this.ledger.push(debitEntry);
     }
 
     const newTargetBalance = (BigInt(targetWallet.balance) + amountBigInt).toString();
@@ -583,7 +646,7 @@ export class StorageEngine {
     targetWallet.updatedAt = now;
 
     // Double-entry CREDIT
-    this.ledger.push({
+    const creditEntry: LedgerEntry = {
       id: `led-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       transactionId: txId,
       walletId: targetWallet.id,
@@ -592,7 +655,8 @@ export class StorageEngine {
       balanceAfter: newTargetBalance,
       description: `CREDIT: ${description}`,
       timestamp: now,
-    });
+    };
+    this.ledger.push(creditEntry);
 
     const transaction: WalletTransaction = {
       id: txId,
@@ -610,18 +674,38 @@ export class StorageEngine {
     this.idempotencyKeys.add(idempotencyKey);
 
     // Update game pool balance cache if applicable
+    const updatedGames: GameInfo[] = [];
     if (targetWallet.walletType === WalletType.GAME_POOL && targetWallet.gameId) {
       const g = this.games.get(targetWallet.gameId);
-      if (g) g.poolBalance = targetWallet.balance;
+      if (g) {
+        g.poolBalance = targetWallet.balance;
+        updatedGames.push(g);
+      }
     }
     if (sourceWallet && sourceWallet.walletType === WalletType.GAME_POOL && sourceWallet.gameId) {
       const g = this.games.get(sourceWallet.gameId);
-      if (g) g.poolBalance = sourceWallet.balance;
+      if (g) {
+        g.poolBalance = sourceWallet.balance;
+        updatedGames.push(g);
+      }
     }
 
     // Strictly verify invariant
     this.validateTokenSupplyInvariant();
+    if (type === TransactionType.BET_WIN_PAYOUT) {
+      this.refreshLeaderboardRankSnapshots(false);
+    }
     this.scheduleSave();
+    if (this.isInitialized) {
+      postgresStore.persistTransfer({
+        transaction,
+        sourceWallet,
+        targetWallet,
+        debitEntry,
+        creditEntry,
+        updatedGames,
+      });
+    }
 
     return transaction;
   }
@@ -696,20 +780,29 @@ export class StorageEngine {
         ? WalletType.ADMIN
         : WalletType.PLAYER;
 
-    this.createWalletForUser(id, walletType);
+    const createdWallet = this.createWalletForUser(id, walletType);
 
     // If Player has a referral code, register it
+    let referralRecord: { code: string; ownerUserId: string; adminId: string; active: boolean } | undefined;
     if (referralCode && params.parentId) {
-      this.referralCodes.set(referralCode, {
+      referralRecord = {
         code: referralCode,
         ownerUserId: id,
         adminId: params.parentId,
         active: true,
-      });
+      };
+      this.referralCodes.set(referralCode, referralRecord);
     }
 
     const { passwordHash: _, ...safeUser } = storedUser;
     this.scheduleSave();
+    if (this.isInitialized) {
+      postgresStore.persistUserCreated({
+        user: storedUser,
+        wallet: createdWallet,
+        referral: referralRecord,
+      });
+    }
     return safeUser;
   }
 
@@ -725,6 +818,9 @@ export class StorageEngine {
     user.updatedAt = new Date().toISOString();
     this.users.set(userId, user);
     this.scheduleSave();
+    if (this.isInitialized) {
+      postgresStore.persistUserPaymentDetails(user);
+    }
     return user;
   }
 
@@ -823,6 +919,9 @@ export class StorageEngine {
 
     this.tokenRequests.set(id, request);
     this.scheduleSave();
+    if (this.isInitialized) {
+      postgresStore.persistTokenRequest(request);
+    }
     return request;
   }
 
@@ -913,6 +1012,9 @@ export class StorageEngine {
     request.transactionId = tx.id;
     request.resolvedAt = new Date().toISOString();
     this.scheduleSave();
+    if (this.isInitialized) {
+      postgresStore.persistTokenRequest(request);
+    }
 
     return { request, transaction: tx };
   }
@@ -940,8 +1042,224 @@ export class StorageEngine {
     request.decisionNote = params.decisionNote;
     request.resolvedAt = new Date().toISOString();
     this.scheduleSave();
+    if (this.isInitialized) {
+      postgresStore.persistTokenRequest(request);
+    }
 
     return request;
+  }
+
+  // --- PLAYER WITHDRAWAL REQUESTS WORKFLOW ---
+  // Player submits withdrawal -> tokens locked in Escrow -> goes to Admin ->
+  // Admin approves -> tokens transferred from Escrow directly into Super Admin wallet.
+
+  public createWithdrawalRequest(params: {
+    requesterId: string;
+    amount: string;
+    upiNumber?: string;
+    upiId?: string;
+    qrCodeImage?: string;
+    note?: string;
+  }): WithdrawalRequest {
+    const requester = this.getUserById(params.requesterId);
+    if (!requester) throw new Error('Player account not found');
+    if (requester.role !== UserRole.PLAYER) {
+      throw new Error('Only players can submit withdrawal requests');
+    }
+
+    if (!requester.parentId) throw new Error('Player must have an assigned Admin');
+    const admin = this.getUserById(requester.parentId);
+    if (!admin || admin.role !== UserRole.ADMIN) {
+      throw new Error('Assigned parent must be a valid Admin');
+    }
+
+    if (!admin.parentId) throw new Error('Assigned Admin must belong to a Super Admin');
+    const superAdmin = this.getUserById(admin.parentId);
+    if (!superAdmin || superAdmin.role !== UserRole.SUPER_ADMIN) {
+      throw new Error('Assigned Admin must have a valid parent Super Admin');
+    }
+
+    if (!params.upiNumber && !params.upiId && !params.qrCodeImage) {
+      throw new Error('Provide at least one payout method: UPI number, UPI ID, or QR code');
+    }
+
+    const playerWallet = this.getWalletByUserId(requester.id);
+    if (!playerWallet) throw new Error('Player wallet not found');
+
+    const amountBigInt = BigInt(params.amount);
+    if (amountBigInt <= 0n) {
+      throw new Error('Withdrawal amount must be strictly positive');
+    }
+    if (BigInt(playerWallet.balance) < amountBigInt) {
+      throw new Error(`Insufficient balance. Available: ${playerWallet.balance} tokens`);
+    }
+
+    const id = `wd-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+    const escrowWallet = this.getEscrowWallet();
+
+    const lockTx = this.executeTransfer({
+      sourceWalletId: playerWallet.id,
+      targetWalletId: escrowWallet.id,
+      amount: params.amount,
+      type: TransactionType.WITHDRAWAL_ESCROW_LOCK,
+      idempotencyKey: `WD_LOCK_${id}`,
+      description: `Withdrawal #${id} tokens locked by ${requester.username} pending Admin approval`,
+      metadata: { withdrawalId: id, requesterId: requester.id, approverId: admin.id, superAdminId: superAdmin.id },
+    });
+
+    const request: WithdrawalRequest = {
+      id,
+      requesterId: requester.id,
+      requesterUsername: requester.username,
+      approverId: admin.id,
+      approverUsername: admin.username,
+      superAdminId: superAdmin.id,
+      superAdminUsername: superAdmin.username,
+      amount: params.amount,
+      upiNumber: params.upiNumber || undefined,
+      upiId: params.upiId || undefined,
+      qrCodeImage: params.qrCodeImage || undefined,
+      note: params.note || undefined,
+      status: WithdrawalRequestStatus.PENDING,
+      lockTransactionId: lockTx.id,
+      createdAt: new Date().toISOString(),
+    };
+
+    this.withdrawalRequests.set(id, request);
+    this.scheduleSave();
+    if (this.isInitialized) {
+      postgresStore.persistWithdrawalRequest(request);
+    }
+    return request;
+  }
+
+  public getAuthorizedWithdrawalRequests(userId: string): WithdrawalRequest[] {
+    const user = this.getUserById(userId);
+    if (!user) return [];
+
+    const all = Array.from(this.withdrawalRequests.values()).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+
+    if (user.role === UserRole.OWNER) {
+      return all;
+    }
+    if (user.role === UserRole.SUPER_ADMIN) {
+      return all.filter((r) => r.superAdminId === user.id);
+    }
+    if (user.role === UserRole.ADMIN) {
+      return all.filter((r) => r.approverId === user.id);
+    }
+    return all.filter((r) => r.requesterId === user.id);
+  }
+
+  public approveWithdrawalRequest(params: {
+    requestId: string;
+    approverId: string;
+    decisionNote?: string;
+  }): { request: WithdrawalRequest; transaction: WalletTransaction } {
+    const request = this.withdrawalRequests.get(params.requestId);
+    if (!request) throw new Error('Withdrawal request not found');
+    if (request.status !== WithdrawalRequestStatus.PENDING) {
+      throw new Error(`Cannot approve withdrawal with status ${request.status}`);
+    }
+
+    const approver = this.getUserById(params.approverId);
+    if (!approver) throw new Error('Approver not found');
+    if (
+      !(approver.role === UserRole.ADMIN && request.approverId === approver.id) &&
+      approver.role !== UserRole.OWNER
+    ) {
+      throw new Error('Only the assigned Admin or Owner can approve this withdrawal request');
+    }
+
+    const superAdmin = this.getUserById(request.superAdminId);
+    if (!superAdmin || superAdmin.role !== UserRole.SUPER_ADMIN) {
+      throw new Error('Destination Super Admin account not found');
+    }
+    const superAdminWallet = this.getWalletByUserId(superAdmin.id);
+    if (!superAdminWallet) {
+      throw new Error('Destination Super Admin wallet not found');
+    }
+
+    const escrowWallet = this.getEscrowWallet();
+    const tx = this.executeTransfer({
+      sourceWalletId: escrowWallet.id,
+      targetWalletId: superAdminWallet.id,
+      amount: request.amount,
+      type: TransactionType.WITHDRAWAL_SETTLED_TO_SUPER_ADMIN,
+      idempotencyKey: `APPROVE_WD_${request.id}`,
+      description: `Withdrawal #${request.id} from ${request.requesterUsername} approved by ${approver.username} -> Credited to Super Admin ${superAdmin.username}`,
+      metadata: {
+        withdrawalId: request.id,
+        requesterId: request.requesterId,
+        approverId: approver.id,
+        superAdminId: superAdmin.id,
+        decisionNote: params.decisionNote,
+      },
+    });
+
+    request.status = WithdrawalRequestStatus.APPROVED;
+    request.decisionNote = params.decisionNote;
+    request.transactionId = tx.id;
+    request.resolvedAt = new Date().toISOString();
+    this.scheduleSave();
+    if (this.isInitialized) {
+      postgresStore.persistWithdrawalRequest(request);
+    }
+
+    return { request, transaction: tx };
+  }
+
+  public rejectWithdrawalRequest(params: {
+    requestId: string;
+    approverId: string;
+    decisionNote?: string;
+  }): { request: WithdrawalRequest; transaction: WalletTransaction } {
+    const request = this.withdrawalRequests.get(params.requestId);
+    if (!request) throw new Error('Withdrawal request not found');
+    if (request.status !== WithdrawalRequestStatus.PENDING) {
+      throw new Error(`Cannot reject withdrawal with status ${request.status}`);
+    }
+
+    const approver = this.getUserById(params.approverId);
+    if (!approver) throw new Error('Approver not found');
+    if (
+      !(approver.role === UserRole.ADMIN && request.approverId === approver.id) &&
+      approver.role !== UserRole.OWNER
+    ) {
+      throw new Error('Only the assigned Admin or Owner can reject this withdrawal request');
+    }
+
+    const playerWallet = this.getWalletByUserId(request.requesterId);
+    if (!playerWallet) throw new Error('Player wallet not found');
+
+    const escrowWallet = this.getEscrowWallet();
+    const refundTx = this.executeTransfer({
+      sourceWalletId: escrowWallet.id,
+      targetWalletId: playerWallet.id,
+      amount: request.amount,
+      type: TransactionType.WITHDRAWAL_ESCROW_REFUND,
+      idempotencyKey: `REJECT_WD_${request.id}`,
+      description: `Withdrawal #${request.id} rejected by ${approver.username} -> Refunded to ${request.requesterUsername}`,
+      metadata: {
+        withdrawalId: request.id,
+        requesterId: request.requesterId,
+        approverId: approver.id,
+        decisionNote: params.decisionNote,
+      },
+    });
+
+    request.status = WithdrawalRequestStatus.REJECTED;
+    request.decisionNote = params.decisionNote;
+    request.transactionId = refundTx.id;
+    request.resolvedAt = new Date().toISOString();
+    this.scheduleSave();
+    if (this.isInitialized) {
+      postgresStore.persistWithdrawalRequest(request);
+    }
+
+    return { request, transaction: refundTx };
   }
 
   // --- GAME POOL ALLOCATION (Owner only) ---
@@ -979,13 +1297,15 @@ export class StorageEngine {
   }
 
   public getGames(): GameInfo[] {
-    return Array.from(this.games.values()).map((g) => {
-      const poolWallet = this.getWallet(g.poolWalletId);
-      return {
-        ...g,
-        poolBalance: poolWallet ? poolWallet.balance : '0',
-      };
-    });
+    return Array.from(this.games.values())
+      .filter((g) => GAMES_CATALOG.some((c) => c.id === g.id))
+      .map((g) => {
+        const poolWallet = this.getWallet(g.poolWalletId);
+        return {
+          ...g,
+          poolBalance: poolWallet ? poolWallet.balance : '0',
+        };
+      });
   }
 
   // --- AUDIT LOGS ---
@@ -1015,6 +1335,9 @@ export class StorageEngine {
       this.auditLogs.pop();
     }
     this.scheduleSave();
+    if (this.isInitialized) {
+      postgresStore.persistAuditLog(log);
+    }
     return log;
   }
 
@@ -1030,6 +1353,212 @@ export class StorageEngine {
         .reverse();
     }
     return this.ledger.slice(-limit).reverse();
+  }
+
+  // --- GLOBAL PLAYER LEADERBOARD (TOP WINNINGS + RANK CHANGE TRACKING) ---
+
+  private computeSortedPlayerWinnings(): Array<{
+    userId: string;
+    username: string;
+    createdAt: string;
+    totalWinnings: bigint;
+    winCount: number;
+  }> {
+    const playerWalletToUserId = new Map<string, string>();
+    const statsByUserId = new Map<
+      string,
+      { userId: string; username: string; createdAt: string; totalWinnings: bigint; winCount: number }
+    >();
+
+    for (const user of this.users.values()) {
+      if (user.role !== UserRole.PLAYER) continue;
+      statsByUserId.set(user.id, {
+        userId: user.id,
+        username: user.username,
+        createdAt: user.createdAt,
+        totalWinnings: 0n,
+        winCount: 0,
+      });
+      const wallet = this.getWalletByUserId(user.id);
+      if (wallet) {
+        playerWalletToUserId.set(wallet.id, user.id);
+      }
+    }
+
+    for (const tx of this.transactions.values()) {
+      if (tx.status !== 'COMPLETED' || tx.type !== TransactionType.BET_WIN_PAYOUT || !tx.targetWalletId) {
+        continue;
+      }
+      const userId = playerWalletToUserId.get(tx.targetWalletId);
+      if (!userId) continue;
+      const entry = statsByUserId.get(userId);
+      if (!entry) continue;
+
+      try {
+        const amt = BigInt(tx.amount || '0');
+        if (amt > 0n) {
+          entry.totalWinnings += amt;
+          entry.winCount += 1;
+        }
+      } catch {
+        // Ignore malformed legacy amount
+      }
+    }
+
+    return Array.from(statsByUserId.values()).sort((a, b) => {
+      if (b.totalWinnings > a.totalWinnings) return 1;
+      if (b.totalWinnings < a.totalWinnings) return -1;
+      if (b.winCount !== a.winCount) return b.winCount - a.winCount;
+      const createdDiff = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+      if (createdDiff !== 0) return createdDiff;
+      return a.username.localeCompare(b.username);
+    });
+  }
+
+  private refreshLeaderboardRankSnapshots(seedBaseline = false): Array<{
+    userId: string;
+    username: string;
+    totalWinnings: bigint;
+    winCount: number;
+    rank: number;
+    previousRank: number | null;
+    rankChange: number | null;
+    trend: LeaderboardTrend;
+  }> {
+    const sorted = this.computeSortedPlayerWinnings();
+    const now = Date.now();
+    const RANK_DELTA_TTL_MS = 15 * 60 * 1000;
+
+    return sorted.map((player, index) => {
+      const currentRank = index + 1;
+      const existing = this.leaderboardRankState.get(player.userId);
+
+      if (seedBaseline && !existing) {
+        this.leaderboardRankState.set(player.userId, {
+          rank: currentRank,
+          previousRank: currentRank,
+          updatedAt: now,
+        });
+        return {
+          userId: player.userId,
+          username: player.username,
+          totalWinnings: player.totalWinnings,
+          winCount: player.winCount,
+          rank: currentRank,
+          previousRank: currentRank,
+          rankChange: 0,
+          trend: 'SAME' as LeaderboardTrend,
+        };
+      }
+
+      if (!existing) {
+        this.leaderboardRankState.set(player.userId, {
+          rank: currentRank,
+          previousRank: null,
+          updatedAt: now,
+        });
+        return {
+          userId: player.userId,
+          username: player.username,
+          totalWinnings: player.totalWinnings,
+          winCount: player.winCount,
+          rank: currentRank,
+          previousRank: null,
+          rankChange: null,
+          trend: 'NEW' as LeaderboardTrend,
+        };
+      }
+
+      if (existing.rank !== currentRank) {
+        const previousRank = existing.rank;
+        const delta = previousRank - currentRank;
+        this.leaderboardRankState.set(player.userId, {
+          rank: currentRank,
+          previousRank,
+          updatedAt: now,
+        });
+        return {
+          userId: player.userId,
+          username: player.username,
+          totalWinnings: player.totalWinnings,
+          winCount: player.winCount,
+          rank: currentRank,
+          previousRank,
+          rankChange: delta,
+          trend: (delta > 0 ? 'UP' : delta < 0 ? 'DOWN' : 'SAME') as LeaderboardTrend,
+        };
+      }
+
+      // Rank unchanged since last snapshot — preserve recent rank delta for UI visibility, then settle to SAME
+      if (existing.previousRank === null) {
+        if (now - existing.updatedAt <= RANK_DELTA_TTL_MS) {
+          return {
+            userId: player.userId,
+            username: player.username,
+            totalWinnings: player.totalWinnings,
+            winCount: player.winCount,
+            rank: currentRank,
+            previousRank: null,
+            rankChange: null,
+            trend: 'NEW' as LeaderboardTrend,
+          };
+        }
+        existing.previousRank = currentRank;
+      }
+
+      if (existing.previousRank !== currentRank && now - existing.updatedAt <= RANK_DELTA_TTL_MS) {
+        const delta = existing.previousRank - currentRank;
+        return {
+          userId: player.userId,
+          username: player.username,
+          totalWinnings: player.totalWinnings,
+          winCount: player.winCount,
+          rank: currentRank,
+          previousRank: existing.previousRank,
+          rankChange: delta,
+          trend: (delta > 0 ? 'UP' : delta < 0 ? 'DOWN' : 'SAME') as LeaderboardTrend,
+        };
+      }
+
+      existing.previousRank = currentRank;
+      return {
+        userId: player.userId,
+        username: player.username,
+        totalWinnings: player.totalWinnings,
+        winCount: player.winCount,
+        rank: currentRank,
+        previousRank: currentRank,
+        rankChange: 0,
+        trend: 'SAME' as LeaderboardTrend,
+      };
+    });
+  }
+
+  public getGlobalPlayerLeaderboard(currentUserId?: string, limit = 10): GlobalLeaderboardResponse {
+    const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 10);
+    const ranked = this.refreshLeaderboardRankSnapshots(false);
+
+    const toEntry = (item: (typeof ranked)[number]): LeaderboardEntry => ({
+      rank: item.rank,
+      previousRank: item.previousRank,
+      rankChange: item.rankChange,
+      trend: item.trend,
+      userId: item.userId,
+      username: item.username,
+      totalWinnings: item.totalWinnings.toString(),
+      winCount: item.winCount,
+      isCurrentUser: currentUserId ? item.userId === currentUserId : false,
+    });
+
+    const entries = ranked.slice(0, safeLimit).map(toEntry);
+    const currentItem = currentUserId ? ranked.find((r) => r.userId === currentUserId) : undefined;
+
+    return {
+      entries,
+      currentPlayerRank: currentItem ? toEntry(currentItem) : null,
+      totalPlayers: ranked.length,
+      updatedAt: new Date().toISOString(),
+    };
   }
 }
 

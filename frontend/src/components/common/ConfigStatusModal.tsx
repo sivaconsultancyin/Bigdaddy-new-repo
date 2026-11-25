@@ -53,8 +53,8 @@ export const ConfigStatusModal: React.FC<ConfigStatusModalProps> = ({ isOpen, on
           </div>
           <p className="text-xs text-zinc-300 leading-relaxed">
             {isPreview
-              ? 'All 6 game engines, authentication, and the double-entry wallet ledger execute on the Express backend in development/preview mode.'
-              : 'All 6 game engines, authentication, and the double-entry wallet ledger execute authoritatively on the Render Express backend.'}
+              ? 'All 5 game engines, authentication, and the double-entry wallet ledger execute on the Express backend in development/preview mode.'
+              : 'All 5 game engines, authentication, and the double-entry wallet ledger execute authoritatively on the Render Express backend.'}
           </p>
         </div>
 
@@ -76,7 +76,7 @@ export const ConfigStatusModal: React.FC<ConfigStatusModalProps> = ({ isOpen, on
               <span>Game Engines:</span>
             </div>
             <span className="font-mono text-amber-400 font-bold">
-              Render Backend Engines (6/6)
+              Render Backend Engines (5/5)
             </span>
           </div>
 
@@ -98,7 +98,7 @@ export const ConfigStatusModal: React.FC<ConfigStatusModalProps> = ({ isOpen, on
             <span>Unified Render Backend Architecture</span>
           </div>
           <p className="leading-relaxed text-zinc-400">
-            All 6 game engines, JWT authentication, hierarchical wallets, and double-entry ledger transfers run directly on the Render Express backend.
+            All 5 game engines, JWT authentication, hierarchical wallets, and double-entry ledger transfers run directly on the Render Express backend.
           </p>
         </div>
 

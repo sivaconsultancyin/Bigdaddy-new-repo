@@ -4,7 +4,6 @@ import { rouletteModule, RouletteEngine, rouletteEngine, rouletteRouter } from '
 import { diceModule, DiceEngine, diceEngine, diceRouter } from './dice';
 import { dragonTigerModule, DragonTigerEngine, dragonTigerEngine, dragonTigerRouter } from './dragon-tiger';
 import { andarBaharModule, AndarBaharEngine, andarBaharEngine, andarBaharRouter } from './andar-bahar';
-import { teenPattiModule, TeenPattiEngine, teenPattiEngine, teenPattiRouter } from './teen-patti';
 
 export interface BackendGameModule {
   code: string;
@@ -23,7 +22,6 @@ export const BACKEND_GAME_MODULES: BackendGameModule[] = [
   diceModule,
   dragonTigerModule,
   andarBaharModule,
-  teenPattiModule,
 ];
 
 export function getBackendGameModule(code: string): BackendGameModule | undefined {
@@ -47,7 +45,6 @@ export {
   diceModule,
   dragonTigerModule,
   andarBaharModule,
-  teenPattiModule,
   AviatorEngine,
   aviatorEngine,
   aviatorRouter,
@@ -63,7 +60,4 @@ export {
   AndarBaharEngine,
   andarBaharEngine,
   andarBaharRouter,
-  TeenPattiEngine,
-  teenPattiEngine,
-  teenPattiRouter,
 };
