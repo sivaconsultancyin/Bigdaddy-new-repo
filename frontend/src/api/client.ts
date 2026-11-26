@@ -217,7 +217,11 @@ export class ApiClient {
   public static async getConfig(): Promise<AppConfigInfo> {
     try {
       return await this.request<AppConfigInfo>('/config');
-    } catch {
+    } catch (error) {
+      if (import.meta.env.PROD) {
+        const reason = error instanceof Error ? error.message : 'Backend configuration endpoint unavailable';
+        throw new Error(`PRODUCTION_CONFIGURATION_ERROR: ${reason}`);
+      }
       return {
         mode: AppMode.DEVELOPMENT_PREVIEW,
         isSimulated: true,
@@ -416,8 +420,15 @@ export class ApiClient {
       if (Array.isArray(data?.games) && data.games.length > 0) {
         return data;
       }
-    } catch {
-      // Fallback to static catalog if backend temporarily unreachable
+    } catch (error) {
+      if (import.meta.env.PROD) {
+        const reason = error instanceof Error ? error.message : 'Backend game catalog unavailable';
+        throw new Error(`PRODUCTION_CONFIGURATION_ERROR: ${reason}`);
+      }
+      // Development-only fallback to the clearly simulated static catalog.
+    }
+    if (import.meta.env.PROD) {
+      throw new Error('PRODUCTION_CONFIGURATION_ERROR: Backend returned no live game catalog.');
     }
     return {
       games: GAMES_CATALOG.map((g) => ({
