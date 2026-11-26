@@ -222,20 +222,24 @@ authRouter.get('/admin-payment-info', authenticateJWT, (req: AuthenticatedReques
     }
   }
 
-  // Fallback to any ADMIN
   if (!admin) {
-    const defaultAdmin = db.getUserByUsername('admin_bravo');
-    if (defaultAdmin) admin = defaultAdmin;
+    return res.status(404).json({ error: 'ASSIGNED_ADMIN_NOT_FOUND' });
   }
 
-  const upiId = admin?.upiId || 'admin.bravo@oksbi';
-  const paymentAccountName = admin?.paymentAccountName || `${admin?.username || 'Admin Bravo'} Official Agent`;
-  const defaultQr = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(`upi://pay?pa=${upiId}&pn=${paymentAccountName}&cu=INR`)}`;
-  const upiQrCode = admin?.upiQrCode || defaultQr;
+  const upiId = admin.upiId || '';
+  const paymentAccountName = admin.paymentAccountName || admin.username;
+  const generatedQr = upiId
+    ? `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(`upi://pay?pa=${upiId}&pn=${paymentAccountName}&cu=INR`)}`
+    : '';
+  const upiQrCode = admin.upiQrCode || generatedQr;
+
+  if (!upiId && !upiQrCode) {
+    return res.status(404).json({ error: 'ADMIN_PAYMENT_DETAILS_NOT_CONFIGURED' });
+  }
 
   return res.json({
-    adminId: admin?.id || null,
-    adminUsername: admin?.username || 'admin_bravo',
+    adminId: admin.id,
+    adminUsername: admin.username,
     upiId,
     upiQrCode,
     paymentAccountName,
