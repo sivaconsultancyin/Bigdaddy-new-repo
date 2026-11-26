@@ -1,5 +1,4 @@
 import { ApiClient } from '../../api/client';
-import { randomId } from '../../utils/rng';
 
 export const AviatorApi = {
   async getState() {
@@ -14,8 +13,13 @@ export const AviatorApi = {
     payload: { amount: string; autoCashoutMultiplier?: number | null },
     idempotencyKey?: string,
   ) {
-    const key = idempotencyKey ?? randomId('aviator-bet');
-    return ApiClient.request('/games/aviator/bet', {
+    const user = ApiClient.requireCurrentUser();
+    const operation = `aviator-bet:${user.id}:${JSON.stringify({
+      amount: String(payload.amount),
+      autoCashoutMultiplier: payload.autoCashoutMultiplier ?? null,
+    })}`;
+    const key = idempotencyKey ?? await ApiClient.pendingKey(operation, 'AVIATOR_BET');
+    const result = await ApiClient.request('/games/aviator/bet', {
       method: 'POST',
       headers: { 'Idempotency-Key': key },
       body: JSON.stringify({
@@ -23,6 +27,8 @@ export const AviatorApi = {
         autoCashoutMultiplier: payload.autoCashoutMultiplier ?? null,
       }),
     });
+    if (!idempotencyKey) ApiClient.clearPendingKey(operation);
+    return result;
   },
 
   async cashoutBet(payload: { betId: string }) {
