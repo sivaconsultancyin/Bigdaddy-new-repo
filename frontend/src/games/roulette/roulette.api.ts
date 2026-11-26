@@ -47,14 +47,12 @@ export const RouletteApi = {
     }
     const operation = buildRouletteBetOperation(effectiveUserId, roundId, payload);
     const idempotencyKey = await ApiClient.pendingKey(operation, 'ROULETTE_BET');
-    try {
-      return await ApiClient.request('/games/roulette/bet', {
-        method: 'POST',
-        headers: { 'Idempotency-Key': idempotencyKey },
-        body: JSON.stringify(payload),
-      });
-    } finally {
-      ApiClient.clearPendingKey(operation);
-    }
+    const result = await ApiClient.request('/games/roulette/bet', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(payload),
+    });
+    ApiClient.clearPendingKey(operation);
+    return result;
   },
 };
