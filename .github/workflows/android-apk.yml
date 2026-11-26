@@ -12,11 +12,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          node-version: '22'
-          cache: 'npm'
+          bun-version: latest
 
       - name: Setup Java 21
         uses: actions/setup-java@v4
@@ -25,12 +24,12 @@ jobs:
           java-version: '21'
 
       - name: Install dependencies
-        run: npm ci
+        run: bun install --frozen-lockfile
 
       - name: Build web bundle & sync Capacitor Android
         run: |
-          npm run build
-          npx cap sync android
+          bun run build
+          bunx cap sync android
 
       - name: Make Gradle wrapper executable
         run: chmod +x android/gradlew
