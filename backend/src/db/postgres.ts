@@ -463,10 +463,6 @@ class SupabasePostgresStore {
        FROM wallets`
     );
 
-    if (usersRes.rows.length === 0 || walletsRes.rows.length === 0) {
-      return null;
-    }
-
     const [
       txRes,
       ledgerRes,
