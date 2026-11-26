@@ -844,7 +844,10 @@ export class StorageEngine {
     if (!requester) return [];
 
     if (requester.role === UserRole.OWNER) {
-      return this.getAllUsers();
+      return this.getAllUsers().map((user) => {
+        const { passwordHash: _passwordHash, ...safeUser } = user as StoredUser;
+        return safeUser;
+      });
     }
 
     if (requester.role === UserRole.SUPER_ADMIN) {
