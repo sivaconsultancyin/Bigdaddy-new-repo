@@ -52,9 +52,9 @@ export const config = {
 };
 
 export function assertValidConfiguration() {
-  if (config.isProduction && !config.hasExplicitJwtSecret) {
-    console.warn(
-      '⚠️ JWT_SECRET is not set; using an ephemeral signing secret for this process. Set JWT_SECRET in Render Environment Variables to persist sessions across restarts.'
+  if (config.isProduction && (!config.hasExplicitJwtSecret || envJwtSecret.length < 32)) {
+    throw new Error(
+      'PRODUCTION_CONFIGURATION_ERROR: JWT_SECRET must be explicitly configured with at least 32 characters. Refusing to start with an ephemeral or weak signing secret.'
     );
   }
   if (config.isProduction && !config.databaseConfigured) {
