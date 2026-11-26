@@ -34,7 +34,10 @@ export const PlayerAdminPaymentCard: React.FC<PlayerAdminPaymentCardProps> = ({
     setIsRefreshing(true);
     ApiClient.getAdminPaymentInfo()
       .then((info) => setAdminPayment(info))
-      .catch((err) => console.warn('Could not load admin payment info:', err))
+      .catch((err) => {
+        setAdminPayment(null);
+        console.warn('Could not load admin payment info:', err);
+      })
       .finally(() => {
         setLoading(false);
         setTimeout(() => setIsRefreshing(false), 400);
@@ -63,14 +66,34 @@ export const PlayerAdminPaymentCard: React.FC<PlayerAdminPaymentCardProps> = ({
     setTimeout(() => setCopied(false), 2500);
   };
 
-  const upiId = adminPayment?.upiId || 'admin.bravo@oksbi';
+  const upiId = adminPayment?.upiId || '';
+  const paymentAccountName = adminPayment?.paymentAccountName || adminPayment?.adminUsername || 'Assigned Admin';
   const qrImage =
     adminPayment?.upiQrCode ||
-    `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(
-      `upi://pay?pa=${upiId}&pn=${encodeURIComponent(
-        adminPayment?.paymentAccountName || 'BigDaddy Agent'
-      )}&cu=INR`
-    )}`;
+    (upiId
+      ? `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(
+          `upi://pay?pa=${upiId}&pn=${encodeURIComponent(paymentAccountName)}&cu=INR`
+        )}`
+      : '');
+
+  if (loading && !adminPayment) {
+    return <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-4 text-sm text-zinc-400">Loading assigned Admin payment details…</div>;
+  }
+
+  if (!adminPayment || (!upiId && !adminPayment.upiQrCode)) {
+    return (
+      <div className="rounded-xl border border-amber-500/30 bg-zinc-950 p-4 text-sm text-amber-200">
+        <div className="flex items-center gap-2 font-semibold">
+          <AlertCircle className="h-4 w-4" />
+          Payment details unavailable
+        </div>
+        <p className="mt-2 text-xs text-zinc-400">Your assigned Admin has not configured verified payment details. Do not send money to any other UPI ID.</p>
+        <button type="button" onClick={fetchAdminPayment} className="mt-3 rounded-lg border border-zinc-700 px-3 py-2 text-xs text-zinc-200">
+          {isRefreshing ? 'Refreshing…' : 'Retry'}
+        </button>
+      </div>
+    );
+  }
 
   if (compact) {
     return (
@@ -83,7 +106,7 @@ export const PlayerAdminPaymentCard: React.FC<PlayerAdminPaymentCardProps> = ({
             </span>
           </div>
           <span className="text-[8px] font-mono text-emerald-400 bg-emerald-500/10 px-1.5 py-0.2 rounded border border-emerald-500/30">
-            ● Direct Agent
+            Assigned Admin
           </span>
         </div>
 
@@ -103,7 +126,7 @@ export const PlayerAdminPaymentCard: React.FC<PlayerAdminPaymentCardProps> = ({
           {/* UPI ID & 1-Tap Copy */}
           <div className="flex-1 min-w-0">
             <span className="text-[9px] text-zinc-400 block truncate">
-              {adminPayment?.paymentAccountName || `${adminPayment?.adminUsername || 'Agent'} Bravo`}
+              {adminPayment?.paymentAccountName || adminPayment?.adminUsername || 'Assigned Admin'}
             </span>
             <div className="text-xs font-mono font-bold text-amber-300 truncate tracking-tight mb-1">
               {upiId}
@@ -184,7 +207,7 @@ export const PlayerAdminPaymentCard: React.FC<PlayerAdminPaymentCardProps> = ({
               </h3>
             </div>
             <span className="text-[9px] text-zinc-400 font-medium mt-0.5 block">
-              Official Agent: <strong className="text-zinc-200">{adminPayment?.adminUsername || 'Admin Bravo'}</strong>
+              Official Agent: <strong className="text-zinc-200">{adminPayment?.adminUsername || 'Assigned Admin'}</strong>
             </span>
           </div>
         </div>
@@ -198,9 +221,8 @@ export const PlayerAdminPaymentCard: React.FC<PlayerAdminPaymentCardProps> = ({
           >
             <RefreshCw className={`w-3 h-3 ${isRefreshing ? 'animate-spin text-amber-400' : ''}`} />
           </button>
-          <div className="flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 font-mono">
-            <ShieldCheck className="w-3 h-3 text-emerald-400" />
-            <span>Verified Agent</span>
+          <div className="flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300 border border-zinc-700 font-mono">
+            <span>Assigned Admin</span>
           </div>
         </div>
       </div>
@@ -245,7 +267,7 @@ export const PlayerAdminPaymentCard: React.FC<PlayerAdminPaymentCardProps> = ({
                 {upiId}
               </span>
               <span className="text-[8px] text-zinc-400 truncate block">
-                {adminPayment?.paymentAccountName || 'Official Casino Agent Bravo'}
+                {adminPayment?.paymentAccountName || adminPayment?.adminUsername || 'Assigned Admin'}
               </span>
             </div>
 
