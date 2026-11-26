@@ -29,6 +29,11 @@ jobs:
       - name: Install dependencies
         run: npm install --include=dev
 
+      - name: Dependency security audit
+        run: |
+          npm audit --json > /tmp/npm-audit.json || true
+          node -e "const a = require('/tmp/npm-audit.json'); const entries = Object.entries(a.vulnerabilities || {}); for (const [name, v] of entries) console.log(name + ': ' + v.severity + ' (direct=' + v.isDirect + ', fixAvailable=' + JSON.stringify(v.fixAvailable) + ')'); if (entries.some(([, v]) => ['high', 'critical'].includes(v.severity))) process.exit(1);"
+
       - name: Type check
         run: npm run lint
 
