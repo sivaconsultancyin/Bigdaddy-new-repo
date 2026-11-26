@@ -58,8 +58,8 @@ export function assertValidConfiguration() {
     );
   }
   if (config.isProduction && !config.databaseConfigured) {
-    console.warn(
-      '⚠️ Supabase database is not configured; running in ephemeral in-memory mode. Set SUPABASE_URL (https://...) + SUPABASE_SERVICE_ROLE_KEY (or DATABASE_URL) for persistent storage.'
+    throw new Error(
+      'PRODUCTION_CONFIGURATION_ERROR: A persistent Supabase/PostgreSQL database connection is required. Refusing to start with an in-memory financial ledger.'
     );
   }
 }
