@@ -1,18 +1,28 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from '../frontend/src/context/AuthContext';
 import { GameStateProvider } from '../frontend/src/context/GameStateContext';
 import { Header } from '../frontend/src/components/common/Header';
 import { TokenRequestModal } from '../frontend/src/components/common/TokenRequestModal';
 import { MobileBottomNav, MobileTab } from '../frontend/src/components/common/MobileBottomNav';
 import { PlayerSideNav } from '../frontend/src/components/player/PlayerSideNav';
-import { MobileDashboard } from '../frontend/src/pages/MobileDashboard';
-import { PlayerProfilePage } from '../frontend/src/pages/PlayerProfilePage';
-import { PlayerDepositPage } from '../frontend/src/pages/PlayerDepositPage';
-import { PlayerWithdrawalPage } from '../frontend/src/pages/PlayerWithdrawalPage';
-import { Login } from '../frontend/src/pages/Login';
 import { AlertTriangle } from 'lucide-react';
 import { ApiStatusBanner } from '../frontend/src/components/common/ApiStatusBanner';
 import { UserRole } from '../shared/src/types';
+
+const MobileDashboard = lazy(() => import('../frontend/src/pages/MobileDashboard').then((module) => ({ default: module.MobileDashboard })));
+const PlayerProfilePage = lazy(() => import('../frontend/src/pages/PlayerProfilePage').then((module) => ({ default: module.PlayerProfilePage })));
+const PlayerDepositPage = lazy(() => import('../frontend/src/pages/PlayerDepositPage').then((module) => ({ default: module.PlayerDepositPage })));
+const PlayerWithdrawalPage = lazy(() => import('../frontend/src/pages/PlayerWithdrawalPage').then((module) => ({ default: module.PlayerWithdrawalPage })));
+const Login = lazy(() => import('../frontend/src/pages/Login').then((module) => ({ default: module.Login })));
+
+const PageLoading: React.FC = () => (
+  <div className="flex min-h-[45vh] w-full items-center justify-center text-amber-300">
+    <div className="flex flex-col items-center gap-3">
+      <div className="h-8 w-8 animate-spin rounded-full border-2 border-amber-500/20 border-t-amber-400" />
+      <span className="text-[10px] uppercase tracking-widest">Loading...</span>
+    </div>
+  </div>
+);
 
 const MainLayout: React.FC = () => {
   const { user, loading, refreshWallet, refreshUser, configError, authError } = useAuth();
@@ -51,7 +61,7 @@ const MainLayout: React.FC = () => {
     if (verificationUnavailable) {
       return <div className="min-h-screen w-full bg-zinc-950 flex justify-center items-center p-4"><div className="w-full max-w-[430px] bg-zinc-950 border border-amber-500/30 rounded-3xl p-6 text-center shadow-2xl"><div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-300 flex items-center justify-center mx-auto mb-3"><AlertTriangle className="w-6 h-6" /></div><h1 className="text-lg font-bold text-amber-200 mb-2">Session verification temporarily unavailable</h1><p role="alert" className="text-xs text-zinc-300 leading-relaxed break-words mb-4">The server could not verify your saved session. Your login token has been kept; you do not need to sign in again.</p><button type="button" onClick={() => void refreshUser()} className="w-full rounded-xl bg-amber-400 px-4 py-3 text-sm font-bold text-zinc-950 active:scale-[0.99]">Retry session check</button></div></div>;
     }
-    return <div className="min-h-screen w-full bg-zinc-950 flex justify-center items-start"><div className="w-full max-w-[430px] min-h-screen bg-zinc-950 border-x border-zinc-800/60 shadow-[0_0_50px_rgba(0,0,0,0.85)] flex flex-col relative overflow-x-hidden">{authError && <div role="alert" className="mx-4 mt-4 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300 break-words">{authError}</div>}<Login /></div></div>;
+    return <div className="min-h-screen w-full bg-zinc-950 flex justify-center items-start"><div className="w-full max-w-[430px] min-h-screen bg-zinc-950 border-x border-zinc-800/60 shadow-[0_0_50px_rgba(0,0,0,0.85)] flex flex-col relative overflow-x-hidden">{authError && <div role="alert" className="mx-4 mt-4 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300 break-words">{authError}</div>}<Suspense fallback={<PageLoading />}><Login /></Suspense></div></div>;
   }
 
   const playerNavigate = (tab: MobileTab) => {
@@ -74,6 +84,7 @@ const MainLayout: React.FC = () => {
             <PlayerSideNav activeTab={activeTab} onSelectTab={playerNavigate} />
           )}
           <main className="flex-1 min-w-0">
+            <Suspense fallback={<PageLoading />}>
             {isPlayer && activeTab === 'profile' ? (
               <PlayerProfilePage onBack={() => playerNavigate('games')} />
             ) : isPlayer && activeTab === 'deposit' ? (
@@ -93,6 +104,7 @@ const MainLayout: React.FC = () => {
                 setPendingWithdrawalCount={setPendingWithdrawalCount}
               />
             )}
+            </Suspense>
           </main>
         </div>
         {!isPlayer && !activeGameCode && (
