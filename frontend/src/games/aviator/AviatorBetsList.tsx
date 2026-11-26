@@ -76,6 +76,7 @@ export const AviatorBetsList: React.FC<AviatorBetsListProps> = ({
 
   // Deterministic per-round simulated players so rows stay stable within a round
   const simulatedPlayers = useMemo<SimulatedPlayerBet[]>(() => {
+    if (import.meta.env.PROD) return [];
     let seed = hashSeed(roundId || 'round-init');
     const nextRand = () => {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
