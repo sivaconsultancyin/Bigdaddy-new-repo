@@ -99,7 +99,7 @@ export class StorageEngine {
       if (!username || !/^[a-zA-Z0-9_.-]{3,32}$/.test(username)) {
         throw new Error('PRODUCTION_BOOTSTRAP_REQUIRED: Set BOOTSTRAP_OWNER_USERNAME (3-32 letters, numbers, dots, underscores or hyphens).');
       }
-      if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+      if (!email || !/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(email)) {
         throw new Error('PRODUCTION_BOOTSTRAP_REQUIRED: Set a valid BOOTSTRAP_OWNER_EMAIL.');
       }
       if (password.length < 12 || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password) || !/[^A-Za-z0-9]/.test(password)) {
