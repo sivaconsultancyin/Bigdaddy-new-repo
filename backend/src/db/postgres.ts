@@ -263,7 +263,7 @@ const SCHEMA_STATEMENTS = [
       ALTER TABLE public.wallets ADD CONSTRAINT wallets_user_id_fk FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE RESTRICT NOT VALID;
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='wallets_game_id_fk' AND conrelid='public.wallets'::regclass) THEN
-      ALTER TABLE public.wallets ADD CONSTRAINT wallets_game_id_fk FOREIGN KEY (game_id) REFERENCES public.games(id) ON DELETE RESTRICT NOT VALID;
+      ALTER TABLE public.wallets ADD CONSTRAINT wallets_game_id_fk FOREIGN KEY (game_id) REFERENCES public.games(id) ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED NOT VALID;
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='games_pool_balance_nonnegative' AND conrelid='public.games'::regclass) THEN
       ALTER TABLE public.games ADD CONSTRAINT games_pool_balance_nonnegative CHECK (pool_balance >= 0) NOT VALID;
