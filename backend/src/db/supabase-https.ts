@@ -304,10 +304,6 @@ export class SupabaseHttpsStore {
       this.selectAll('wallets', 'select=*&order=id.asc'),
     ]);
 
-    if (usersRows.length === 0 || walletsRows.length === 0) {
-      return null;
-    }
-
     const [txRows, ledgerRows, tokenReqRows, wdReqRows, referralRows, gameRows, auditRows] =
       await Promise.all([
         this.selectAll('wallet_transactions', 'select=*&order=created_at.asc,id.asc'),
