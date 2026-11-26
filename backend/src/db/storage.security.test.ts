@@ -57,7 +57,7 @@ test('production bootstrap creates only the configured Owner and clean genesis l
     if (db.getAllUsers().length !== 0) {
       throw new Error('Production storage must not load development demo accounts');
     }
-    (db as any).initializeProductionGenesis({
+    db['initializeProductionGenesis']({
       username: 'first_owner',
       email: 'owner@example.test',
       password: 'StrongOwnerPassword123!',
