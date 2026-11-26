@@ -53,7 +53,9 @@ export class StorageEngine {
 
   constructor() {
     this.snapshotFilePath = this.resolveSnapshotPath();
-    if (!this.loadFromDisk()) {
+    const isProductionRuntime =
+      process.env.APP_MODE === 'production' || process.env.NODE_ENV === 'production';
+    if (!this.loadFromDisk() && !isProductionRuntime) {
       this.initializeGenesisState();
       this.flushToDisk();
     }
@@ -72,21 +74,148 @@ export class StorageEngine {
 
     const transportLabel = postgresStore.isHttpsMode() ? 'Supabase HTTPS' : 'Supabase PostgreSQL';
     const snapshot = await postgresStore.loadSnapshot();
-    if (snapshot) {
+    const hasStoredData = snapshot
+      ? Object.values(snapshot).some((rows) => rows.length > 0)
+      : false;
+
+    if (snapshot && hasStoredData) {
+      if (snapshot.users.length === 0 || snapshot.wallets.length === 0 || snapshot.games.length === 0) {
+        throw new Error(
+          'PRODUCTION_DATABASE_INCOMPLETE: Existing database records are partial. Refusing to seed over or repair financial data automatically.'
+        );
+      }
       this.applySnapshot(snapshot);
       this.validateTokenSupplyInvariant();
       console.log(`🗄️ Hydrated BigDaddy Casino ledger from ${transportLabel} (${this.users.size} users, ${this.wallets.size} wallets)`);
-    } else {
-      const isProductionRuntime =
-        process.env.APP_MODE === 'production' || process.env.NODE_ENV === 'production';
-      if (isProductionRuntime) {
-        throw new Error(
-          'PRODUCTION_DATABASE_NOT_INITIALIZED: Refusing to seed demo users, default credentials, or genesis balances into an empty production database. Provision production data through a reviewed migration.'
-        );
-      }
-      await postgresStore.seedInitialState(this.exportSnapshot());
-      console.log(`🗄️ Seeded initial BigDaddy Casino genesis state into ${transportLabel}`);
+      return;
     }
+
+    const isProductionRuntime =
+      process.env.APP_MODE === 'production' || process.env.NODE_ENV === 'production';
+    if (isProductionRuntime) {
+      const username = String(process.env.BOOTSTRAP_OWNER_USERNAME || '').trim();
+      const email = String(process.env.BOOTSTRAP_OWNER_EMAIL || '').trim().toLowerCase();
+      const password = String(process.env.BOOTSTRAP_OWNER_PASSWORD || '');
+      if (!username || !/^[a-zA-Z0-9_.-]{3,32}$/.test(username)) {
+        throw new Error('PRODUCTION_BOOTSTRAP_REQUIRED: Set BOOTSTRAP_OWNER_USERNAME (3-32 letters, numbers, dots, underscores or hyphens).');
+      }
+      if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+        throw new Error('PRODUCTION_BOOTSTRAP_REQUIRED: Set a valid BOOTSTRAP_OWNER_EMAIL.');
+      }
+      if (password.length < 12 || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password) || !/[^A-Za-z0-9]/.test(password)) {
+        throw new Error('PRODUCTION_BOOTSTRAP_REQUIRED: BOOTSTRAP_OWNER_PASSWORD must be at least 12 characters and include uppercase, lowercase, number, and symbol.');
+      }
+
+      this.initializeProductionGenesis({ username, email, password });
+      await postgresStore.seedInitialState(this.exportSnapshot());
+      console.log(`🗄️ Provisioned initial production Owner and system wallets in ${transportLabel}`);
+      return;
+    }
+
+    await postgresStore.seedInitialState(this.exportSnapshot());
+    console.log(`🗄️ Seeded initial BigDaddy Casino genesis state into ${transportLabel}`);
+  }
+
+  private initializeProductionGenesis(owner: { username: string; email: string; password: string }) {
+    this.users = new Map();
+    this.wallets = new Map();
+    this.ledger = [];
+    this.transactions = new Map();
+    this.idempotencyKeys = new Set();
+    this.tokenRequests = new Map();
+    this.withdrawalRequests = new Map();
+    this.referralCodes = new Map();
+    this.games = new Map();
+    this.auditLogs = [];
+
+    const now = new Date().toISOString();
+    const ownerUser: StoredUser = {
+      id: `user-owner-${Date.now()}`,
+      username: owner.username,
+      email: owner.email,
+      passwordHash: bcrypt.hashSync(owner.password, bcrypt.genSaltSync(12)),
+      role: UserRole.OWNER,
+      parentId: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.users.set(ownerUser.id, ownerUser);
+
+    const treasuryWallet: Wallet = {
+      id: SYSTEM_WALLETS.TREASURY,
+      userId: null,
+      walletType: WalletType.TREASURY,
+      balance: MAX_TOKEN_SUPPLY,
+      reservedBalance: '0',
+      createdAt: now,
+      updatedAt: now,
+    };
+    const escrowWallet: Wallet = {
+      id: SYSTEM_WALLETS.BET_ESCROW,
+      userId: null,
+      walletType: WalletType.ESCROW,
+      balance: '0',
+      reservedBalance: '0',
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.wallets.set(treasuryWallet.id, treasuryWallet);
+    this.wallets.set(escrowWallet.id, escrowWallet);
+
+    for (const game of GAMES_CATALOG) {
+      const poolWallet: Wallet = {
+        id: game.poolWalletId,
+        userId: null,
+        walletType: WalletType.GAME_POOL,
+        gameId: game.id,
+        balance: '0',
+        reservedBalance: '0',
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.wallets.set(poolWallet.id, poolWallet);
+      this.games.set(game.id, {
+        id: game.id,
+        name: game.name,
+        code: game.code,
+        status: game.status as any,
+        poolWalletId: game.poolWalletId,
+        poolBalance: '0',
+        minBet: game.minBet,
+        maxBet: game.maxBet,
+        description: game.description,
+        iconName: game.iconName,
+        route: game.route,
+      });
+    }
+
+    const genesisTransaction: WalletTransaction = {
+      id: 'tx-genesis-001',
+      idempotencyKey: 'GENESIS_MINT',
+      type: TransactionType.SYSTEM_INITIALIZATION,
+      amount: MAX_TOKEN_SUPPLY,
+      sourceWalletId: null,
+      targetWalletId: SYSTEM_WALLETS.TREASURY,
+      status: 'COMPLETED',
+      metadata: { reason: 'Production genesis allocation to Owner Treasury' },
+      createdAt: now,
+    };
+    this.transactions.set(genesisTransaction.id, genesisTransaction);
+    this.idempotencyKeys.add(genesisTransaction.idempotencyKey);
+    this.ledger.push({
+      id: 'led-genesis-001',
+      transactionId: genesisTransaction.id,
+      walletId: SYSTEM_WALLETS.TREASURY,
+      direction: LedgerDirection.CREDIT,
+      amount: MAX_TOKEN_SUPPLY,
+      balanceAfter: MAX_TOKEN_SUPPLY,
+      description: 'Production genesis minting into Owner Treasury',
+      timestamp: now,
+    });
+
+    this.isInitialized = true;
+    this.validateTokenSupplyInvariant();
+    this.refreshLeaderboardRankSnapshots(true);
   }
 
   public isPostgresConnected(): boolean {
