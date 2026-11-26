@@ -186,3 +186,141 @@ CREATE INDEX IF NOT EXISTS idx_health_failures_occurred_at ON health_failures (o
 CREATE INDEX IF NOT EXISTS idx_health_failures_component_occurred ON health_failures (component, occurred_at DESC);
 CREATE INDEX IF NOT EXISTS idx_health_failures_status_occurred ON health_failures (status_code, occurred_at DESC);
 CREATE INDEX IF NOT EXISTS idx_health_failures_request_id ON health_failures (request_id);
+
+
+-- Database-level financial integrity. NOT VALID allows safe rollout on populated databases;
+-- validate immediately after the preflight data audit.
+DO $bigdaddy_constraints$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='wallets_balance_nonnegative' AND conrelid='public.wallets'::regclass) THEN
+    ALTER TABLE public.wallets ADD CONSTRAINT wallets_balance_nonnegative CHECK (balance >= 0) NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='wallets_reserved_balance_nonnegative' AND conrelid='public.wallets'::regclass) THEN
+    ALTER TABLE public.wallets ADD CONSTRAINT wallets_reserved_balance_nonnegative CHECK (reserved_balance >= 0) NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='wallets_user_id_fk' AND conrelid='public.wallets'::regclass) THEN
+    ALTER TABLE public.wallets ADD CONSTRAINT wallets_user_id_fk FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE RESTRICT NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='wallets_game_id_fk' AND conrelid='public.wallets'::regclass) THEN
+    ALTER TABLE public.wallets ADD CONSTRAINT wallets_game_id_fk FOREIGN KEY (game_id) REFERENCES public.games(id) ON DELETE RESTRICT NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='games_pool_balance_nonnegative' AND conrelid='public.games'::regclass) THEN
+    ALTER TABLE public.games ADD CONSTRAINT games_pool_balance_nonnegative CHECK (pool_balance >= 0) NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='games_pool_wallet_id_fk' AND conrelid='public.games'::regclass) THEN
+    ALTER TABLE public.games ADD CONSTRAINT games_pool_wallet_id_fk FOREIGN KEY (pool_wallet_id) REFERENCES public.wallets(id) ON DELETE RESTRICT NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='wallet_transactions_amount_positive' AND conrelid='public.wallet_transactions'::regclass) THEN
+    ALTER TABLE public.wallet_transactions ADD CONSTRAINT wallet_transactions_amount_positive CHECK (amount > 0) NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='wallet_transactions_source_wallet_fk' AND conrelid='public.wallet_transactions'::regclass) THEN
+    ALTER TABLE public.wallet_transactions ADD CONSTRAINT wallet_transactions_source_wallet_fk FOREIGN KEY (source_wallet_id) REFERENCES public.wallets(id) ON DELETE RESTRICT NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='wallet_transactions_target_wallet_fk' AND conrelid='public.wallet_transactions'::regclass) THEN
+    ALTER TABLE public.wallet_transactions ADD CONSTRAINT wallet_transactions_target_wallet_fk FOREIGN KEY (target_wallet_id) REFERENCES public.wallets(id) ON DELETE RESTRICT NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='ledger_entries_amount_positive' AND conrelid='public.ledger_entries'::regclass) THEN
+    ALTER TABLE public.ledger_entries ADD CONSTRAINT ledger_entries_amount_positive CHECK (amount > 0) NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='ledger_entries_balance_after_nonnegative' AND conrelid='public.ledger_entries'::regclass) THEN
+    ALTER TABLE public.ledger_entries ADD CONSTRAINT ledger_entries_balance_after_nonnegative CHECK (balance_after >= 0) NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='ledger_entries_transaction_fk' AND conrelid='public.ledger_entries'::regclass) THEN
+    ALTER TABLE public.ledger_entries ADD CONSTRAINT ledger_entries_transaction_fk FOREIGN KEY (transaction_id) REFERENCES public.wallet_transactions(id) ON DELETE RESTRICT NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='ledger_entries_wallet_fk' AND conrelid='public.ledger_entries'::regclass) THEN
+    ALTER TABLE public.ledger_entries ADD CONSTRAINT ledger_entries_wallet_fk FOREIGN KEY (wallet_id) REFERENCES public.wallets(id) ON DELETE RESTRICT NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='token_requests_amount_positive' AND conrelid='public.token_requests'::regclass) THEN
+    ALTER TABLE public.token_requests ADD CONSTRAINT token_requests_amount_positive CHECK (amount > 0) NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='token_requests_requester_fk' AND conrelid='public.token_requests'::regclass) THEN
+    ALTER TABLE public.token_requests ADD CONSTRAINT token_requests_requester_fk FOREIGN KEY (requester_id) REFERENCES public.users(id) ON DELETE RESTRICT NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='token_requests_approver_fk' AND conrelid='public.token_requests'::regclass) THEN
+    ALTER TABLE public.token_requests ADD CONSTRAINT token_requests_approver_fk FOREIGN KEY (approver_id) REFERENCES public.users(id) ON DELETE RESTRICT NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='token_requests_transaction_fk' AND conrelid='public.token_requests'::regclass) THEN
+    ALTER TABLE public.token_requests ADD CONSTRAINT token_requests_transaction_fk FOREIGN KEY (transaction_id) REFERENCES public.wallet_transactions(id) ON DELETE RESTRICT NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='withdrawal_requests_amount_positive' AND conrelid='public.withdrawal_requests'::regclass) THEN
+    ALTER TABLE public.withdrawal_requests ADD CONSTRAINT withdrawal_requests_amount_positive CHECK (amount > 0) NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='withdrawal_requests_requester_fk' AND conrelid='public.withdrawal_requests'::regclass) THEN
+    ALTER TABLE public.withdrawal_requests ADD CONSTRAINT withdrawal_requests_requester_fk FOREIGN KEY (requester_id) REFERENCES public.users(id) ON DELETE RESTRICT NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='withdrawal_requests_approver_fk' AND conrelid='public.withdrawal_requests'::regclass) THEN
+    ALTER TABLE public.withdrawal_requests ADD CONSTRAINT withdrawal_requests_approver_fk FOREIGN KEY (approver_id) REFERENCES public.users(id) ON DELETE RESTRICT NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='withdrawal_requests_super_admin_fk' AND conrelid='public.withdrawal_requests'::regclass) THEN
+    ALTER TABLE public.withdrawal_requests ADD CONSTRAINT withdrawal_requests_super_admin_fk FOREIGN KEY (super_admin_id) REFERENCES public.users(id) ON DELETE RESTRICT NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='withdrawal_requests_lock_transaction_fk' AND conrelid='public.withdrawal_requests'::regclass) THEN
+    ALTER TABLE public.withdrawal_requests ADD CONSTRAINT withdrawal_requests_lock_transaction_fk FOREIGN KEY (lock_transaction_id) REFERENCES public.wallet_transactions(id) ON DELETE RESTRICT NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='withdrawal_requests_transaction_fk' AND conrelid='public.withdrawal_requests'::regclass) THEN
+    ALTER TABLE public.withdrawal_requests ADD CONSTRAINT withdrawal_requests_transaction_fk FOREIGN KEY (transaction_id) REFERENCES public.wallet_transactions(id) ON DELETE RESTRICT NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='referral_codes_owner_user_fk' AND conrelid='public.referral_codes'::regclass) THEN
+    ALTER TABLE public.referral_codes ADD CONSTRAINT referral_codes_owner_user_fk FOREIGN KEY (owner_user_id) REFERENCES public.users(id) ON DELETE RESTRICT NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='referral_codes_admin_user_fk' AND conrelid='public.referral_codes'::regclass) THEN
+    ALTER TABLE public.referral_codes ADD CONSTRAINT referral_codes_admin_user_fk FOREIGN KEY (admin_id) REFERENCES public.users(id) ON DELETE RESTRICT NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='users_parent_user_fk' AND conrelid='public.users'::regclass) THEN
+    ALTER TABLE public.users ADD CONSTRAINT users_parent_user_fk FOREIGN KEY (parent_id) REFERENCES public.users(id) ON DELETE RESTRICT NOT VALID;
+  END IF;
+END;
+$bigdaddy_constraints$;
+
+ALTER TABLE public.wallets VALIDATE CONSTRAINT wallets_balance_nonnegative;
+ALTER TABLE public.wallets VALIDATE CONSTRAINT wallets_reserved_balance_nonnegative;
+ALTER TABLE public.wallets VALIDATE CONSTRAINT wallets_user_id_fk;
+ALTER TABLE public.wallets VALIDATE CONSTRAINT wallets_game_id_fk;
+ALTER TABLE public.games VALIDATE CONSTRAINT games_pool_balance_nonnegative;
+ALTER TABLE public.games VALIDATE CONSTRAINT games_pool_wallet_id_fk;
+ALTER TABLE public.wallet_transactions VALIDATE CONSTRAINT wallet_transactions_amount_positive;
+ALTER TABLE public.wallet_transactions VALIDATE CONSTRAINT wallet_transactions_source_wallet_fk;
+ALTER TABLE public.wallet_transactions VALIDATE CONSTRAINT wallet_transactions_target_wallet_fk;
+ALTER TABLE public.ledger_entries VALIDATE CONSTRAINT ledger_entries_amount_positive;
+ALTER TABLE public.ledger_entries VALIDATE CONSTRAINT ledger_entries_balance_after_nonnegative;
+ALTER TABLE public.ledger_entries VALIDATE CONSTRAINT ledger_entries_transaction_fk;
+ALTER TABLE public.ledger_entries VALIDATE CONSTRAINT ledger_entries_wallet_fk;
+ALTER TABLE public.token_requests VALIDATE CONSTRAINT token_requests_amount_positive;
+ALTER TABLE public.token_requests VALIDATE CONSTRAINT token_requests_requester_fk;
+ALTER TABLE public.token_requests VALIDATE CONSTRAINT token_requests_approver_fk;
+ALTER TABLE public.token_requests VALIDATE CONSTRAINT token_requests_transaction_fk;
+ALTER TABLE public.withdrawal_requests VALIDATE CONSTRAINT withdrawal_requests_amount_positive;
+ALTER TABLE public.withdrawal_requests VALIDATE CONSTRAINT withdrawal_requests_requester_fk;
+ALTER TABLE public.withdrawal_requests VALIDATE CONSTRAINT withdrawal_requests_approver_fk;
+ALTER TABLE public.withdrawal_requests VALIDATE CONSTRAINT withdrawal_requests_super_admin_fk;
+ALTER TABLE public.withdrawal_requests VALIDATE CONSTRAINT withdrawal_requests_lock_transaction_fk;
+ALTER TABLE public.withdrawal_requests VALIDATE CONSTRAINT withdrawal_requests_transaction_fk;
+ALTER TABLE public.referral_codes VALIDATE CONSTRAINT referral_codes_owner_user_fk;
+ALTER TABLE public.referral_codes VALIDATE CONSTRAINT referral_codes_admin_user_fk;
+ALTER TABLE public.users VALIDATE CONSTRAINT users_parent_user_fk;
+
+-- The app uses its own server-verified JWTs. Supabase Auth clients must not access
+-- private casino records directly; the backend connects with the postgres/service role.
+ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.wallets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.wallet_transactions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ledger_entries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.token_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.withdrawal_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.referral_codes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.games ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.health_failures ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC, anon, authenticated;
+GRANT USAGE ON SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO service_role;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC, anon, authenticated;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES TO service_role;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON SEQUENCES TO service_role;
