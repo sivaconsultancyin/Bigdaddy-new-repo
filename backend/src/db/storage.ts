@@ -77,6 +77,13 @@ export class StorageEngine {
       this.validateTokenSupplyInvariant();
       console.log(`🗄️ Hydrated BigDaddy Casino ledger from ${transportLabel} (${this.users.size} users, ${this.wallets.size} wallets)`);
     } else {
+      const isProductionRuntime =
+        process.env.APP_MODE === 'production' || process.env.NODE_ENV === 'production';
+      if (isProductionRuntime) {
+        throw new Error(
+          'PRODUCTION_DATABASE_NOT_INITIALIZED: Refusing to seed demo users, default credentials, or genesis balances into an empty production database. Provision production data through a reviewed migration.'
+        );
+      }
       await postgresStore.seedInitialState(this.exportSnapshot());
       console.log(`🗄️ Seeded initial BigDaddy Casino genesis state into ${transportLabel}`);
     }
