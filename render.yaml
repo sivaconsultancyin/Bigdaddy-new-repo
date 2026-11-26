@@ -1,9 +1,10 @@
 services:
-  # 1. Render Backend Service (Express API + All 5 Authoritative Game Engines + Supabase Postgres)
+  # Backend API + all game engines. Supabase PostgreSQL is the durable source of truth.
   - type: web
     name: bigdaddy-casino-backend
     runtime: node
-    plan: starter
+    plan: free
+    region: singapore
     buildCommand: npm install --include=dev
     startCommand: npm start
     healthCheckPath: /api/health
@@ -14,24 +15,20 @@ services:
         value: production
       - key: SERVE_STATIC
         value: "false"
-      - key: PORT
-        value: "3000"
-      - key: SUPABASE_URL
-        sync: false
-      - key: SUPABASE_SERVICE_ROLE_KEY
-        sync: false
+      - key: SUPABASE_TRANSPORT
+        value: postgres
       - key: DATABASE_URL
         sync: false
       - key: FRONTEND_URL
-        sync: false
+        value: https://bigdaddy-casino-frontend.onrender.com
       - key: CORS_ORIGINS
-        sync: false
+        value: https://bigdaddy-casino-frontend.onrender.com
       - key: JWT_SECRET
         generateValue: true
       - key: SESSION_SECRET
         generateValue: true
 
-  # 2. Render Frontend Static Site (React + Vite SPA connected to Render Backend)
+  # Vite frontend served as a free Render Static Site.
   - type: web
     name: bigdaddy-casino-frontend
     runtime: static
