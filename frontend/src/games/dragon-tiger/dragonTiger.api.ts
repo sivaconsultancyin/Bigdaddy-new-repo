@@ -34,19 +34,17 @@ export const DragonTigerApi = {
     }
     const operation = buildDragonTigerBetOperation(effectiveUserId, payload);
     const idempotencyKey = await ApiClient.pendingKey(operation, 'DRAGON_TIGER_BET');
-    try {
-      return await ApiClient.request('/games/dragon-tiger/bet', {
-        method: 'POST',
-        headers: { 'Idempotency-Key': idempotencyKey },
-        body: JSON.stringify({
-          bets: payload.bets.map((b) => ({
-            type: String(b.type).toLowerCase(),
-            amount: String(b.amount),
-          })),
-        }),
-      });
-    } finally {
-      ApiClient.clearPendingKey(operation);
-    }
+    const result = await ApiClient.request('/games/dragon-tiger/bet', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify({
+        bets: payload.bets.map((b) => ({
+          type: String(b.type).toLowerCase(),
+          amount: String(b.amount),
+        })),
+      }),
+    });
+    ApiClient.clearPendingKey(operation);
+    return result;
   },
 };
