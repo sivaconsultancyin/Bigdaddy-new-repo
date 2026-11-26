@@ -19,6 +19,12 @@ services:
         value: postgres
       - key: DATABASE_URL
         sync: false
+      - key: BOOTSTRAP_OWNER_USERNAME
+        sync: false
+      - key: BOOTSTRAP_OWNER_EMAIL
+        sync: false
+      - key: BOOTSTRAP_OWNER_PASSWORD
+        sync: false
       - key: FRONTEND_URL
         value: https://bigdaddy-casino-frontend.onrender.com
       - key: CORS_ORIGINS
