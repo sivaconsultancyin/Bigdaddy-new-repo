@@ -50,3 +50,45 @@ test('production configuration fails closed when persistent database is missing'
     /PRODUCTION_CONFIGURATION_ERROR: A persistent Supabase\/PostgreSQL database connection is required/,
   );
 });
+
+test('production bootstrap creates only the configured Owner and clean genesis ledger', () => {
+  const script = `
+    import { db } from './backend/src/db/storage.ts';
+    if (db.getAllUsers().length !== 0) {
+      throw new Error('Production storage must not load development demo accounts');
+    }
+    (db as any).initializeProductionGenesis({
+      username: 'first_owner',
+      email: 'owner@example.test',
+      password: 'StrongOwnerPassword123!',
+    });
+    const users = db.getAllUsers();
+    if (users.length !== 1 || users[0].username !== 'first_owner' || users[0].role !== 'OWNER') {
+      throw new Error('Production bootstrap must create exactly the configured Owner');
+    }
+    if (users.some((user) => Object.prototype.hasOwnProperty.call(user, 'passwordHash'))) {
+      throw new Error('Password hashes must never be exposed by user listing');
+    }
+    db.validateTokenSupplyInvariant();
+  `;
+  const result = spawnSync(
+    process.execPath,
+    ['--import', 'tsx', '--input-type=module', '-e', script],
+    {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        NODE_ENV: 'production',
+        APP_MODE: 'production',
+        DATA_DIR: '',
+        DATABASE_URL: '',
+        SUPABASE_DB_URL: '',
+        SUPABASE_DATABASE_URL: '',
+        SUPABASE_URL: '',
+        SUPABASE_SERVICE_ROLE_KEY: '',
+      },
+    },
+  );
+
+  assert.equal(result.status, 0, `production bootstrap should succeed: ${result.stdout}\\n${result.stderr}`);
+});
