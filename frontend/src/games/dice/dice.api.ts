@@ -1,5 +1,4 @@
 import { ApiClient } from '../../api/client';
-import { randomId } from '../../utils/rng';
 
 export const DiceApi = {
   async getState(userId?: string) {
@@ -21,22 +20,32 @@ export const DiceApi = {
     condition?: 'over' | 'under';
     customClientSeed?: string;
   }) {
-    return ApiClient.request('/games/dice/roll', {
+    const user = ApiClient.requireCurrentUser();
+    const operation = `dice-roll:${user.id}:${JSON.stringify(payload)}`;
+    const key = await ApiClient.pendingKey(operation, 'DICE_ROLL');
+    const result = await ApiClient.request('/games/dice/roll', {
       method: 'POST',
-      headers: { 'Idempotency-Key': randomId('dice-roll') },
+      headers: { 'Idempotency-Key': key },
       body: JSON.stringify(payload),
     });
+    ApiClient.clearPendingKey(operation);
+    return result;
   },
 
   async placeBet(
     payload: { bets: Array<{ type: string; amount: string }> },
-    idempotencyKey = randomId('dice-bet'),
+    idempotencyKey?: string,
   ) {
-    return ApiClient.request('/games/dice/bet', {
+    const user = ApiClient.requireCurrentUser();
+    const operation = `dice-bet:${user.id}:${JSON.stringify(payload)}`;
+    const key = idempotencyKey ?? await ApiClient.pendingKey(operation, 'DICE_BET');
+    const result = await ApiClient.request('/games/dice/bet', {
       method: 'POST',
-      headers: { 'Idempotency-Key': idempotencyKey },
+      headers: { 'Idempotency-Key': key },
       body: JSON.stringify(payload),
     });
+    if (!idempotencyKey) ApiClient.clearPendingKey(operation);
+    return result;
   },
 
   async verifyRoll(payload: { serverSeed: string }) {
