@@ -321,28 +321,26 @@ export class AndarBaharEngine {
           payout: bet.payout,
         });
 
-        // Credit real winnings to user wallet if not a simulated bot
-        if (!bet.userId.startsWith('sim-')) {
-          const userWallet = await backendWalletService.getWalletByUserId(bet.userId, UserRole.PLAYER).catch(() => null);
-          if (userWallet && poolWallet) {
-            try {
-              await backendWalletService.executeTransfer({
-                sourceWalletId: SYSTEM_WALLETS.ANDAR_BAHAR_POOL,
-                targetWalletId: userWallet.id,
-                amount: payoutNum.toString(),
-                type: TransactionType.BET_WIN_PAYOUT,
-                idempotencyKey: `ab-win-${this.currentRound.id}-${bet.id}`,
-                description: `Andar Bahar Win - Round #${this.currentRound.roundNumber} on ${bet.type.toUpperCase()}`,
-                metadata: { roundNumber: this.currentRound.roundNumber, betType: bet.type, multiplier },
-              });
-            } catch (err: any) {
-              console.error('Andar Bahar win transfer error:', err);
-            }
-          }
-        }
       } else {
         bet.payout = '0';
         bet.profit = `-${bet.amount}`;
+      }
+
+      if (!bet.userId.startsWith('sim-')) {
+        try {
+          await postgresStore.settleDurableGameBet({
+            id:`andar-bahar-settlement-${bet.id}`,betId:bet.id,
+            idempotencyKey:`ANDAR_BAHAR_SETTLE:${bet.id}`,
+            outcome:won ? 'WON' : 'LOST',payout:bet.payout || '0',
+            resultData:{
+              winningSide:this.winningSide,winningCard:this.winningCard,jokerCard:this.currentRound.jokerCard,
+              totalCardsDealt:this.currentRound.totalCardsDealt,roundNumber:this.currentRound.roundNumber,
+            },
+            workerId:this.durableWorker.id,fencingToken:this.durableWorker.token,
+          });
+        } catch (err) {
+          console.error('Andar Bahar durable bet settlement failed:',err);
+        }
       }
     }
 
