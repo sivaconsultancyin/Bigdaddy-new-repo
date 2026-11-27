@@ -47,6 +47,7 @@ export class RouletteEngine {
   private history: Array<{ number: number; color: 'red' | 'black' | 'green'; timestamp: string }> = [];
   private listeners: Set<RouletteEventListener> = new Set();
   private timer: NodeJS.Timeout | null = null;
+  private initialized = false;
   private simBetTimeouts: NodeJS.Timeout[] = [];
   private roundCount = 420;
   private BETTING_DURATION_MS = 14000; // 14 seconds betting countdown
@@ -76,7 +77,12 @@ export class RouletteEngine {
       totalBetAmount: '0',
     };
 
-    // Start continuous automatic round loop
+  }
+
+  // Start timers only after the database has connected and recovery has run.
+  public initialize(): void {
+    if (this.initialized) return;
+    this.initialized = true;
     this.startBettingPhase();
   }
 
