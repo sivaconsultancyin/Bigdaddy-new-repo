@@ -713,6 +713,7 @@ export class SupabaseHttpsStore {
         p_bet_id:input.id,p_game_id:input.gameId,p_round_id:input.roundId,p_user_id:input.userId,
         p_source_wallet_id:input.sourceWalletId,p_escrow_wallet_id:input.escrowWalletId,
         p_amount:input.amount,p_idempotency_key:input.idempotencyKey,p_bet_data:input.betData,
+        p_worker_id:input.workerId,p_fencing_token:input.fencingToken,
       },
     });
   }
@@ -723,16 +724,19 @@ export class SupabaseHttpsStore {
       body:{
         p_settlement_id:input.id,p_bet_id:input.betId,p_idempotency_key:input.idempotencyKey,
         p_outcome:input.outcome,p_payout:input.payout,p_result_data:input.resultData,
+        p_worker_id:input.workerId,p_fencing_token:input.fencingToken,
       },
     });
   }
 
-  public async acquireGameWorkerLease(key:string,workerId:string,leaseSeconds=15):Promise<boolean> {
+  public async acquireGameWorkerLease(key:string,workerId:string,leaseSeconds=15):Promise<number | null> {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
     const result=await this.request<any>('POST','rpc/acquire_game_worker_lease',{
       body:{p_lease_key:key,p_worker_id:workerId,p_lease_seconds:leaseSeconds},
     });
-    return result === true;
+    const token=Array.isArray(result) ? result[0] : result;
+    const numeric=Number(token);
+    return Number.isSafeInteger(numeric) && numeric > 0 ? numeric : null;
   }
 
   public async releaseGameWorkerLease(key:string,workerId:string):Promise<boolean> {
