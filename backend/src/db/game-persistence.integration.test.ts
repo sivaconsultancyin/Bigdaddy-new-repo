@@ -110,22 +110,40 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
   await t.test('settlement is atomic and cannot pay a bet twice', async () => {
     const settled = await pool.query(
       `SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6) AS result`,
-      ['settlement-1','bet-1','settle-key-1','WON',20,JSON.stringify({result:'red'})]
+      ['settlement-1','bet-1','settle-key-1','WON',90,JSON.stringify({result:'red'})]
     );
     assert.equal(settled.rows[0].result.duplicate, false);
-    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-1'")).rows[0].balance, '90');
-    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='wallet-system-escrow'")).rows[0].balance, '10');
+    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-1'")).rows[0].balance, '160');
+    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='wallet-system-escrow'")).rows[0].balance, '0');
+    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='roulette-pool'")).rows[0].balance, '40');
     const duplicate = await pool.query(
       `SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6) AS result`,
-      ['settlement-1','bet-1','settle-key-1','WON',20,JSON.stringify({result:'red'})]
+      ['settlement-1','bet-1','settle-key-1','WON',90,JSON.stringify({result:'red'})]
     );
     assert.equal(duplicate.rows[0].result.duplicate, true);
     await assert.rejects(
       pool.query(`SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6)`,
-        ['settlement-2','bet-1','settle-key-2','WON',20,JSON.stringify({result:'red'})]),
+        ['settlement-2','bet-1','settle-key-2','WON',90,JSON.stringify({result:'red'})]),
       /GAME_BET_ALREADY_SETTLED/
     );
     assert.equal((await pool.query("SELECT count(*)::int AS n FROM game_settlements WHERE game_bet_id='bet-1'")).rows[0].n, 1);
+  });
+
+
+  await t.test('roulette losing stakes move from shared escrow into its game pool atomically', async () => {
+    await pool.query(
+      `SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      ['bet-roulette-loss','roulette','round-1','user-1','player-1','wallet-system-escrow',10,'bet-roulette-loss-key',JSON.stringify({type:'straight',numbers:[4]})]
+    );
+    const settled = await pool.query(
+      `SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6) AS result`,
+      ['settlement-roulette-loss','bet-roulette-loss','settle-roulette-loss-key','LOST',0,JSON.stringify({winningNumber:7})]
+    );
+    assert.equal(settled.rows[0].result.duplicate, false);
+    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-1'")).rows[0].balance, '150');
+    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='wallet-system-escrow'")).rows[0].balance, '0');
+    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='roulette-pool'")).rows[0].balance, '50');
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM wallet_transactions WHERE idempotency_key='game-settlement:settle-roulette-loss-key:loss'")).rows[0].n, 1);
   });
 
   await t.test('concurrent bets cannot overspend the same player wallet', async () => {
