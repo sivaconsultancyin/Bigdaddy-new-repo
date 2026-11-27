@@ -5,6 +5,7 @@ import { rouletteSpinSchema } from '../../../../shared/src/schemas';
 import { UserRole } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
 import { backendWalletService } from '../../services/wallet.service';
+import { toPublicBets } from '../../services/public-bet.dto';
 
 export const rouletteRouter = Router();
 
@@ -27,7 +28,7 @@ rouletteRouter.get('/state', async (req, res: Response) => {
     maxBet: '250000',
     poolBalance: poolWallet ? poolWallet.balance : '0',
     round: rouletteEngine.getPublicRoundState(),
-    allBets: rouletteEngine.getCurrentRoundBets(),
+    allBets: toPublicBets(rouletteEngine.getCurrentRoundBets()),
     myBets,
     history: rouletteEngine.getHistory(),
     serverTime: Date.now(),
