@@ -1,5 +1,5 @@
 services:
-  # Backend API + all game engines. Supabase PostgreSQL is the durable source of truth.
+  # Backend API + game engines. Connects to Supabase through the HTTPS Data API.
   - type: web
     name: bigdaddy-casino-backend
     runtime: node
@@ -15,9 +15,9 @@ services:
         value: production
       - key: SERVE_STATIC
         value: "false"
-      - key: SUPABASE_TRANSPORT
-        value: postgres
-      - key: DATABASE_URL
+      - key: SUPABASE_URL
+        value: https://gwhvdxfxpzyekttjaxqf.supabase.co
+      - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
       - key: BOOTSTRAP_OWNER_USERNAME
         sync: false
