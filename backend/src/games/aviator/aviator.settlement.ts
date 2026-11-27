@@ -30,7 +30,12 @@ export async function settleAviatorLossBet(params: {
     type: TransactionType.BET_LOSS_TREASURY,
     idempotencyKey: `AVIATOR_LOSS_${bet.id}`,
     description: `Aviator Round #${roundNumber} Crash Loss`,
-    metadata: { roundId, betId: bet.id, crashMultiplier },
+    metadata: {
+      roundId,
+      betId: bet.id,
+      crashMultiplier,
+      aviator_bet_update: { id: bet.id, status: BetStatus.LOST, win_amount: '0' },
+    },
   });
 
   bet.status = BetStatus.LOST;
