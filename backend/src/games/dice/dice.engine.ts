@@ -25,6 +25,7 @@ export class DiceEngine {
   private history: DiceHistoryItem[] = [];
   private listeners: Set<DiceEventListener> = new Set();
   private timer: NodeJS.Timeout | null = null;
+  private initialized = false;
   private roundCount = 601;
 
   private BETTING_DURATION_MS = 14000; // 14 seconds betting phase
@@ -55,7 +56,12 @@ export class DiceEngine {
       numberBetsAmount: {},
     };
 
-    // Start continuous multiplayer round loop
+  }
+
+  // Start timers only after the database has connected and recovery has run.
+  public initialize(): void {
+    if (this.initialized) return;
+    this.initialized = true;
     this.startBettingPhase();
   }
 
