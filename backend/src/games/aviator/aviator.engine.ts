@@ -70,6 +70,7 @@ export class AviatorEngine {
     if (!postgresStore.isReady()) {
       throw new Error('AVIATOR_DATABASE_NOT_READY: refusing to run a non-durable round');
     }
+    this.roundPersisted = false;
     const now = new Date().toISOString();
     const round: AviatorRoundRecord = {
       id: this.currentRound.id,
@@ -284,6 +285,22 @@ export class AviatorEngine {
     }
   }
 
+  private schedulePersistenceRetry(task: () => Promise<void>, reason: string): void {
+    if (this.lossSettlementRetryTimer) return;
+    this.lossSettlementRetryTimer = setTimeout(() => {
+      this.lossSettlementRetryTimer = null;
+      void task().catch((error) => {
+        console.error(`Aviator persistence retry failed (${reason}); retrying again:`, error);
+        this.schedulePersistenceRetry(task, reason);
+      });
+    }, 2000);
+  }
+
+  private activateWaitingRound(): void {
+    this.emit('aviator:round_state', this.getPublicRoundState());
+    this.phaseTimer = setTimeout(() => { void this.startRunningPhase(); }, this.WAITING_DURATION_MS);
+  }
+
   private async startWaitingPhase(): Promise<void> {
     this.clearTimers();
     this.crashingRoundId = null;
@@ -297,10 +314,16 @@ export class AviatorEngine {
     this.finalizedCrashRoundId = null;
     this.currentRound = this.createNextRound();
     this.roundPersisted = false;
-    await this.persistCurrentRound();
-
-    this.emit('aviator:round_state', this.getPublicRoundState());
-    this.phaseTimer = setTimeout(() => { void this.startRunningPhase(); }, this.WAITING_DURATION_MS);
+    try {
+      await this.persistCurrentRound();
+      this.activateWaitingRound();
+    } catch (error) {
+      console.error('Aviator waiting round persistence failed; betting remains disabled:', error);
+      this.schedulePersistenceRetry(async () => {
+        await this.persistCurrentRound();
+        this.activateWaitingRound();
+      }, 'waiting-round');
+    }
   }
 
   private async startRunningPhase(resume = false): Promise<void> {
@@ -314,7 +337,13 @@ export class AviatorEngine {
     const computed = Math.max(1.0, Number(Math.exp(0.06 * elapsedSec).toFixed(2)));
     this.currentRound.multiplier = Math.min(computed, this.currentRound.crashMultiplier);
     this.currentRound.tickSequence += 1;
-    await this.persistCurrentRound();
+    try {
+      await this.persistCurrentRound();
+    } catch (error) {
+      console.error('Aviator running round persistence failed; retry scheduled:', error);
+      this.schedulePersistenceRetry(() => this.startRunningPhase(true), 'running-round');
+      return;
+    }
 
     this.emit('aviator:round_state', this.getPublicRoundState());
     if (computed >= this.currentRound.crashMultiplier) {
@@ -359,7 +388,17 @@ export class AviatorEngine {
       this.currentRound.multiplier = finalMultiplier;
       this.currentRound.crashedAtMs = Date.now();
       this.currentRound.tickSequence += 1;
-      await this.persistCurrentRound();
+      this.roundPersisted = false;
+    }
+
+    if (!this.roundPersisted) {
+      try {
+        await this.persistCurrentRound();
+      } catch (error) {
+        console.error('Aviator crashed round persistence failed; settlement is paused:', error);
+        this.schedulePersistenceRetry(() => this.crashCurrentRound(finalMultiplier), 'crashed-round');
+        return;
+      }
     }
 
     await this.settleEligibleAutoCashouts(this.currentRound.id, finalMultiplier - 0.01);
@@ -405,19 +444,21 @@ export class AviatorEngine {
       });
       // Keep failed bets PENDING and keep this crashed round active. Do not
       // clear the bets or advance the round until every escrow transfer commits.
-      if (!this.lossSettlementRetryTimer) {
-        this.lossSettlementRetryTimer = setTimeout(() => {
-          this.lossSettlementRetryTimer = null;
-          void this.settleCrashedRoundLosses();
-        }, 2000);
-      }
+      this.schedulePersistenceRetry(() => this.settleCrashedRoundLosses(), 'loss-settlement');
       return;
     }
 
     if (this.finalizedCrashRoundId === roundId) return;
-    this.finalizedCrashRoundId = roundId;
     this.currentRound.status = RoundStatus.SETTLED;
-    await this.persistCurrentRound();
+    try {
+      await this.persistCurrentRound();
+    } catch (error) {
+      this.currentRound.status = RoundStatus.CRASHED;
+      console.error('Aviator settled round persistence failed; retry scheduled:', error);
+      this.schedulePersistenceRetry(() => this.settleCrashedRoundLosses(), 'round-finalization');
+      return;
+    }
+    this.finalizedCrashRoundId = roundId;
     this.history.unshift({
       roundNumber,
       crashMultiplier,
