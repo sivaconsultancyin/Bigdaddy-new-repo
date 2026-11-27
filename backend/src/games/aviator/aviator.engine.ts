@@ -160,6 +160,7 @@ export class AviatorEngine {
     if (!postgresStore.isReady()) {
       throw new Error('AVIATOR_DATABASE_NOT_READY: cannot initialize persistent game engine');
     }
+    await postgresStore.assertAviatorSchemaVersion();
 
     const storedRound = await postgresStore.fetchLatestAviatorRound();
     if (!storedRound) {
