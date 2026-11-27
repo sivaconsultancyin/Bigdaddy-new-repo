@@ -103,6 +103,8 @@ export interface DurableGameBetInput {
   amount: string;
   idempotencyKey: string;
   betData: Record<string, unknown>;
+  workerId: string;
+  fencingToken: number;
 }
 
 export interface DurableGameSettlementInput {
@@ -112,6 +114,8 @@ export interface DurableGameSettlementInput {
   outcome: 'WON' | 'LOST' | 'CANCELLED';
   payout: string;
   resultData: Record<string, unknown>;
+  workerId: string;
+  fencingToken: number;
 }
 
 export interface HealthFailureRecord {
@@ -1226,9 +1230,9 @@ class SupabasePostgresStore {
   public async placeDurableGameBet(input: DurableGameBetInput): Promise<any> {
     if (!this.isReady()) throw new Error('GAME_DATABASE_NOT_READY');
     const result=await this.getPool().query(
-      `SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb) AS result`,
+      `SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11) AS result`,
       [input.id,input.gameId,input.roundId,input.userId,input.sourceWalletId,input.escrowWalletId,
-       input.amount,input.idempotencyKey,JSON.stringify(input.betData)]
+       input.amount,input.idempotencyKey,JSON.stringify(input.betData),input.workerId,input.fencingToken]
     );
     return result.rows[0]?.result;
   }
@@ -1236,18 +1240,19 @@ class SupabasePostgresStore {
   public async settleDurableGameBet(input: DurableGameSettlementInput): Promise<any> {
     if (!this.isReady()) throw new Error('GAME_DATABASE_NOT_READY');
     const result=await this.getPool().query(
-      `SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6::jsonb) AS result`,
-      [input.id,input.betId,input.idempotencyKey,input.outcome,input.payout,JSON.stringify(input.resultData)]
+      `SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6::jsonb,$7,$8) AS result`,
+      [input.id,input.betId,input.idempotencyKey,input.outcome,input.payout,JSON.stringify(input.resultData),input.workerId,input.fencingToken]
     );
     return result.rows[0]?.result;
   }
 
-  public async acquireGameWorkerLease(key: string, workerId: string, leaseSeconds = 15): Promise<boolean> {
+  public async acquireGameWorkerLease(key: string, workerId: string, leaseSeconds = 15): Promise<number | null> {
     if (!this.isReady()) throw new Error('GAME_DATABASE_NOT_READY');
     const result=await this.getPool().query(
-      `SELECT public.acquire_game_worker_lease($1,$2,$3) AS acquired`,[key,workerId,leaseSeconds]
+      `SELECT public.acquire_game_worker_lease($1,$2,$3) AS fencing_token`,[key,workerId,leaseSeconds]
     );
-    return result.rows[0]?.acquired === true;
+    const token=result.rows[0]?.fencing_token;
+    return token == null ? null : Number(token);
   }
 
   public async releaseGameWorkerLease(key: string, workerId: string): Promise<boolean> {
@@ -1457,7 +1462,7 @@ class UnifiedSupabaseStore {
   public async settleDurableGameBet(input: DurableGameSettlementInput): Promise<any> {
     return this.useHttps() ? this.httpsStore.settleDurableGameBet(input) : this.pgStore.settleDurableGameBet(input);
   }
-  public async acquireGameWorkerLease(key: string, workerId: string, leaseSeconds = 15): Promise<boolean> {
+  public async acquireGameWorkerLease(key: string, workerId: string, leaseSeconds = 15): Promise<number | null> {
     return this.useHttps() ? this.httpsStore.acquireGameWorkerLease(key, workerId, leaseSeconds) : this.pgStore.acquireGameWorkerLease(key, workerId, leaseSeconds);
   }
   public async releaseGameWorkerLease(key: string, workerId: string): Promise<boolean> {
