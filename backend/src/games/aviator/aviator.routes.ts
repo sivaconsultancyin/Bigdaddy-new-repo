@@ -5,6 +5,7 @@ import { aviatorBetSchema, aviatorCashoutSchema } from '../../../../shared/src/s
 import { UserRole } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
 import { backendWalletService } from '../../services/wallet.service';
+import { toPublicBets } from '../../services/public-bet.dto';
 
 export const aviatorRouter = Router();
 
@@ -19,7 +20,7 @@ aviatorRouter.get('/state', async (_req, res: Response) => {
     maxBet: '100000',
     poolBalance: poolWallet ? poolWallet.balance : '0',
     round: aviatorEngine.getPublicRoundState(),
-    bets: aviatorEngine.getCurrentRoundBets(),
+    bets: toPublicBets(aviatorEngine.getCurrentRoundBets()),
     history: aviatorEngine.getHistory(),
     serverTime: new Date().toISOString(),
   });
