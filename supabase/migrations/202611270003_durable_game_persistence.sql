@@ -187,7 +187,7 @@ DECLARE
   v_count INTEGER := 0;
 BEGIN
   IF p_bets IS NULL OR jsonb_typeof(p_bets) <> 'array'
-     OR jsonb_array_length(p_bets) < 1 OR jsonb_array_length(p_bets) > 20 THEN
+     OR jsonb_array_length(p_bets) < 1 OR jsonb_array_length(p_bets) > 100 THEN
     RAISE EXCEPTION 'INVALID_GAME_BET_BATCH' USING ERRCODE = 'P0001';
   END IF;
   FOR v_item IN SELECT value FROM jsonb_array_elements(p_bets)
