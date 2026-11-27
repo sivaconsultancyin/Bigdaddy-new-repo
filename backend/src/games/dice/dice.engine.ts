@@ -28,7 +28,7 @@ export class DiceEngine {
   private listeners: Set<DiceEventListener> = new Set();
   private timer: NodeJS.Timeout | null = null;
   private initialized = false;
-  private readonly durableWorker = new DurableGameWorker('game-dice', () => this.startBettingPhase(), () => {
+  private readonly durableWorker = new DurableGameWorker('game-dice', () => this.initializeDurableRound(), () => {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
   });
@@ -110,6 +110,66 @@ export class DiceEngine {
   }
 
   // --- 1. BETTING PHASE ---
+  private async persistDurableRound(status:'WAITING'|'RUNNING'|'SETTLING'|'SETTLED',bettingOpen:boolean):Promise<void> {
+    await postgresStore.persistGameRound({
+      id:this.currentRound.id,gameId:'game-dice',engineKey:'DICE',roundNumber:this.currentRound.roundNumber,status,
+      state:{
+        round:this.currentRound,serverSeed:this.serverSeed,serverSeedHash:this.serverSeedHash,
+        bets:Array.from(this.currentBets.values()).filter((bet)=>!bet.userId.startsWith('sim-')),
+        betting_open:bettingOpen,
+      },
+      bettingClosesAt:new Date(this.currentRound.bettingEndsAt).toISOString(),
+    });
+  }
+
+  private async initializeDurableRound():Promise<void> {
+    const latest=await postgresStore.fetchLatestGameRound('game-dice');
+    if(!latest){this.startBettingPhase();return;}
+    this.roundCount=latest.roundNumber;
+    const state=latest.state as any;
+    const restoredRound=state?.round as DiceRound | undefined;
+    if(!restoredRound){this.startBettingPhase();return;}
+    this.currentRound=restoredRound;
+    this.serverSeed=String(state.serverSeed || '');
+    this.serverSeedHash=String(state.serverSeedHash || '');
+    this.winningNumber=this.currentRound.rolledNumber ?? null;
+    this.currentBets.clear();this.userBetsMap.clear();
+    const storedBets=await postgresStore.fetchDurableGameBets(latest.id);
+    for(const stored of storedBets){
+      if(stored.status!=='PENDING') continue;
+      const data=stored.betData || {};
+      const bet:DiceRoundBet={
+        id:stored.id,roundId:stored.roundId,userId:stored.userId,
+        username:String(data.username || 'Player'),type:String(data.type || ''),
+        amount:stored.amount,createdAt:stored.createdAt,
+      };
+      this.currentBets.set(bet.id,bet);
+      const ids=this.userBetsMap.get(bet.userId)||[];ids.push(bet.id);this.userBetsMap.set(bet.userId,ids);
+    }
+    this.currentRound.totalBetsCount=this.currentBets.size;
+    this.currentRound.totalBetAmount=Array.from(this.currentBets.values()).reduce((sum,bet)=>sum+BigInt(bet.amount),0n).toString();
+    this.currentRound.numberBetsAmount={};
+    for(const bet of this.currentBets.values()){
+      this.currentRound.numberBetsAmount[bet.type]=(
+        BigInt(this.currentRound.numberBetsAmount[bet.type]||'0')+BigInt(bet.amount)
+      ).toString();
+    }
+    if(latest.status==='WAITING'){
+      this.currentRound.status=DiceRoundStatus.BETTING;
+      this.emit('dice:round_betting',{round:this.getPublicRoundState(),history:this.getHistory(),serverSeedHash:this.serverSeedHash});
+      const remaining=Math.max(0,this.currentRound.bettingEndsAt-Date.now());
+      if(remaining===0) this.startRollingPhase();
+      else this.timer=setTimeout(()=>this.startRollingPhase(),remaining);
+      return;
+    }
+    if(latest.status==='RUNNING'||latest.status==='SETTLING'){
+      if(!this.serverSeed) throw new Error('DICE_RECOVERY_MISSING_SERVER_SEED');
+      await this.startResultPhase();
+      return;
+    }
+    this.startBettingPhase();
+  }
+
   private startBettingPhase() {
     if (this.timer) clearTimeout(this.timer);
 
@@ -133,6 +193,8 @@ export class DiceEngine {
       numberBetsAmount: {},
     };
 
+    void this.persistDurableRound('WAITING',true).catch((error)=>console.error('Dice round persistence failed:',error));
+
     this.emit('dice:round_betting', {
       round: this.getPublicRoundState(),
       history: this.getHistory(),
@@ -152,6 +214,8 @@ export class DiceEngine {
     this.currentRound.status = DiceRoundStatus.ROLLING;
     this.currentRound.rolledNumber = null;
     this.winningNumber = null;
+
+    void this.persistDurableRound('RUNNING',false).catch((error)=>console.error('Dice round persistence failed:',error));
 
     this.emit('dice:round_rolling', {
       round: this.getPublicRoundState(),
@@ -173,6 +237,8 @@ export class DiceEngine {
 
     this.currentRound.status = DiceRoundStatus.RESULT;
     this.currentRound.rolledNumber = this.winningNumber;
+    await this.persistDurableRound('SETTLING',false);
+    let settlementsComplete = true;
 
     const rolled = this.winningNumber;
     const winners: any[] = [];
@@ -243,10 +309,18 @@ export class DiceEngine {
             workerId:this.durableWorker.id,fencingToken:this.durableWorker.token,
           });
         } catch (err) {
+          settlementsComplete = false;
           console.error('Dice durable bet settlement failed:',err);
         }
       }
     }
+
+    if(!settlementsComplete){
+      await this.persistDurableRound('SETTLING',false);
+      this.timer=setTimeout(()=>{void this.startResultPhase();},2000);
+      return;
+    }
+    await this.persistDurableRound('SETTLED',false);
 
     // Add to history
     this.history.unshift({
@@ -417,6 +491,8 @@ export class DiceEngine {
       existing.push(betId);
       this.userBetsMap.set(params.userId, existing);
     }
+
+    await this.persistDurableRound('WAITING',true);
 
     this.emit('dice:bet_placed', {
       roundId: this.currentRound.id,
