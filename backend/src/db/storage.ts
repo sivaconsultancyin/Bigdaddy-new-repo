@@ -814,7 +814,7 @@ export class StorageEngine {
     idempotencyKey: string;
     description: string;
     metadata?: Record<string, any>;
-  }): Promise<WalletTransaction> {
+  }): WalletTransaction {
     const { sourceWalletId, targetWalletId, amount, type, idempotencyKey, description, metadata } = params;
 
     if (this.isInitialized && postgresStore.isConfigured()) {
@@ -1452,7 +1452,7 @@ export class StorageEngine {
     requestId: string;
     approverId: string;
     decisionNote?: string;
-  }): { request: WithdrawalRequest; transaction: WalletTransaction } {
+  }): Promise<{ request: WithdrawalRequest; transaction: WalletTransaction }> {
     const request = this.withdrawalRequests.get(params.requestId);
     if (!request) throw new Error('Withdrawal request not found');
     if (request.status !== WithdrawalRequestStatus.PENDING) {
@@ -1505,7 +1505,7 @@ export class StorageEngine {
     ownerId: string;
     gameId: string;
     amount: string;
-  }): WalletTransaction {
+  }): Promise<WalletTransaction> {
     const owner = this.getUserById(params.ownerId);
     if (!owner || owner.role !== UserRole.OWNER) {
       throw new Error('Only the Owner can allocate tokens to Game Pools');
