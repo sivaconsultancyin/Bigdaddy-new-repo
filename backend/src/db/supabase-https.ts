@@ -628,6 +628,18 @@ export class SupabaseHttpsStore {
     });
   }
 
+  private mapAviatorBetRow(row: any): AviatorBet {
+    return {
+      id:String(row.id),roundId:String(row.round_id),userId:String(row.user_id),
+      username:String(row.username),betAmount:String(row.bet_amount),
+      autoCashoutMultiplier:row.auto_cashout_multiplier == null ? null : Number(row.auto_cashout_multiplier),
+      cashedOutMultiplier:row.cashed_out_multiplier == null ? null : Number(row.cashed_out_multiplier),
+      winAmount:row.win_amount == null ? null : String(row.win_amount),
+      status:String(row.status) as AviatorBet['status'],
+      createdAt:new Date(row.created_at).toISOString(),
+    };
+  }
+
   public async fetchAviatorBets(roundId?: string): Promise<AviatorBet[]> {
     if (!this.isReady()) return [];
     const filter = roundId ? `&round_id=eq.${encodeURIComponent(roundId)}` : '';
