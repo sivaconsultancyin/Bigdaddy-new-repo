@@ -255,6 +255,10 @@ export class AviatorEngine {
     }
   }
 
+  public async shutdown(): Promise<void> {
+    await this.durableWorker.stop();
+  }
+
   private generateCrashPoint(serverSeed: string, roundNumber: number): number {
     const hmac = crypto.createHmac('sha256', serverSeed).update(`aviator:${roundNumber}`).digest('hex');
     const intVal = BigInt('0x' + hmac.slice(0, 13));
