@@ -186,5 +186,25 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
     assert.equal(released.rows[0].ok, true);
     const third = await pool.query("SELECT acquire_game_worker_lease('roulette','worker-b',30) AS token");
     assert.equal(Number(third.rows[0].token), workerToken + 1);
+
+    await assert.rejects(
+      pool.query(
+        `SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        ['stale-worker-bet','roulette','round-1','user-1','player-1','wallet-system-escrow',10,
+         'stale-worker-key',JSON.stringify({selection:'red'}),'worker-a',workerToken]
+      ),
+      /GAME_WORKER_FENCE_REJECTED/
+    );
+    const pendingBet = await pool.query("SELECT id FROM game_bets WHERE status='PENDING' ORDER BY id LIMIT 1");
+    if (pendingBet.rows[0]) {
+      await assert.rejects(
+        pool.query(
+          `SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8)`,
+          ['stale-worker-settlement',pendingBet.rows[0].id,'stale-worker-settle-key','LOST',0,
+           JSON.stringify({reason:'stale worker'}),'worker-a',workerToken]
+        ),
+        /GAME_WORKER_FENCE_REJECTED/
+      );
+    }
   });
 });
