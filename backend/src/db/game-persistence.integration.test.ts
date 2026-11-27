@@ -95,6 +95,21 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-1'")).rows[0].balance, '70');
   });
 
+  await t.test('a multi-selection bet batch rolls back every stake if any selection fails', async () => {
+    const batch = [
+      {id:'batch-bet-1',gameId:'roulette',roundId:'round-1',userId:'user-2',sourceWalletId:'player-2',
+       escrowWalletId:'wallet-system-escrow',amount:'10',idempotencyKey:'batch-key-1',betData:{selection:'red'},
+       workerId,fencingToken:workerToken},
+      {id:'batch-bet-2',gameId:'roulette',roundId:'round-1',userId:'user-2',sourceWalletId:'player-2',
+       escrowWalletId:'wallet-system-escrow',amount:'200',idempotencyKey:'batch-key-2',betData:{selection:'black'},
+       workerId,fencingToken:workerToken},
+    ];
+    await assert.rejects(pool.query('SELECT public.place_game_bets_atomic($1::jsonb)',[JSON.stringify(batch)]),/INSUFFICIENT_FUNDS/);
+    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-2'")).rows[0].balance,'100');
+    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='wallet-system-escrow'")).rows[0].balance,'30');
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM game_bets WHERE id LIKE 'batch-bet-%'")).rows[0].n,0);
+  });
+
   await t.test('game-pool wallets are accepted for engines that transfer stakes into their pool', async () => {
     const placed = await pool.query(
       `SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) AS result`,
