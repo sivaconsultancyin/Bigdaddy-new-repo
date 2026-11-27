@@ -59,7 +59,7 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
       ('player-1','user-1','PLAYER',NULL,100),
       ('player-2','user-2','PLAYER',NULL,100),
       ('escrow-1',NULL,'ESCROW','roulette',0),
-      ('roulette-pool',NULL,'GAME_POOL','roulette',0);
+      ('roulette-pool',NULL,'GAME_POOL','roulette',100);
     INSERT INTO game_rounds(id,game_id,engine_key,round_number,status,state)
     VALUES ('round-1','roulette','ROULETTE',1,'WAITING','{"betting_open":true}');
   `);
