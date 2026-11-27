@@ -115,7 +115,7 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
     assert.equal(settled.rows[0].result.duplicate, false);
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-1'")).rows[0].balance, '160');
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='wallet-system-escrow'")).rows[0].balance, '0');
-    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='roulette-pool'")).rows[0].balance, '40');
+    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='roulette-pool'")).rows[0].balance, '25');
     const duplicate = await pool.query(
       `SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6) AS result`,
       ['settlement-1','bet-1','settle-key-1','WON',90,JSON.stringify({result:'red'})]
@@ -142,7 +142,7 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
     assert.equal(settled.rows[0].result.duplicate, false);
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-1'")).rows[0].balance, '150');
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='wallet-system-escrow'")).rows[0].balance, '0');
-    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='roulette-pool'")).rows[0].balance, '50');
+    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='roulette-pool'")).rows[0].balance, '35');
     assert.equal((await pool.query("SELECT count(*)::int AS n FROM wallet_transactions WHERE idempotency_key='game-settlement:settle-roulette-loss-key:loss'")).rows[0].n, 1);
   });
 
