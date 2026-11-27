@@ -314,9 +314,6 @@ export class RouletteEngine {
     // Authoritative settlement for each user
     for (const [userId, bets] of userBetsGroup.entries()) {
       const isSimulated = userId.startsWith('sim-');
-      const playerWallet = isSimulated
-        ? null
-        : await backendWalletService.getWalletByUserId(userId, UserRole.PLAYER).catch(() => null);
       const username = bets[0]?.username || 'Player';
 
       let totalBetBigInt = 0n;
@@ -351,58 +348,23 @@ export class RouletteEngine {
         }
       }
 
-      // Execute atomic ledger movements for real players
-      if (!isSimulated && playerWallet) {
-        const spinId = `${this.currentRound.id}-${userId}`;
-
-        // 1. Refund winning stakes from Escrow
-        if (winningEscrowRefundBigInt > 0n) {
+      // Every real bet has exactly one durable terminal transition. PostgreSQL
+      // splits winning stake refunds and pool profit, or sweeps losing stakes.
+      if (!isSimulated) {
+        for (const bet of bets) {
           try {
-            await backendWalletService.executeTransfer({
-              sourceWalletId: SYSTEM_WALLETS.BET_ESCROW,
-              targetWalletId: playerWallet.id,
-              amount: winningEscrowRefundBigInt.toString(),
-              type: TransactionType.BET_ESCROW_REFUND,
-              idempotencyKey: `ROULETTE_REFUND_${spinId}`,
-              description: `Roulette Round #${this.currentRound.roundNumber} Winning Stakes Refund`,
-              metadata: { roundId: this.currentRound.id, winningNumber },
+            await postgresStore.settleDurableGameBet({
+              id:`roulette-settlement-${bet.id}`,
+              betId:bet.id,
+              idempotencyKey:`ROULETTE_SETTLE:${bet.id}`,
+              outcome:bet.won ? 'WON' : 'LOST',
+              payout:bet.payout || '0',
+              resultData:{winningNumber,color,roundNumber:this.currentRound.roundNumber},
+              workerId:this.durableWorker.id,
+              fencingToken:this.durableWorker.token,
             });
           } catch (err) {
-            console.error('Roulette stake refund transfer failed:', err);
-          }
-        }
-
-        // 2. Pay net winnings from Roulette Game Pool
-        if (winningPoolNetWinBigInt > 0n) {
-          try {
-            await backendWalletService.executeTransfer({
-              sourceWalletId: SYSTEM_WALLETS.ROULETTE_POOL,
-              targetWalletId: playerWallet.id,
-              amount: winningPoolNetWinBigInt.toString(),
-              type: TransactionType.BET_WIN_PAYOUT,
-              idempotencyKey: `ROULETTE_WIN_${spinId}`,
-              description: `Roulette Round #${this.currentRound.roundNumber} Payout (Number ${winningNumber})`,
-              metadata: { roundId: this.currentRound.id, winningNumber },
-            });
-          } catch (err) {
-            console.error('Roulette win payout transfer failed:', err);
-          }
-        }
-
-        // 3. Transfer losing bets from Escrow to Roulette Game Pool
-        if (losingEscrowBigInt > 0n) {
-          try {
-            await backendWalletService.executeTransfer({
-              sourceWalletId: SYSTEM_WALLETS.BET_ESCROW,
-              targetWalletId: SYSTEM_WALLETS.ROULETTE_POOL,
-              amount: losingEscrowBigInt.toString(),
-              type: TransactionType.BET_LOSS_TREASURY,
-              idempotencyKey: `ROULETTE_LOSS_${spinId}`,
-              description: `Roulette Round #${this.currentRound.roundNumber} Loss to Roulette Pool`,
-              metadata: { roundId: this.currentRound.id, winningNumber },
-            });
-          } catch (err) {
-            console.error('Roulette loss transfer failed:', err);
+            console.error('Roulette durable bet settlement failed:',err);
           }
         }
       }
