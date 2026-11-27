@@ -29,6 +29,7 @@ withdrawalRouter.post('/create', authenticateJWT, async (req: AuthenticatedReque
       upiId,
       qrCodeImage,
       note,
+      idempotencyKey: req.header('Idempotency-Key')?.trim(),
     });
 
     db.logAudit({
