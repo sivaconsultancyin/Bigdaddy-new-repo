@@ -60,8 +60,10 @@ CREATE TABLE IF NOT EXISTS public.game_worker_leases (
   worker_id TEXT NOT NULL,
   lease_until TIMESTAMPTZ NOT NULL,
   heartbeat_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  fencing_token BIGINT NOT NULL DEFAULT 1
 );
+ALTER TABLE public.game_worker_leases ADD COLUMN IF NOT EXISTS fencing_token BIGINT NOT NULL DEFAULT 1;
 CREATE INDEX IF NOT EXISTS idx_game_worker_leases_expiry ON public.game_worker_leases(lease_until);
 
 ALTER TABLE public.game_rounds ENABLE ROW LEVEL SECURITY;
@@ -83,7 +85,9 @@ CREATE OR REPLACE FUNCTION public.place_game_bet_atomic(
   p_escrow_wallet_id TEXT,
   p_amount NUMERIC,
   p_idempotency_key TEXT,
-  p_bet_data JSONB DEFAULT '{}'::jsonb
+  p_bet_data JSONB DEFAULT '{}'::jsonb,
+  p_worker_id TEXT DEFAULT NULL,
+  p_fencing_token BIGINT DEFAULT NULL
 ) RETURNS JSONB
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
 AS $function$
@@ -100,6 +104,12 @@ BEGIN
   IF p_idempotency_key IS NULL OR length(btrim(p_idempotency_key)) = 0 OR length(p_idempotency_key) > 200
      OR p_bet_id IS NULL OR p_amount IS NULL OR p_amount <= 0 OR p_amount <> trunc(p_amount) OR p_amount >= 1e30 THEN
     RAISE EXCEPTION 'INVALID_GAME_BET_REQUEST' USING ERRCODE = 'P0001';
+  END IF;
+  IF p_worker_id IS NULL OR p_fencing_token IS NULL OR NOT EXISTS (
+    SELECT 1 FROM public.game_worker_leases
+    WHERE lease_key=p_game_id AND worker_id=p_worker_id AND fencing_token=p_fencing_token AND lease_until>NOW()
+  ) THEN
+    RAISE EXCEPTION 'GAME_WORKER_FENCE_REJECTED' USING ERRCODE = 'P0001';
   END IF;
   v_amount := p_amount::NUMERIC(30,0);
   PERFORM pg_advisory_xact_lock(hashtextextended('game-bet:' || p_idempotency_key, 0));
@@ -174,7 +184,9 @@ CREATE OR REPLACE FUNCTION public.settle_game_bet_atomic(
   p_idempotency_key TEXT,
   p_outcome TEXT,
   p_payout NUMERIC,
-  p_result_data JSONB DEFAULT '{}'::jsonb
+  p_result_data JSONB DEFAULT '{}'::jsonb,
+  p_worker_id TEXT DEFAULT NULL,
+  p_fencing_token BIGINT DEFAULT NULL
 ) RETURNS JSONB
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
 AS $function$
@@ -200,6 +212,13 @@ BEGIN
      OR p_payout < 0 OR p_payout <> trunc(p_payout) OR p_payout >= 1e30
      OR (p_outcome = 'LOST' AND p_payout <> 0) THEN
     RAISE EXCEPTION 'INVALID_GAME_SETTLEMENT_REQUEST' USING ERRCODE = 'P0001';
+  END IF;
+  IF p_worker_id IS NULL OR p_fencing_token IS NULL OR NOT EXISTS (
+    SELECT 1 FROM public.game_worker_leases
+    WHERE lease_key=(SELECT game_id FROM public.game_bets WHERE id=p_bet_id)
+      AND worker_id=p_worker_id AND fencing_token=p_fencing_token AND lease_until>NOW()
+  ) THEN
+    RAISE EXCEPTION 'GAME_WORKER_FENCE_REJECTED' USING ERRCODE = 'P0001';
   END IF;
   v_payout := p_payout::NUMERIC(30,0);
   PERFORM pg_advisory_xact_lock(hashtextextended('game-settlement:' || p_idempotency_key, 0));
@@ -332,23 +351,28 @@ $function$;
 
 CREATE OR REPLACE FUNCTION public.acquire_game_worker_lease(
   p_lease_key TEXT, p_worker_id TEXT, p_lease_seconds INTEGER DEFAULT 15
-) RETURNS BOOLEAN
+) RETURNS BIGINT
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
 AS $function$
-DECLARE v_rows INTEGER;
+DECLARE v_token BIGINT;
 BEGIN
   IF p_lease_key IS NULL OR p_lease_key = '' OR p_worker_id IS NULL OR p_worker_id = ''
      OR p_lease_seconds < 3 OR p_lease_seconds > 120 THEN
     RAISE EXCEPTION 'INVALID_GAME_WORKER_LEASE' USING ERRCODE = 'P0001';
   END IF;
-  INSERT INTO public.game_worker_leases(lease_key,worker_id,lease_until,heartbeat_at,updated_at)
-  VALUES(p_lease_key,p_worker_id,NOW() + make_interval(secs => p_lease_seconds),NOW(),NOW())
-  ON CONFLICT (lease_key) DO UPDATE SET worker_id = EXCLUDED.worker_id,
-    lease_until = EXCLUDED.lease_until, heartbeat_at = NOW(), updated_at = NOW()
-  WHERE public.game_worker_leases.lease_until < NOW()
-     OR public.game_worker_leases.worker_id = EXCLUDED.worker_id;
-  GET DIAGNOSTICS v_rows = ROW_COUNT;
-  RETURN v_rows = 1;
+  INSERT INTO public.game_worker_leases(lease_key,worker_id,lease_until,heartbeat_at,updated_at,fencing_token)
+  VALUES(p_lease_key,p_worker_id,NOW() + make_interval(secs => p_lease_seconds),NOW(),NOW(),1)
+  ON CONFLICT (lease_key) DO UPDATE SET
+    worker_id=EXCLUDED.worker_id,
+    lease_until=EXCLUDED.lease_until,
+    heartbeat_at=NOW(),
+    updated_at=NOW(),
+    fencing_token=CASE WHEN public.game_worker_leases.lease_until <= NOW()
+      THEN public.game_worker_leases.fencing_token + 1 ELSE public.game_worker_leases.fencing_token END
+  WHERE public.game_worker_leases.lease_until <= NOW()
+     OR public.game_worker_leases.worker_id=EXCLUDED.worker_id
+  RETURNING fencing_token INTO v_token;
+  RETURN v_token;
 END;
 $function$;
 
@@ -358,14 +382,15 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
 AS $function$
 DECLARE v_rows INTEGER;
 BEGIN
-  DELETE FROM public.game_worker_leases WHERE lease_key = p_lease_key AND worker_id = p_worker_id;
+  UPDATE public.game_worker_leases SET lease_until=NOW(),heartbeat_at=NOW(),updated_at=NOW()
+    WHERE lease_key=p_lease_key AND worker_id=p_worker_id AND lease_until>NOW();
   GET DIAGNOSTICS v_rows = ROW_COUNT;
   RETURN v_rows = 1;
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.place_game_bet_atomic(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,NUMERIC,TEXT,JSONB) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.settle_game_bet_atomic(TEXT,TEXT,TEXT,TEXT,NUMERIC,JSONB) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.place_game_bet_atomic(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,NUMERIC,TEXT,JSONB,TEXT,BIGINT) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.settle_game_bet_atomic(TEXT,TEXT,TEXT,TEXT,NUMERIC,JSONB,TEXT,BIGINT) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.acquire_game_worker_lease(TEXT,TEXT,INTEGER) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.release_game_worker_lease(TEXT,TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.place_game_bet_atomic(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,NUMERIC,TEXT,JSONB) TO service_role;
