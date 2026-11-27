@@ -144,7 +144,7 @@ walletRouter.post('/game-pool', authenticateJWT, requireRole(UserRole.OWNER), as
   }
   try {
     const headerKey = req.header('Idempotency-Key')?.trim();
-    const tx = db.executeTransfer({
+    const tx = await db.executeTransferAtomic({
       sourceWalletId: db.getTreasuryWallet().id,
       targetWalletId: game.poolWalletId,
       amount,
