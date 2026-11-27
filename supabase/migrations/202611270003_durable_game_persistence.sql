@@ -1,0 +1,273 @@
+-- Durable, shared persistence primitives for all game engines.
+-- All financial mutations are performed in PostgreSQL transactions; this migration
+-- does not move or rewrite any existing wallet balances.
+
+CREATE TABLE IF NOT EXISTS public.game_rounds (
+  id TEXT PRIMARY KEY,
+  game_id TEXT NOT NULL REFERENCES public.games(id) ON DELETE RESTRICT,
+  engine_key TEXT NOT NULL CHECK (engine_key IN ('ROULETTE','DICE','DRAGON_TIGER','ANDAR_BAHAR','AVIATOR')),
+  round_number BIGINT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('WAITING','RUNNING','SETTLING','SETTLED','CANCELLED')),
+  state JSONB NOT NULL DEFAULT '{}'::jsonb,
+  starts_at TIMESTAMPTZ,
+  betting_closes_at TIMESTAMPTZ,
+  ends_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (game_id, round_number)
+);
+CREATE INDEX IF NOT EXISTS idx_game_rounds_recovery
+  ON public.game_rounds(status, updated_at) WHERE status IN ('WAITING','RUNNING','SETTLING');
+CREATE INDEX IF NOT EXISTS idx_game_rounds_game_recent
+  ON public.game_rounds(game_id, round_number DESC);
+
+CREATE TABLE IF NOT EXISTS public.game_bets (
+  id TEXT PRIMARY KEY,
+  game_id TEXT NOT NULL REFERENCES public.games(id) ON DELETE RESTRICT,
+  round_id TEXT NOT NULL REFERENCES public.game_rounds(id) ON DELETE RESTRICT,
+  user_id TEXT NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
+  source_wallet_id TEXT NOT NULL REFERENCES public.wallets(id) ON DELETE RESTRICT,
+  escrow_wallet_id TEXT NOT NULL REFERENCES public.wallets(id) ON DELETE RESTRICT,
+  amount NUMERIC(30,0) NOT NULL CHECK (amount > 0),
+  status TEXT NOT NULL CHECK (status IN ('PENDING','WON','LOST','CANCELLED')),
+  bet_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  payout NUMERIC(30,0) NOT NULL DEFAULT 0 CHECK (payout >= 0),
+  idempotency_key TEXT NOT NULL UNIQUE,
+  settlement_idempotency_key TEXT UNIQUE,
+  lock_transaction_id TEXT NOT NULL REFERENCES public.wallet_transactions(id) ON DELETE RESTRICT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  settled_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_game_bets_round_status
+  ON public.game_bets(round_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_game_bets_user_recent
+  ON public.game_bets(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS public.game_settlements (
+  id TEXT PRIMARY KEY,
+  game_bet_id TEXT NOT NULL UNIQUE REFERENCES public.game_bets(id) ON DELETE RESTRICT,
+  idempotency_key TEXT NOT NULL UNIQUE,
+  outcome TEXT NOT NULL CHECK (outcome IN ('WON','LOST','CANCELLED')),
+  payout NUMERIC(30,0) NOT NULL CHECK (payout >= 0),
+  result_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  wallet_transaction_id TEXT REFERENCES public.wallet_transactions(id) ON DELETE RESTRICT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.game_worker_leases (
+  lease_key TEXT PRIMARY KEY,
+  worker_id TEXT NOT NULL,
+  lease_until TIMESTAMPTZ NOT NULL,
+  heartbeat_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_game_worker_leases_expiry ON public.game_worker_leases(lease_until);
+
+ALTER TABLE public.game_rounds ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.game_bets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.game_settlements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.game_worker_leases ENABLE ROW LEVEL SECURITY;
+REVOKE ALL PRIVILEGES ON public.game_rounds, public.game_bets, public.game_settlements, public.game_worker_leases FROM PUBLIC, anon, authenticated;
+GRANT ALL PRIVILEGES ON public.game_rounds, public.game_bets, public.game_settlements, public.game_worker_leases TO service_role;
+
+-- A bet is accepted only while its durable round is WAITING. The wallet debit,
+-- escrow credit, ledger entries, transaction idempotency record and game_bets
+-- row commit or roll back together.
+CREATE OR REPLACE FUNCTION public.place_game_bet_atomic(
+  p_bet_id TEXT,
+  p_game_id TEXT,
+  p_round_id TEXT,
+  p_user_id TEXT,
+  p_source_wallet_id TEXT,
+  p_escrow_wallet_id TEXT,
+  p_amount NUMERIC,
+  p_idempotency_key TEXT,
+  p_bet_data JSONB DEFAULT '{}'::jsonb
+) RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
+AS $function$
+DECLARE
+  v_round public.game_rounds%ROWTYPE;
+  v_source public.wallets%ROWTYPE;
+  v_escrow public.wallets%ROWTYPE;
+  v_existing public.game_bets%ROWTYPE;
+  v_tx_id TEXT := 'tx-' || gen_random_uuid()::text;
+  v_debit_id TEXT := 'led-' || gen_random_uuid()::text;
+  v_credit_id TEXT := 'led-' || gen_random_uuid()::text;
+  v_amount NUMERIC(30,0);
+BEGIN
+  IF p_idempotency_key IS NULL OR length(btrim(p_idempotency_key)) = 0 OR length(p_idempotency_key) > 200
+     OR p_bet_id IS NULL OR p_amount IS NULL OR p_amount <= 0 OR p_amount <> trunc(p_amount) OR p_amount >= 1e30 THEN
+    RAISE EXCEPTION 'INVALID_GAME_BET_REQUEST' USING ERRCODE = 'P0001';
+  END IF;
+  v_amount := p_amount::NUMERIC(30,0);
+  PERFORM pg_advisory_xact_lock(hashtextextended('game-bet:' || p_idempotency_key, 0));
+
+  SELECT * INTO v_existing FROM public.game_bets WHERE idempotency_key = p_idempotency_key;
+  IF FOUND THEN
+    IF v_existing.id <> p_bet_id OR v_existing.game_id <> p_game_id OR v_existing.round_id <> p_round_id
+       OR v_existing.user_id <> p_user_id OR v_existing.amount <> v_amount
+       OR v_existing.source_wallet_id <> p_source_wallet_id OR v_existing.escrow_wallet_id <> p_escrow_wallet_id
+       OR v_existing.bet_data <> COALESCE(p_bet_data, '{}'::jsonb) THEN
+      RAISE EXCEPTION 'GAME_BET_IDEMPOTENCY_KEY_REUSED' USING ERRCODE = 'P0001';
+    END IF;
+    RETURN jsonb_build_object('duplicate', true, 'bet', to_jsonb(v_existing));
+  END IF;
+
+  SELECT * INTO v_round FROM public.game_rounds WHERE id = p_round_id FOR UPDATE;
+  IF NOT FOUND OR v_round.game_id <> p_game_id OR v_round.status <> 'WAITING'
+     OR COALESCE(v_round.state->>'betting_open', 'true') <> 'true' THEN
+    RAISE EXCEPTION 'GAME_ROUND_NOT_ACCEPTING_BETS' USING ERRCODE = 'P0001';
+  END IF;
+
+  PERFORM 1 FROM public.wallets
+    WHERE id IN (p_source_wallet_id, p_escrow_wallet_id) ORDER BY id FOR UPDATE;
+  SELECT * INTO v_source FROM public.wallets WHERE id = p_source_wallet_id;
+  SELECT * INTO v_escrow FROM public.wallets WHERE id = p_escrow_wallet_id;
+  IF v_source.id IS NULL OR v_source.user_id <> p_user_id OR v_escrow.id IS NULL
+     OR v_escrow.wallet_type <> 'ESCROW' OR v_escrow.game_id <> p_game_id THEN
+    RAISE EXCEPTION 'INVALID_GAME_BET_WALLETS' USING ERRCODE = 'P0001';
+  END IF;
+  IF v_source.balance < v_amount THEN
+    RAISE EXCEPTION 'INSUFFICIENT_FUNDS' USING ERRCODE = 'P0001';
+  END IF;
+
+  UPDATE public.wallets SET balance = balance - v_amount, updated_at = NOW()
+    WHERE id = p_source_wallet_id RETURNING * INTO v_source;
+  UPDATE public.wallets SET balance = balance + v_amount, updated_at = NOW()
+    WHERE id = p_escrow_wallet_id RETURNING * INTO v_escrow;
+
+  INSERT INTO public.wallet_transactions(id,idempotency_key,type,amount,source_wallet_id,target_wallet_id,status,metadata,created_at)
+  VALUES(v_tx_id,'game-bet:' || p_idempotency_key,'BET_ESCROW_LOCK',v_amount,p_source_wallet_id,p_escrow_wallet_id,'COMPLETED',
+    jsonb_build_object('game_id',p_game_id,'round_id',p_round_id,'bet_id',p_bet_id),NOW());
+  INSERT INTO public.ledger_entries(id,transaction_id,wallet_id,direction,amount,balance_after,description,timestamp)
+  VALUES(v_debit_id,v_tx_id,p_source_wallet_id,'DEBIT',v_amount,v_source.balance,'Game bet escrow debit',NOW()),
+        (v_credit_id,v_tx_id,p_escrow_wallet_id,'CREDIT',v_amount,v_escrow.balance,'Game bet escrow credit',NOW());
+
+  INSERT INTO public.game_bets(id,game_id,round_id,user_id,source_wallet_id,escrow_wallet_id,amount,status,bet_data,idempotency_key,lock_transaction_id)
+  VALUES(p_bet_id,p_game_id,p_round_id,p_user_id,p_source_wallet_id,p_escrow_wallet_id,v_amount,'PENDING',
+    COALESCE(p_bet_data,'{}'::jsonb),p_idempotency_key,v_tx_id)
+  RETURNING * INTO v_existing;
+
+  RETURN jsonb_build_object('duplicate',false,'bet',to_jsonb(v_existing),'source_wallet',to_jsonb(v_source),'escrow_wallet',to_jsonb(v_escrow));
+END;
+$function$;
+
+-- Bet row lock + unique settlement key ensure one terminal transition. Positive
+-- payouts move from the same game's escrow wallet to the original player wallet
+-- atomically with settlement and ledger records. A zero payout records a loss.
+CREATE OR REPLACE FUNCTION public.settle_game_bet_atomic(
+  p_settlement_id TEXT,
+  p_bet_id TEXT,
+  p_idempotency_key TEXT,
+  p_outcome TEXT,
+  p_payout NUMERIC,
+  p_result_data JSONB DEFAULT '{}'::jsonb
+) RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
+AS $function$
+DECLARE
+  v_bet public.game_bets%ROWTYPE;
+  v_existing public.game_settlements%ROWTYPE;
+  v_user_wallet public.wallets%ROWTYPE;
+  v_escrow public.wallets%ROWTYPE;
+  v_tx_id TEXT := 'tx-' || gen_random_uuid()::text;
+  v_debit_id TEXT := 'led-' || gen_random_uuid()::text;
+  v_credit_id TEXT := 'led-' || gen_random_uuid()::text;
+  v_payout NUMERIC(30,0);
+BEGIN
+  IF p_idempotency_key IS NULL OR length(btrim(p_idempotency_key)) = 0 OR length(p_idempotency_key) > 200
+     OR p_outcome NOT IN ('WON','LOST','CANCELLED') OR p_payout IS NULL
+     OR p_payout < 0 OR p_payout <> trunc(p_payout) OR p_payout >= 1e30
+     OR (p_outcome = 'LOST' AND p_payout <> 0) THEN
+    RAISE EXCEPTION 'INVALID_GAME_SETTLEMENT_REQUEST' USING ERRCODE = 'P0001';
+  END IF;
+  v_payout := p_payout::NUMERIC(30,0);
+  PERFORM pg_advisory_xact_lock(hashtextextended('game-settlement:' || p_idempotency_key, 0));
+
+  SELECT * INTO v_existing FROM public.game_settlements WHERE idempotency_key = p_idempotency_key;
+  IF FOUND THEN
+    IF v_existing.game_bet_id <> p_bet_id OR v_existing.outcome <> p_outcome OR v_existing.payout <> v_payout
+       OR v_existing.result_data <> COALESCE(p_result_data, '{}'::jsonb) THEN
+      RAISE EXCEPTION 'GAME_SETTLEMENT_IDEMPOTENCY_KEY_REUSED' USING ERRCODE = 'P0001';
+    END IF;
+    RETURN jsonb_build_object('duplicate',true,'settlement',to_jsonb(v_existing));
+  END IF;
+
+  SELECT * INTO v_bet FROM public.game_bets WHERE id = p_bet_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'GAME_BET_NOT_FOUND' USING ERRCODE = 'P0001'; END IF;
+  IF v_bet.status <> 'PENDING' THEN RAISE EXCEPTION 'GAME_BET_ALREADY_SETTLED' USING ERRCODE = 'P0001'; END IF;
+  IF p_outcome = 'WON' AND v_payout <= 0 THEN RAISE EXCEPTION 'WIN_REQUIRES_POSITIVE_PAYOUT' USING ERRCODE = 'P0001'; END IF;
+  IF p_outcome = 'CANCELLED' AND v_payout <> v_bet.amount THEN RAISE EXCEPTION 'CANCEL_MUST_REFUND_FULL_STAKE' USING ERRCODE = 'P0001'; END IF;
+
+  PERFORM 1 FROM public.wallets WHERE id IN (v_bet.escrow_wallet_id,v_bet.source_wallet_id) ORDER BY id FOR UPDATE;
+  SELECT * INTO v_escrow FROM public.wallets WHERE id = v_bet.escrow_wallet_id;
+  SELECT * INTO v_user_wallet FROM public.wallets WHERE id = v_bet.source_wallet_id;
+  IF v_escrow.balance < v_payout THEN RAISE EXCEPTION 'INSUFFICIENT_ESCROW_FOR_PAYOUT' USING ERRCODE = 'P0001'; END IF;
+
+  IF v_payout > 0 THEN
+    UPDATE public.wallets SET balance = balance - v_payout, updated_at = NOW()
+      WHERE id = v_bet.escrow_wallet_id RETURNING * INTO v_escrow;
+    UPDATE public.wallets SET balance = balance + v_payout, updated_at = NOW()
+      WHERE id = v_bet.source_wallet_id RETURNING * INTO v_user_wallet;
+    INSERT INTO public.wallet_transactions(id,idempotency_key,type,amount,source_wallet_id,target_wallet_id,status,metadata,created_at)
+    VALUES(v_tx_id,'game-settlement:' || p_idempotency_key,'BET_WIN_PAYOUT',v_payout,v_bet.escrow_wallet_id,v_bet.source_wallet_id,'COMPLETED',
+      jsonb_build_object('game_id',v_bet.game_id,'round_id',v_bet.round_id,'bet_id',v_bet.id,'outcome',p_outcome),NOW());
+    INSERT INTO public.ledger_entries(id,transaction_id,wallet_id,direction,amount,balance_after,description,timestamp)
+    VALUES(v_debit_id,v_tx_id,v_bet.escrow_wallet_id,'DEBIT',v_payout,v_escrow.balance,'Game bet payout debit',NOW()),
+          (v_credit_id,v_tx_id,v_bet.source_wallet_id,'CREDIT',v_payout,v_user_wallet.balance,'Game bet payout credit',NOW());
+  END IF;
+
+  UPDATE public.game_bets SET status = p_outcome,payout = v_payout,settlement_idempotency_key = p_idempotency_key,
+    updated_at = NOW(),settled_at = NOW() WHERE id = p_bet_id RETURNING * INTO v_bet;
+  INSERT INTO public.game_settlements(id,game_bet_id,idempotency_key,outcome,payout,result_data,wallet_transaction_id)
+  VALUES(p_settlement_id,p_bet_id,p_idempotency_key,p_outcome,v_payout,COALESCE(p_result_data,'{}'::jsonb),
+    CASE WHEN v_payout > 0 THEN v_tx_id ELSE NULL END) RETURNING * INTO v_existing;
+
+  RETURN jsonb_build_object('duplicate',false,'settlement',to_jsonb(v_existing),'bet',to_jsonb(v_bet));
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.acquire_game_worker_lease(
+  p_lease_key TEXT, p_worker_id TEXT, p_lease_seconds INTEGER DEFAULT 15
+) RETURNS BOOLEAN
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
+AS $function$
+DECLARE v_rows INTEGER;
+BEGIN
+  IF p_lease_key IS NULL OR p_lease_key = '' OR p_worker_id IS NULL OR p_worker_id = ''
+     OR p_lease_seconds < 3 OR p_lease_seconds > 120 THEN
+    RAISE EXCEPTION 'INVALID_GAME_WORKER_LEASE' USING ERRCODE = 'P0001';
+  END IF;
+  INSERT INTO public.game_worker_leases(lease_key,worker_id,lease_until,heartbeat_at,updated_at)
+  VALUES(p_lease_key,p_worker_id,NOW() + make_interval(secs => p_lease_seconds),NOW(),NOW())
+  ON CONFLICT (lease_key) DO UPDATE SET worker_id = EXCLUDED.worker_id,
+    lease_until = EXCLUDED.lease_until, heartbeat_at = NOW(), updated_at = NOW()
+  WHERE public.game_worker_leases.lease_until < NOW()
+     OR public.game_worker_leases.worker_id = EXCLUDED.worker_id;
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  RETURN v_rows = 1;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.release_game_worker_lease(p_lease_key TEXT,p_worker_id TEXT)
+RETURNS BOOLEAN
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
+AS $function$
+DECLARE v_rows INTEGER;
+BEGIN
+  DELETE FROM public.game_worker_leases WHERE lease_key = p_lease_key AND worker_id = p_worker_id;
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  RETURN v_rows = 1;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.place_game_bet_atomic(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,NUMERIC,TEXT,JSONB) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.settle_game_bet_atomic(TEXT,TEXT,TEXT,TEXT,NUMERIC,JSONB) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.acquire_game_worker_lease(TEXT,TEXT,INTEGER) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.release_game_worker_lease(TEXT,TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.place_game_bet_atomic(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,NUMERIC,TEXT,JSONB) TO service_role;
+GRANT EXECUTE ON FUNCTION public.settle_game_bet_atomic(TEXT,TEXT,TEXT,TEXT,NUMERIC,JSONB) TO service_role;
+GRANT EXECUTE ON FUNCTION public.acquire_game_worker_lease(TEXT,TEXT,INTEGER) TO service_role;
+GRANT EXECUTE ON FUNCTION public.release_game_worker_lease(TEXT,TEXT) TO service_role;
