@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import {
   TransactionType,
   UserRole,
@@ -8,6 +9,8 @@ import {
 } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
 import { backendWalletService } from '../../services/wallet.service';
+import { postgresStore } from '../../db/postgres';
+import { DurableGameWorker } from '../durable-game-worker';
 import {
   Card,
   createDeck,
@@ -31,6 +34,14 @@ export class AndarBaharEngine {
   private listeners: Set<AndarBaharEventListener> = new Set();
   private timer: NodeJS.Timeout | null = null;
   private initialized = false;
+  private readonly durableWorker = new DurableGameWorker('game-andar-bahar', () => this.startBettingPhase(), () => {
+    if (this.timer) clearTimeout(this.timer);
+    if (this.dealTimer) clearTimeout(this.dealTimer);
+    this.timer = null;
+    this.dealTimer = null;
+    for (const timeout of this.simBetTimeouts) clearTimeout(timeout);
+    this.simBetTimeouts = [];
+  });
   private dealTimer: NodeJS.Timeout | null = null;
   private simBetTimeouts: NodeJS.Timeout[] = [];
   private roundCount = 301;
@@ -86,10 +97,10 @@ export class AndarBaharEngine {
   }
 
   // Start timers only after the database has connected and recovery has run.
-  public initialize(): void {
+  public async initialize(): Promise<void> {
     if (this.initialized) return;
     this.initialized = true;
-    this.startBettingPhase();
+    await this.durableWorker.start();
   }
 
   public subscribe(listener: AndarBaharEventListener) {
@@ -399,6 +410,7 @@ export class AndarBaharEngine {
     if (params.idempotencyKey && this.idempotencyResults.has(params.idempotencyKey)) {
       return this.idempotencyResults.get(params.idempotencyKey);
     }
+    const fencingToken = this.durableWorker.token;
 
     if (this.currentRound.status !== AndarBaharRoundStatus.BETTING) {
       throw new Error('Betting is closed for this round. Please wait for the next round.');
@@ -447,24 +459,30 @@ export class AndarBaharEngine {
       throw new Error('Insufficient wallet balance to place bets');
     }
 
-    // Deduct total bet atomically into ANDAR_BAHAR_POOL
-    await backendWalletService.executeTransfer({
-      sourceWalletId: userWallet.id,
-      targetWalletId: SYSTEM_WALLETS.ANDAR_BAHAR_POOL,
-      amount: totalRequested.toString(),
-      type: TransactionType.BET_ESCROW_LOCK,
-      idempotencyKey: params.idempotencyKey
-        ? `ab-bet-${params.idempotencyKey}`
-        : `ab-bet-${params.userId}-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-      description: `Andar Bahar Bet - Round #${this.currentRound.roundNumber}`,
-      metadata: { roundNumber: this.currentRound.roundNumber, betsCount: params.bets.length },
+    // Persist round and every selection with its stake lock in one PostgreSQL transaction.
+    const requestKey = params.idempotencyKey || crypto.randomUUID();
+    await postgresStore.persistGameRound({
+      id:this.currentRound.id,gameId:'game-andar-bahar',engineKey:'ANDAR_BAHAR',roundNumber:this.currentRound.roundNumber,
+      status:'WAITING',state:{round:this.currentRound,betting_open:true},
+      bettingClosesAt:new Date(this.currentRound.bettingEndsAt).toISOString(),
     });
+    const durableInputs = params.bets.map((bet,index)=>{
+      const market=String(bet.type || '').trim().toLowerCase();
+      const id=`ab-bet-${crypto.createHash('sha256').update(`ANDAR_BAHAR:${requestKey}:${index}`).digest('hex').slice(0,32)}`;
+      return {
+        id,gameId:'game-andar-bahar',roundId:this.currentRound.id,userId:params.userId,
+        sourceWalletId:userWallet.id,escrowWalletId:SYSTEM_WALLETS.ANDAR_BAHAR_POOL,
+        amount:String(bet.amount),idempotencyKey:`ANDAR_BAHAR:${requestKey}:${index}`,
+        betData:{type:market,username:params.username},workerId:this.durableWorker.id,fencingToken,
+      };
+    });
+    await postgresStore.placeDurableGameBets(durableInputs);
 
     // Record individual bets
     const createdBets: AndarBaharRoundBet[] = [];
     for (const b of params.bets) {
       const market = String(b.type || '').trim().toLowerCase();
-      const betId = `ab-bet-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+      const betId = durableInputs[createdBets.length].id;
       const roundBet: AndarBaharRoundBet = {
         id: betId,
         roundId: this.currentRound.id,
