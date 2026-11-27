@@ -136,9 +136,9 @@ BEGIN
   SELECT * INTO v_source FROM public.wallets WHERE id = p_source_wallet_id;
   SELECT * INTO v_escrow FROM public.wallets WHERE id = p_escrow_wallet_id;
   -- Existing games use two legitimate funding models:
-  -- Roulette locks stakes in the shared BET_ESCROW wallet (game_id is NULL);
+  -- Roulette and Aviator lock stakes in the shared BET_ESCROW wallet (game_id is NULL);
   -- Dice, Dragon Tiger and Andar Bahar transfer stakes directly into their
-  -- own GAME_POOL wallet. Aviator keeps its dedicated ESCROW wallet.
+  -- own GAME_POOL wallet. Aviator pays winnings from its dedicated GAME_POOL wallet.
   IF v_source.id IS NULL OR v_source.user_id <> p_user_id OR v_escrow.id IS NULL
      OR NOT (
        (v_escrow.wallet_type = 'ESCROW' AND (v_escrow.game_id = p_game_id OR v_escrow.id = 'wallet-system-escrow'))
@@ -205,10 +205,10 @@ BEGIN
 END;
 $function$;
 
--- Settlement respects the two existing funding models. Roulette's shared
--- escrow returns winning stake from escrow and pays net profit from its pool;
--- losing stake is swept to that pool. Pool-backed games pay from their pool,
--- while Aviator uses its dedicated escrow wallet.
+-- Settlement respects the two existing funding models. Roulette and Aviator use
+-- shared BET_ESCROW plus a per-game pool: winning stake is refunded from escrow,
+-- net profit is paid from the pool, and losing stakes are swept into the pool.
+-- Dice, Dragon Tiger and Andar Bahar pay winnings from their game-specific pools.
 CREATE OR REPLACE FUNCTION public.settle_game_bet_atomic(
   p_settlement_id TEXT,
   p_bet_id TEXT,
@@ -236,7 +236,7 @@ DECLARE
   v_payout NUMERIC(30,0);
   v_escrow_payment NUMERIC(30,0) := 0;
   v_pool_payment NUMERIC(30,0) := 0;
-  v_shared_roulette BOOLEAN := FALSE;
+  v_shared_escrow BOOLEAN := FALSE;
 BEGIN
   IF p_idempotency_key IS NULL OR length(btrim(p_idempotency_key)) = 0 OR length(p_idempotency_key) > 200
      OR p_outcome NOT IN ('WON','LOST','CANCELLED') OR p_payout IS NULL
@@ -271,10 +271,10 @@ BEGIN
 
   SELECT * INTO v_escrow FROM public.wallets WHERE id = v_bet.escrow_wallet_id;
   IF v_escrow.id IS NULL THEN RAISE EXCEPTION 'GAME_ESCROW_WALLET_NOT_FOUND' USING ERRCODE = 'P0001'; END IF;
-  v_shared_roulette := v_escrow.wallet_type = 'ESCROW' AND v_escrow.id = 'wallet-system-escrow';
-  IF v_shared_roulette AND p_outcome = 'WON' AND v_payout < v_bet.amount THEN RAISE EXCEPTION 'WIN_PAYOUT_BELOW_STAKE' USING ERRCODE = 'P0001'; END IF;
+  v_shared_escrow := v_escrow.wallet_type = 'ESCROW' AND v_escrow.id = 'wallet-system-escrow';
+  IF v_shared_escrow AND p_outcome = 'WON' AND v_payout < v_bet.amount THEN RAISE EXCEPTION 'WIN_PAYOUT_BELOW_STAKE' USING ERRCODE = 'P0001'; END IF;
 
-  IF v_shared_roulette THEN
+  IF v_shared_escrow THEN
     SELECT * INTO v_pool FROM public.wallets
       WHERE wallet_type = 'GAME_POOL' AND game_id = v_bet.game_id
       ORDER BY id LIMIT 1;
@@ -284,14 +284,14 @@ BEGIN
   -- Lock every wallet in deterministic order to avoid deadlocks between concurrent settlements.
   PERFORM 1 FROM public.wallets
     WHERE id IN (v_bet.escrow_wallet_id, v_bet.source_wallet_id)
-       OR (v_shared_roulette AND id = v_pool.id)
+       OR (v_shared_escrow AND id = v_pool.id)
     ORDER BY id FOR UPDATE;
   SELECT * INTO v_escrow FROM public.wallets WHERE id = v_bet.escrow_wallet_id;
   SELECT * INTO v_user_wallet FROM public.wallets WHERE id = v_bet.source_wallet_id;
   IF v_user_wallet.id IS NULL THEN RAISE EXCEPTION 'GAME_PLAYER_WALLET_NOT_FOUND' USING ERRCODE = 'P0001'; END IF;
-  IF v_shared_roulette THEN SELECT * INTO v_pool FROM public.wallets WHERE id = v_pool.id; END IF;
+  IF v_shared_escrow THEN SELECT * INTO v_pool FROM public.wallets WHERE id = v_pool.id; END IF;
 
-  IF v_shared_roulette THEN
+  IF v_shared_escrow THEN
     IF p_outcome = 'LOST' THEN
       v_escrow_payment := v_bet.amount;
       v_pool_payment := 0;
