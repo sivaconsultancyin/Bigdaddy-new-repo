@@ -5,9 +5,10 @@ import test from 'node:test';
 const enabled = process.env.SUPABASE_ATOMIC_TESTS === '1';
 
 test('Supabase atomic wallet RPC: concurrency, idempotency, and rollback', { skip: !enabled }, async () => {
-  const baseUrl = String(process.env.SUPABASE_URL || '').replace(/\\/+$/, '');
+  let baseUrl = String(process.env.SUPABASE_URL || '');
+  while (baseUrl.endsWith('/')) baseUrl = baseUrl.slice(0, -1);
   const apiKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '');
-  assert.match(baseUrl, /^https:\\/\\//, 'SUPABASE_URL must be an HTTPS project URL');
+  assert.ok(baseUrl.startsWith('https://'), 'SUPABASE_URL must be an HTTPS project URL');
   assert.ok(apiKey, 'SUPABASE_SERVICE_ROLE_KEY is required when SUPABASE_ATOMIC_TESTS=1');
 
   const headers = {
