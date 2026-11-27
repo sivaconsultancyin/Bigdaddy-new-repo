@@ -187,7 +187,7 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_wallet_transactions_win_payout_target ON wallet_transactions (target_wallet_id, amount) WHERE type = 'BET_WIN_PAYOUT'`,
   `CREATE TABLE IF NOT EXISTS aviator_bets (
     id TEXT PRIMARY KEY,
-    round_id TEXT NOT NULL,
+    round_id TEXT NOT NULL REFERENCES aviator_rounds(id) ON DELETE RESTRICT,
     round_number BIGINT NOT NULL,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     username TEXT NOT NULL,
