@@ -99,7 +99,7 @@ export class AviatorEngine {
       createdAt: now,
       updatedAt: now,
     };
-    await postgresStore.persistAviatorRound(round);
+    await postgresStore.persistAviatorRound(round,this.durableWorker.id,this.durableWorker.token);
     this.roundPersisted = true;
   }
 
