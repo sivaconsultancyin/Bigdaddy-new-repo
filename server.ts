@@ -13,7 +13,7 @@ import { withdrawalRouter } from './backend/src/routes/withdrawal.routes';
 import { gameRouter } from './backend/src/routes/game.routes';
 import { auditRouter } from './backend/src/routes/audit.routes';
 import { healthMonitorRouter } from './backend/src/routes/health-monitor.routes';
-import { mountBackendGameModules, getBackendGameRouters, BACKEND_GAME_MODULES, initializeBackendGameEngines } from './backend/src/games';
+import { mountBackendGameModules, getBackendGameRouters, BACKEND_GAME_MODULES, initializeBackendGameEngines, shutdownBackendGameEngines } from './backend/src/games';
 import { recordHealthFailure } from './backend/src/services/health-monitor.service';
 import { postgresStore } from './backend/src/db/postgres';
 import { attachRealtimeWebSocketServer } from './backend/src/services/realtime-ws.service';
@@ -363,7 +363,10 @@ async function startServer() {
   const shutdown = (signal: string) => {
     console.log(`🛑 Received ${signal}, flushing state and shutting down gracefully...`);
     realtimeHub?.close();
-    Promise.resolve(db.flushAll()).finally(() => {
+    Promise.resolve(shutdownBackendGameEngines())
+      .catch((error) => console.error('Game worker shutdown failed:', error))
+      .then(() => db.flushAll())
+      .finally(() => {
       server.close(() => {
         process.exit(0);
       });
