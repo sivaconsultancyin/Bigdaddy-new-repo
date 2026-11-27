@@ -80,6 +80,17 @@ export class StorageEngine {
       : false;
 
     if (snapshot && hasStoredData) {
+      if (this.isProductionRuntime() && this.isRecoverableOwnerBootstrap(snapshot)) {
+        const existingOwner = snapshot.users[0] as StoredUser;
+        this.initializeProductionGenesis(
+          { username: existingOwner.username, email: existingOwner.email, password: '' },
+          existingOwner
+        );
+        await postgresStore.seedInitialState(this.exportSnapshot());
+        console.log(`🗄️ Recovered incomplete production genesis without changing the existing Owner in ${transportLabel}`);
+        return;
+      }
+
       if (snapshot.users.length === 0 || snapshot.wallets.length === 0 || snapshot.games.length === 0) {
         throw new Error(
           'PRODUCTION_DATABASE_INCOMPLETE: Existing database records are partial. Refusing to seed over or repair financial data automatically.'
@@ -117,7 +128,29 @@ export class StorageEngine {
     console.log(`🗄️ Seeded initial BigDaddy Casino genesis state into ${transportLabel}`);
   }
 
-  private initializeProductionGenesis(owner: { username: string; email: string; password: string }) {
+  private isProductionRuntime(): boolean {
+    return process.env.APP_MODE === 'production' || process.env.NODE_ENV === 'production';
+  }
+
+  private isRecoverableOwnerBootstrap(snapshot: StorageSnapshot): boolean {
+    return (
+      snapshot.users.length === 1 &&
+      snapshot.users[0].role === UserRole.OWNER &&
+      snapshot.wallets.length === 0 &&
+      snapshot.games.length === 0 &&
+      snapshot.transactions.length === 0 &&
+      snapshot.ledger.length === 0 &&
+      snapshot.tokenRequests.length === 0 &&
+      snapshot.withdrawalRequests.length === 0 &&
+      snapshot.referralCodes.length === 0 &&
+      snapshot.auditLogs.length === 0
+    );
+  }
+
+  private initializeProductionGenesis(
+    owner: { username: string; email: string; password: string },
+    existingOwner?: StoredUser
+  ) {
     this.users = new Map();
     this.wallets = new Map();
     this.ledger = [];
@@ -130,16 +163,18 @@ export class StorageEngine {
     this.auditLogs = [];
 
     const now = new Date().toISOString();
-    const ownerUser: StoredUser = {
-      id: `user-owner-${Date.now()}`,
-      username: owner.username,
-      email: owner.email,
-      passwordHash: bcrypt.hashSync(owner.password, bcrypt.genSaltSync(12)),
-      role: UserRole.OWNER,
-      parentId: null,
-      createdAt: now,
-      updatedAt: now,
-    };
+    const ownerUser: StoredUser = existingOwner
+      ? { ...existingOwner, role: UserRole.OWNER, parentId: null }
+      : {
+          id: `user-owner-${Date.now()}`,
+          username: owner.username,
+          email: owner.email,
+          passwordHash: bcrypt.hashSync(owner.password, bcrypt.genSaltSync(12)),
+          role: UserRole.OWNER,
+          parentId: null,
+          createdAt: now,
+          updatedAt: now,
+        };
     this.users.set(ownerUser.id, ownerUser);
 
     const treasuryWallet: Wallet = {

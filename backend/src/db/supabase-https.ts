@@ -332,9 +332,18 @@ export class SupabaseHttpsStore {
 
   public async seedInitialState(snapshot: StorageSnapshot): Promise<void> {
     if (!this.isReady()) return;
-    await this.upsertChunked('users', snapshot.users.map(toUserDbRow), 'id', 'merge-duplicates');
-    await this.upsertChunked('wallets', snapshot.wallets.map(toWalletDbRow), 'id', 'merge-duplicates');
+    // Preserve an already-created bootstrap Owner on retries. A fresh genesis still inserts it.
+    await this.upsertChunked('users', snapshot.users.map(toUserDbRow), 'id', 'ignore-duplicates');
+
+    // wallets.game_id -> games.id and games.pool_wallet_id -> wallets.id form a cycle.
+    // Stage wallet rows with nullable game_id, insert games, then attach the game links.
+    // This works over separate PostgREST requests without relying on transaction-scoped
+    // deferred constraints, and is safe to retry because all writes are idempotent.
+    const walletRows = snapshot.wallets.map(toWalletDbRow);
+    const stagedWalletRows = walletRows.map((wallet) => ({ ...wallet, game_id: null }));
+    await this.upsertChunked('wallets', stagedWalletRows, 'id', 'merge-duplicates');
     await this.upsertChunked('games', snapshot.games.map(toGameDbRow), 'id', 'merge-duplicates');
+    await this.upsertChunked('wallets', walletRows, 'id', 'merge-duplicates');
     await this.upsertChunked(
       'referral_codes',
       snapshot.referralCodes.map(toReferralCodeDbRow),
