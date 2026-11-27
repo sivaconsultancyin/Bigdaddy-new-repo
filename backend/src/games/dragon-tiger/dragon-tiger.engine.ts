@@ -146,7 +146,7 @@ export class DragonTigerEngine {
     this.currentRound.totalBetAmount=Array.from(this.currentBets.values()).reduce((sum,bet)=>sum+BigInt(bet.amount),0n).toString();
     this.currentRound.dragonBetAmount='0';this.currentRound.tigerBetAmount='0';this.currentRound.tieBetAmount='0';
     for(const bet of this.currentBets.values()){
-      const key=bet.type==='dragon'?'dragonBetAmount':bet.type==='tiger'?'tigerBetAmount':'tieBetAmount';
+      const key: 'dragonBetAmount' | 'tigerBetAmount' | 'tieBetAmount' = bet.type==='dragon'?'dragonBetAmount':bet.type==='tiger'?'tigerBetAmount':'tieBetAmount';
       this.currentRound[key]=(BigInt(this.currentRound[key])+BigInt(bet.amount)).toString();
     }
     if(latest.status==='WAITING'){
