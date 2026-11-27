@@ -136,7 +136,7 @@ export class DragonTigerEngine {
       const data=stored.betData || {};
       const bet:DragonTigerRoundBet={
         id:stored.id,roundId:stored.roundId,userId:stored.userId,
-        username:String(data.username || 'Player'),type:String(data.type || ''),
+        username:String(data.username || 'Player'),type:String(data.type || 'dragon').toLowerCase() as 'dragon' | 'tie' | 'tiger',
         amount:stored.amount,createdAt:stored.createdAt,
       };
       this.currentBets.set(bet.id,bet);
