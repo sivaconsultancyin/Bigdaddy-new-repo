@@ -720,7 +720,7 @@ export class SupabaseHttpsStore {
 
   public async placeDurableGameBets(inputs: DurableGameBetInput[]): Promise<any[]> {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
-    if (!Array.isArray(inputs) || inputs.length < 1 || inputs.length > 20) throw new Error('INVALID_GAME_BET_BATCH');
+    if (!Array.isArray(inputs) || inputs.length < 1 || inputs.length > 100) throw new Error('INVALID_GAME_BET_BATCH');
     const result=await this.request<any>('POST','rpc/place_game_bets_atomic',{
       body:{p_bets:inputs.map((input)=>({
         id:input.id,gameId:input.gameId,roundId:input.roundId,userId:input.userId,
