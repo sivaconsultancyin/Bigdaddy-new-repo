@@ -60,6 +60,8 @@ test('Aviator engine restores a persisted waiting round and its pending bets', a
   const restore = replaceMethods(postgresStore as any, {
     isConfigured: () => true,
     isReady: () => true,
+    acquireGameWorkerLease: async () => 1,
+    releaseGameWorkerLease: async () => true,
     assertAviatorSchemaVersion: async () => undefined,
     fetchLatestAviatorRound: async () => makeRound(RoundStatus.WAITING),
     fetchAviatorBets: async () => [bet],
@@ -72,6 +74,7 @@ test('Aviator engine restores a persisted waiting round and its pending bets', a
     assert.equal(engine.getCurrentRoundBets().length, 1);
     assert.equal(engine.getCurrentRoundBets()[0].id, bet.id);
   } finally {
+    await engine.shutdown();
     (engine as any).clearTimers();
     restore();
   }
@@ -84,6 +87,8 @@ test('Aviator restart recovery retries pending loss settlement with the stable i
   const restoreStore = replaceMethods(postgresStore as any, {
     isConfigured: () => true,
     isReady: () => true,
+    acquireGameWorkerLease: async () => 1,
+    releaseGameWorkerLease: async () => true,
     assertAviatorSchemaVersion: async () => undefined,
     fetchLatestAviatorRound: async () => makeRound(RoundStatus.CRASHED),
     fetchAviatorBets: async () => [bet],
@@ -102,6 +107,7 @@ test('Aviator restart recovery retries pending loss settlement with the stable i
     assert.equal(bet.status, BetStatus.LOST);
     assert.equal(persistedStatus, RoundStatus.SETTLED);
   } finally {
+    await engine.shutdown();
     (engine as any).clearTimers();
     restoreWallet();
     restoreStore();
@@ -113,6 +119,8 @@ test('Aviator bet request includes durable bet journal data in the escrow transa
   const restoreStore = replaceMethods(postgresStore as any, {
     isConfigured: () => true,
     isReady: () => true,
+    acquireGameWorkerLease: async () => 1,
+    releaseGameWorkerLease: async () => true,
     assertAviatorSchemaVersion: async () => undefined,
     fetchLatestAviatorRound: async () => makeRound(RoundStatus.WAITING),
     fetchAviatorBets: async () => [],
@@ -145,6 +153,7 @@ test('Aviator bet request includes durable bet journal data in the escrow transa
     assert.equal(transferInput.metadata.aviator_bet.status, BetStatus.PENDING);
     assert.equal(transferInput.metadata.aviator_bet.idempotency_key, 'aviator-recovery-test-key');
   } finally {
+    await engine.shutdown();
     (engine as any).clearTimers();
     restoreWallet();
     restoreStore();
@@ -157,6 +166,8 @@ test('Aviator idempotency key cannot expose another player bet', async () => {
   const restore = replaceMethods(postgresStore as any, {
     isConfigured: () => true,
     isReady: () => true,
+    acquireGameWorkerLease: async () => 1,
+    releaseGameWorkerLease: async () => true,
     assertAviatorSchemaVersion: async () => undefined,
     fetchLatestAviatorRound: async () => makeRound(RoundStatus.WAITING),
     fetchAviatorBets: async () => [],
@@ -177,6 +188,7 @@ test('Aviator idempotency key cannot expose another player bet', async () => {
       /IDEMPOTENCY_KEY_REUSED_BY_DIFFERENT_PLAYER/,
     );
   } finally {
+    await engine.shutdown();
     (engine as any).clearTimers();
     restore();
   }
