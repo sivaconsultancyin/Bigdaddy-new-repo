@@ -50,7 +50,7 @@ export class RouletteEngine {
   private listeners: Set<RouletteEventListener> = new Set();
   private timer: NodeJS.Timeout | null = null;
   private initialized = false;
-  private readonly durableWorker = new DurableGameWorker('game-roulette', () => this.startBettingPhase(), () => {
+  private readonly durableWorker = new DurableGameWorker('game-roulette', () => this.initializeDurableRound(), () => {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.clearSimTimeouts();
@@ -182,6 +182,71 @@ export class RouletteEngine {
   // CONTINUOUS AUTOMATED ROUND LIFECYCLE
   // ==========================================
 
+  private async persistDurableRound(status: 'WAITING' | 'RUNNING' | 'SETTLING' | 'SETTLED', bettingOpen: boolean): Promise<void> {
+    await postgresStore.persistGameRound({
+      id:this.currentRound.id,gameId:'game-roulette',engineKey:'ROULETTE',
+      roundNumber:this.currentRound.roundNumber,status,
+      state:{
+        round:this.currentRound,
+        bets:Array.from(this.currentBets.values()).filter((bet)=>!bet.userId.startsWith('sim-')),
+        betting_open:bettingOpen,
+      },
+      bettingClosesAt:new Date(this.currentRound.bettingEndsAt).toISOString(),
+      endsAt:this.currentRound.spinEndsAt == null ? null : new Date(this.currentRound.spinEndsAt).toISOString(),
+    });
+  }
+
+  private async initializeDurableRound(): Promise<void> {
+    const latest=await postgresStore.fetchLatestGameRound('game-roulette');
+    if (!latest) {
+      this.startBettingPhase();
+      return;
+    }
+    this.roundCount=latest.roundNumber;
+    const restoredRound=(latest.state as any)?.round as RouletteRound | undefined;
+    if (!restoredRound) {
+      this.startBettingPhase();
+      return;
+    }
+    this.currentRound=restoredRound;
+    this.currentBets.clear();
+    this.userBetsMap.clear();
+    const storedBets=await postgresStore.fetchDurableGameBets(latest.id);
+    for (const stored of storedBets) {
+      if (stored.status !== 'PENDING') continue;
+      const data=stored.betData || {};
+      const bet:RouletteRoundBet={
+        id:stored.id,roundId:stored.roundId,userId:stored.userId,
+        username:String(data.username || 'Player'),type:String(data.type || ''),
+        numbers:Array.isArray(data.numbers) ? data.numbers.map(Number) : [],
+        amount:stored.amount,createdAt:stored.createdAt,
+      };
+      this.currentBets.set(bet.id,bet);
+      const ids=this.userBetsMap.get(bet.userId) || [];
+      ids.push(bet.id);this.userBetsMap.set(bet.userId,ids);
+    }
+    this.currentRound.totalBetsCount=this.currentBets.size;
+    this.currentRound.totalBetAmount=Array.from(this.currentBets.values())
+      .reduce((sum,bet)=>sum+BigInt(bet.amount),0n).toString();
+
+    if (latest.status === 'WAITING') {
+      this.currentRound.status=RouletteRoundStatus.BETTING;
+      this.emit('roulette:round_betting',{round:this.getPublicRoundState(),history:this.history.slice(0,15)});
+      const remaining=Math.max(0,this.currentRound.bettingEndsAt-Date.now());
+      if (remaining===0) void this.startSpinningPhase();
+      else this.timer=setTimeout(()=>{void this.startSpinningPhase();},remaining);
+      return;
+    }
+    if (latest.status === 'RUNNING' || latest.status === 'SETTLING') {
+      if (this.currentRound.winningNumber == null) {
+        throw new Error('ROULETTE_RECOVERY_MISSING_AUTHORITATIVE_RESULT');
+      }
+      await this.handleResultPhase();
+      return;
+    }
+    this.startBettingPhase();
+  }
+
   private startBettingPhase() {
     this.roundCount++;
     this.currentBets.clear();
@@ -201,6 +266,8 @@ export class RouletteEngine {
       totalBetAmount: '0',
     };
 
+    void this.persistDurableRound('WAITING',true).catch((error)=>console.error('Roulette round persistence failed:',error));
+
     this.emit('roulette:round_betting', {
       round: this.getPublicRoundState(),
       history: this.history.slice(0, 15),
@@ -211,7 +278,7 @@ export class RouletteEngine {
 
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
-      this.startSpinningPhase();
+      void this.startSpinningPhase();
     }, this.BETTING_DURATION_MS);
   }
 
@@ -271,7 +338,7 @@ export class RouletteEngine {
     });
   }
 
-  private startSpinningPhase() {
+  private async startSpinningPhase() {
     this.clearSimTimeouts();
 
     // Generate provably-fair winning number (0 - 36)
@@ -283,6 +350,8 @@ export class RouletteEngine {
     this.currentRound.winningNumber = winningNumber;
     this.currentRound.color = color;
     this.currentRound.spinEndsAt = now + this.SPIN_DURATION_MS;
+
+    await this.persistDurableRound('RUNNING',false);
 
     this.emit('roulette:round_spinning', {
       round: this.getPublicRoundState(),
@@ -302,6 +371,8 @@ export class RouletteEngine {
 
   private async handleResultPhase() {
     this.currentRound.status = RouletteRoundStatus.RESULT;
+    await this.persistDurableRound('SETTLING',false);
+    let settlementsComplete = true;
     const winningNumber = this.currentRound.winningNumber ?? 0;
     const color = this.currentRound.color ?? this.getNumberColor(winningNumber);
 
@@ -383,6 +454,13 @@ export class RouletteEngine {
         });
       }
     }
+
+    if (!settlementsComplete) {
+      await this.persistDurableRound('SETTLING',false);
+      this.timer=setTimeout(()=>{void this.handleResultPhase();},2000);
+      return;
+    }
+    await this.persistDurableRound('SETTLED',false);
 
     // Push winning number to history
     this.history.unshift({
@@ -595,6 +673,7 @@ export class RouletteEngine {
     const currentRoundTotal = BigInt(this.currentRound.totalBetAmount) + totalBetBigInt;
     this.currentRound.totalBetAmount = currentRoundTotal.toString();
     this.currentRound.totalBetsCount = this.currentBets.size;
+    await this.persistDurableRound('WAITING',true);
 
     // Broadcast bet placement to all connected multiplayer clients
     this.emit('roulette:bet_placed', {
