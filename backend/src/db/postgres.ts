@@ -1,6 +1,7 @@
 import { Pool, PoolClient } from 'pg';
 import {
   AuditLog,
+  AviatorBet,
   GameInfo,
   LedgerEntry,
   TokenRequest,
@@ -59,6 +60,24 @@ export interface StorageSnapshot {
   referralCodes: ReferralCodeRecord[];
   games: GameInfo[];
   auditLogs: AuditLog[];
+}
+
+export interface AviatorRoundRecord {
+  id: string;
+  roundNumber: number;
+  status: string;
+  multiplier: number;
+  crashMultiplier: number;
+  waitingEndsAtMs: number | null;
+  startedAtMs: number | null;
+  crashedAtMs: number | null;
+  totalBetsCount: number;
+  totalBetAmount: string;
+  tickSequence: number;
+  serverSeed: string;
+  serverSeedHash: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface HealthFailureRecord {
@@ -1016,6 +1035,121 @@ class SupabasePostgresStore {
         ]
       );
     });
+  }
+
+  public async fetchLatestAviatorRound(): Promise<AviatorRoundRecord | null> {
+    if (!this.isReady()) return null;
+    const result = await this.getPool().query(
+      `SELECT * FROM aviator_rounds ORDER BY round_number DESC LIMIT 1`
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      id: String(row.id),
+      roundNumber: Number(row.round_number),
+      status: String(row.status),
+      multiplier: Number(row.multiplier),
+      crashMultiplier: Number(row.crash_multiplier),
+      waitingEndsAtMs: row.waiting_ends_at_ms == null ? null : Number(row.waiting_ends_at_ms),
+      startedAtMs: row.started_at_ms == null ? null : Number(row.started_at_ms),
+      crashedAtMs: row.crashed_at_ms == null ? null : Number(row.crashed_at_ms),
+      totalBetsCount: Number(row.total_bets_count || 0),
+      totalBetAmount: String(row.total_bet_amount || '0'),
+      tickSequence: Number(row.tick_sequence || 0),
+      serverSeed: String(row.server_seed),
+      serverSeedHash: String(row.server_seed_hash),
+      createdAt: new Date(row.created_at).toISOString(),
+      updatedAt: new Date(row.updated_at).toISOString(),
+    };
+  }
+
+  public async persistAviatorRound(round: AviatorRoundRecord): Promise<void> {
+    if (!this.isReady()) return;
+    await this.getPool().query(
+      `INSERT INTO aviator_rounds (
+        id, round_number, status, multiplier, crash_multiplier, waiting_ends_at_ms,
+        started_at_ms, crashed_at_ms, total_bets_count, total_bet_amount,
+        tick_sequence, server_seed, server_seed_hash, created_at, updated_at
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+      ON CONFLICT (id) DO UPDATE SET
+        status = EXCLUDED.status,
+        multiplier = EXCLUDED.multiplier,
+        waiting_ends_at_ms = EXCLUDED.waiting_ends_at_ms,
+        started_at_ms = EXCLUDED.started_at_ms,
+        crashed_at_ms = EXCLUDED.crashed_at_ms,
+        total_bets_count = EXCLUDED.total_bets_count,
+        total_bet_amount = EXCLUDED.total_bet_amount,
+        tick_sequence = EXCLUDED.tick_sequence,
+        updated_at = EXCLUDED.updated_at`,
+      [
+        round.id, round.roundNumber, round.status, round.multiplier, round.crashMultiplier,
+        round.waitingEndsAtMs, round.startedAtMs, round.crashedAtMs, round.totalBetsCount,
+        round.totalBetAmount, round.tickSequence, round.serverSeed, round.serverSeedHash,
+        round.createdAt, round.updatedAt,
+      ]
+    );
+  }
+
+  public async fetchAviatorBets(roundId?: string): Promise<AviatorBet[]> {
+    if (!this.isReady()) return [];
+    const result = roundId
+      ? await this.getPool().query(
+          `SELECT * FROM aviator_bets WHERE round_id = $1 ORDER BY created_at ASC`,
+          [roundId]
+        )
+      : await this.getPool().query(
+          `SELECT * FROM aviator_bets ORDER BY created_at DESC LIMIT 1000`
+        );
+    return result.rows.map((row: any) => ({
+      id: String(row.id),
+      roundId: String(row.round_id),
+      userId: String(row.user_id),
+      username: String(row.username),
+      betAmount: String(row.bet_amount),
+      autoCashoutMultiplier: row.auto_cashout_multiplier == null ? null : Number(row.auto_cashout_multiplier),
+      cashedOutMultiplier: row.cashed_out_multiplier == null ? null : Number(row.cashed_out_multiplier),
+      winAmount: row.win_amount == null ? null : String(row.win_amount),
+      status: String(row.status) as AviatorBet['status'],
+      createdAt: new Date(row.created_at).toISOString(),
+    }));
+  }
+
+  public async findAviatorBetByIdempotencyKey(key: string): Promise<AviatorBet | null> {
+    if (!this.isReady() || !key) return null;
+    const result = await this.getPool().query(
+      `SELECT * FROM aviator_bets WHERE idempotency_key = $1 LIMIT 1`,
+      [key]
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      id: String(row.id), roundId: String(row.round_id), userId: String(row.user_id),
+      username: String(row.username), betAmount: String(row.bet_amount),
+      autoCashoutMultiplier: row.auto_cashout_multiplier == null ? null : Number(row.auto_cashout_multiplier),
+      cashedOutMultiplier: row.cashed_out_multiplier == null ? null : Number(row.cashed_out_multiplier),
+      winAmount: row.win_amount == null ? null : String(row.win_amount),
+      status: String(row.status) as AviatorBet['status'],
+      createdAt: new Date(row.created_at).toISOString(),
+    };
+  }
+
+  public async fetchLatestAviatorRound(): Promise<AviatorRoundRecord | null> {
+    return this.useHttps() ? this.httpsStore.fetchLatestAviatorRound() : this.pgStore.fetchLatestAviatorRound();
+  }
+
+  public async persistAviatorRound(round: AviatorRoundRecord): Promise<void> {
+    if (this.useHttps()) return this.httpsStore.persistAviatorRound(round);
+    return this.pgStore.persistAviatorRound(round);
+  }
+
+  public async fetchAviatorBets(roundId?: string): Promise<AviatorBet[]> {
+    return this.useHttps() ? this.httpsStore.fetchAviatorBets(roundId) : this.pgStore.fetchAviatorBets(roundId);
+  }
+
+  public async findAviatorBetByIdempotencyKey(key: string): Promise<AviatorBet | null> {
+    return this.useHttps()
+      ? this.httpsStore.findAviatorBetByIdempotencyKey(key)
+      : this.pgStore.findAviatorBetByIdempotencyKey(key);
   }
 
   public async fetchHealthFailures(limit = 100): Promise<HealthFailureRecord[] | null> {
