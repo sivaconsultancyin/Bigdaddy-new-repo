@@ -410,14 +410,15 @@ export class DragonTigerEngine {
 
     // Persist round and every selected outcome in the same database transaction as stake locks.
     const requestKey = params.idempotencyKey || crypto.randomUUID();
+    const requestHash = crypto.createHash('sha256').update(requestKey).digest('hex');
     await this.persistDurableRound('WAITING',true);
     const durableInputs = params.bets.map((bet,index)=>{
       const market=String(bet.type).toLowerCase();
-      const id=`dt-bet-${crypto.createHash('sha256').update(`DRAGON_TIGER:${requestKey}:${index}`).digest('hex').slice(0,32)}`;
+      const id=`dt-bet-${requestHash.slice(0,32)}-${index}`;
       return {
         id,gameId:'game-dragon-tiger',roundId:this.currentRound.id,userId:params.userId,
         sourceWalletId:userWallet.id,escrowWalletId:SYSTEM_WALLETS.DRAGON_TIGER_POOL,
-        amount:String(bet.amount),idempotencyKey:`DRAGON_TIGER:${requestKey}:${index}`,
+        amount:String(bet.amount),idempotencyKey:`DRAGON_TIGER:${requestHash}:${index}`,
         betData:{type:market,username:params.username},workerId:this.durableWorker.id,fencingToken,
       };
     });
