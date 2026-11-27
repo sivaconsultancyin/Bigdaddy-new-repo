@@ -64,10 +64,15 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
     VALUES ('round-1','roulette','ROULETTE',1,'WAITING','{"betting_open":true}');
   `);
 
+  const workerId = 'worker-a';
+  const leaseResult = await pool.query("SELECT acquire_game_worker_lease('roulette',$1,30) AS token",[workerId]);
+  const workerToken = Number(leaseResult.rows[0].token);
+  assert.ok(Number.isSafeInteger(workerToken) && workerToken > 0);
+
   await t.test('bet placement persists debit, escrow, ledger and bet atomically', async () => {
     const result = await pool.query(
-      `SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9) AS result`,
-      ['bet-1','roulette','round-1','user-1','player-1','wallet-system-escrow',30,'bet-key-1',JSON.stringify({selection:'red'})]
+      `SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) AS result`,
+      ['bet-1','roulette','round-1','user-1','player-1','wallet-system-escrow',30,'bet-key-1',JSON.stringify({selection:'red'}),'worker-a',workerToken]
     );
     assert.equal(result.rows[0].result.duplicate, false);
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-1'")).rows[0].balance, '70');
@@ -78,13 +83,13 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
 
   await t.test('same bet retry is idempotent and mismatched reuse is rejected', async () => {
     const duplicate = await pool.query(
-      `SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9) AS result`,
-      ['bet-1','roulette','round-1','user-1','player-1','wallet-system-escrow',30,'bet-key-1',JSON.stringify({selection:'red'})]
+      `SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) AS result`,
+      ['bet-1','roulette','round-1','user-1','player-1','wallet-system-escrow',30,'bet-key-1',JSON.stringify({selection:'red'}),'worker-a',workerToken]
     );
     assert.equal(duplicate.rows[0].result.duplicate, true);
     await assert.rejects(
-      pool.query(`SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-        ['bet-2','roulette','round-1','user-1','player-1','wallet-system-escrow',31,'bet-key-1',JSON.stringify({selection:'black'})]),
+      pool.query(`SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        ['bet-2','roulette','round-1','user-1','player-1','wallet-system-escrow',31,'bet-key-1',JSON.stringify({selection:'black'}),'worker-a',workerToken]),
       /GAME_BET_IDEMPOTENCY_KEY_REUSED/
     );
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-1'")).rows[0].balance, '70');
@@ -92,15 +97,15 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
 
   await t.test('game-pool wallets are accepted for engines that transfer stakes into their pool', async () => {
     const placed = await pool.query(
-      `SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9) AS result`,
-      ['bet-pool-1','roulette','round-1','user-2','player-2','roulette-pool',25,'bet-pool-key-1',JSON.stringify({selection:'black'})]
+      `SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) AS result`,
+      ['bet-pool-1','roulette','round-1','user-2','player-2','roulette-pool',25,'bet-pool-key-1',JSON.stringify({selection:'black'}),'worker-a',workerToken]
     );
     assert.equal(placed.rows[0].result.duplicate, false);
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-2'")).rows[0].balance, '75');
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='roulette-pool'")).rows[0].balance, '125');
     const settled = await pool.query(
-      `SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6) AS result`,
-      ['settlement-pool-1','bet-pool-1','settle-pool-key-1','WON',40,JSON.stringify({result:'black'})]
+      `SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8) AS result`,
+      ['settlement-pool-1','bet-pool-1','settle-pool-key-1','WON',40,JSON.stringify({result:'black'}),'worker-a',workerToken]
     );
     assert.equal(settled.rows[0].result.duplicate, false);
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-2'")).rows[0].balance, '115');
@@ -109,21 +114,21 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
 
   await t.test('settlement is atomic and cannot pay a bet twice', async () => {
     const settled = await pool.query(
-      `SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6) AS result`,
-      ['settlement-1','bet-1','settle-key-1','WON',90,JSON.stringify({result:'red'})]
+      `SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8) AS result`,
+      ['settlement-1','bet-1','settle-key-1','WON',90,JSON.stringify({result:'red'}),'worker-a',workerToken]
     );
     assert.equal(settled.rows[0].result.duplicate, false);
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-1'")).rows[0].balance, '160');
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='wallet-system-escrow'")).rows[0].balance, '0');
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='roulette-pool'")).rows[0].balance, '25');
     const duplicate = await pool.query(
-      `SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6) AS result`,
-      ['settlement-1','bet-1','settle-key-1','WON',90,JSON.stringify({result:'red'})]
+      `SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8) AS result`,
+      ['settlement-1','bet-1','settle-key-1','WON',90,JSON.stringify({result:'red'}),'worker-a',workerToken]
     );
     assert.equal(duplicate.rows[0].result.duplicate, true);
     await assert.rejects(
-      pool.query(`SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6)`,
-        ['settlement-2','bet-1','settle-key-2','WON',90,JSON.stringify({result:'red'})]),
+      pool.query(`SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8)`,
+        ['settlement-2','bet-1','settle-key-2','WON',90,JSON.stringify({result:'red'}),'worker-a',workerToken]),
       /GAME_BET_ALREADY_SETTLED/
     );
     assert.equal((await pool.query("SELECT count(*)::int AS n FROM game_settlements WHERE game_bet_id='bet-1'")).rows[0].n, 1);
@@ -132,12 +137,12 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
 
   await t.test('roulette losing stakes move from shared escrow into its game pool atomically', async () => {
     await pool.query(
-      `SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      ['bet-roulette-loss','roulette','round-1','user-1','player-1','wallet-system-escrow',10,'bet-roulette-loss-key',JSON.stringify({type:'straight',numbers:[4]})]
+      `SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      ['bet-roulette-loss','roulette','round-1','user-1','player-1','wallet-system-escrow',10,'bet-roulette-loss-key',JSON.stringify({type:'straight',numbers:[4]}),'worker-a',workerToken]
     );
     const settled = await pool.query(
-      `SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6) AS result`,
-      ['settlement-roulette-loss','bet-roulette-loss','settle-roulette-loss-key','LOST',0,JSON.stringify({winningNumber:7})]
+      `SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8) AS result`,
+      ['settlement-roulette-loss','bet-roulette-loss','settle-roulette-loss-key','LOST',0,JSON.stringify({winningNumber:7}),'worker-a',workerToken]
     );
     assert.equal(settled.rows[0].result.duplicate, false);
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-1'")).rows[0].balance, '150');
@@ -148,23 +153,23 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
 
   await t.test('concurrent bets cannot overspend the same player wallet', async () => {
     const attempts = await Promise.allSettled([
-      pool.query(`SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-        ['bet-2','roulette','round-1','user-2','player-2','wallet-system-escrow',80,'bet-key-2',JSON.stringify({selection:'odd'})]),
-      pool.query(`SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-        ['bet-3','roulette','round-1','user-2','player-2','wallet-system-escrow',80,'bet-key-3',JSON.stringify({selection:'even'})])
+      pool.query(`SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        ['bet-2','roulette','round-1','user-2','player-2','wallet-system-escrow',80,'bet-key-2',JSON.stringify({selection:'odd'}),'worker-a',workerToken]),
+      pool.query(`SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        ['bet-3','roulette','round-1','user-2','player-2','wallet-system-escrow',80,'bet-key-3',JSON.stringify({selection:'even'}),'worker-a',workerToken])
     ]);
     assert.equal(attempts.filter(x => x.status === 'fulfilled').length, 1);
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-2'")).rows[0].balance, '35');
   });
 
   await t.test('worker lease is exclusive until expiry/release', async () => {
-    const first = await pool.query("SELECT acquire_game_worker_lease('roulette','worker-a',15) AS ok");
-    const second = await pool.query("SELECT acquire_game_worker_lease('roulette','worker-b',15) AS ok");
-    assert.equal(first.rows[0].ok, true);
-    assert.equal(second.rows[0].ok, false);
+    const first = await pool.query("SELECT acquire_game_worker_lease('roulette','worker-a',30) AS token");
+    const second = await pool.query("SELECT acquire_game_worker_lease('roulette','worker-b',30) AS token");
+    assert.equal(Number(first.rows[0].token), workerToken);
+    assert.equal(second.rows[0].token, null);
     const released = await pool.query("SELECT release_game_worker_lease('roulette','worker-a') AS ok");
     assert.equal(released.rows[0].ok, true);
-    const third = await pool.query("SELECT acquire_game_worker_lease('roulette','worker-b',15) AS ok");
-    assert.equal(third.rows[0].ok, true);
+    const third = await pool.query("SELECT acquire_game_worker_lease('roulette','worker-b',30) AS token");
+    assert.equal(Number(third.rows[0].token), workerToken + 1);
   });
 });
