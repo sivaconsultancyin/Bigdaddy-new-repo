@@ -1330,7 +1330,14 @@ export class StorageEngine {
       : `wd-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
     const existingRequest = this.withdrawalRequests.get(requestId);
     if (existingRequest) {
-      if (existingRequest.requesterId !== requester.id || existingRequest.amount !== params.amount) {
+      if (
+        existingRequest.requesterId !== requester.id ||
+        existingRequest.amount !== params.amount ||
+        (existingRequest.upiNumber || '') !== (params.upiNumber || '') ||
+        (existingRequest.upiId || '') !== (params.upiId || '') ||
+        (existingRequest.qrCodeImage || '') !== (params.qrCodeImage || '') ||
+        (existingRequest.note || '') !== (params.note || '')
+      ) {
         throw new Error('IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_WITHDRAWAL');
       }
       return existingRequest;
@@ -1357,7 +1364,19 @@ export class StorageEngine {
       type: TransactionType.WITHDRAWAL_ESCROW_LOCK,
       idempotencyKey: `WD_LOCK_${id}`,
       description: `Withdrawal #${id} tokens locked by ${requester.username} pending Admin approval`,
-      metadata: { withdrawalId: id, requesterId: requester.id, approverId: admin.id, superAdminId: superAdmin.id },
+      metadata: {
+        withdrawalId: id,
+        requesterId: requester.id,
+        approverId: admin.id,
+        superAdminId: superAdmin.id,
+        requestFingerprint: createHash('sha256').update(JSON.stringify({
+          amount: params.amount,
+          upiNumber: params.upiNumber || '',
+          upiId: params.upiId || '',
+          qrCodeImage: params.qrCodeImage || '',
+          note: params.note || '',
+        })).digest('hex'),
+      },
     });
 
     const request: WithdrawalRequest = {
