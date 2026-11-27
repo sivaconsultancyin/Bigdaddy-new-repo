@@ -8,6 +8,8 @@ import {
 } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
 import { backendWalletService } from '../../services/wallet.service';
+import { postgresStore } from '../../db/postgres';
+import { DurableGameWorker } from '../durable-game-worker';
 
 export const RED_NUMBERS = new Set([
   1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36,
@@ -48,6 +50,11 @@ export class RouletteEngine {
   private listeners: Set<RouletteEventListener> = new Set();
   private timer: NodeJS.Timeout | null = null;
   private initialized = false;
+  private readonly durableWorker = new DurableGameWorker('game-roulette', () => this.startBettingPhase(), () => {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    this.clearSimTimeouts();
+  });
   private simBetTimeouts: NodeJS.Timeout[] = [];
   private roundCount = 420;
   private BETTING_DURATION_MS = 14000; // 14 seconds betting countdown
@@ -80,10 +87,10 @@ export class RouletteEngine {
   }
 
   // Start timers only after the database has connected and recovery has run.
-  public initialize(): void {
+  public async initialize(): Promise<void> {
     if (this.initialized) return;
     this.initialized = true;
-    this.startBettingPhase();
+    await this.durableWorker.start();
   }
 
   public subscribe(listener: RouletteEventListener) {
@@ -467,6 +474,7 @@ export class RouletteEngine {
     if (params.idempotencyKey && this.idempotencyResults.has(params.idempotencyKey)) {
       return this.idempotencyResults.get(params.idempotencyKey);
     }
+    const fencingToken = this.durableWorker.token;
 
     // 2. Round phase validation
     if (this.currentRound.status !== RouletteRoundStatus.BETTING) {
@@ -572,24 +580,35 @@ export class RouletteEngine {
       throw new Error(`Insufficient balance: available ${playerBalance}, required ${totalBetBigInt}`);
     }
 
-    // 6. Escrow atomic lock of total bet
-    const lockId = `${this.currentRound.id}-${params.userId}-${Date.now()}`;
-    await backendWalletService.executeTransfer({
-      sourceWalletId: playerWallet.id,
-      targetWalletId: SYSTEM_WALLETS.BET_ESCROW,
-      amount: totalBetBigInt.toString(),
-      type: TransactionType.BET_ESCROW_LOCK,
-      idempotencyKey: params.idempotencyKey ? `ROULETTE_LOCK_${params.idempotencyKey}` : `ROULETTE_LOCK_${lockId}`,
-      description: `European Roulette Round #${this.currentRound.roundNumber} Stake Escrowed`,
-      metadata: { roundId: this.currentRound.id, betCount: normalizedBets.length },
+    // 6. Persist the round and atomically place every selection with its wallet debit.
+    const requestKey = params.idempotencyKey || crypto.randomUUID();
+    await postgresStore.persistGameRound({
+      id: this.currentRound.id,
+      gameId: 'game-roulette',
+      engineKey: 'ROULETTE',
+      roundNumber: this.currentRound.roundNumber,
+      status: 'WAITING',
+      state: { round: this.currentRound, betting_open: true },
+      bettingClosesAt: new Date(this.currentRound.bettingEndsAt).toISOString(),
     });
+    const durableInputs = normalizedBets.map((bet, index) => {
+      const id = bet.id || `roulette-bet-${crypto.createHash('sha256').update(`ROULETTE:${requestKey}:${index}`).digest('hex').slice(0, 32)}`;
+      return {
+        id, gameId: 'game-roulette', roundId: this.currentRound.id, userId: params.userId,
+        sourceWalletId: playerWallet.id, escrowWalletId: SYSTEM_WALLETS.BET_ESCROW,
+        amount: bet.amount, idempotencyKey: `ROULETTE:${requestKey}:${index}`,
+        betData: { type: bet.type, numbers: bet.numbers, username: params.username },
+        workerId: this.durableWorker.id, fencingToken,
+      };
+    });
+    await postgresStore.placeDurableGameBets(durableInputs);
 
     // 7. Store placed bets in current round
     const userBetIds: string[] = this.userBetsMap.get(params.userId) || [];
     const addedBets: RouletteRoundBet[] = [];
 
     for (const b of normalizedBets) {
-      const betId = b.id || `bet-${params.userId}-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+      const betId = durableInputs[addedBets.length].id;
       const roundBet: RouletteRoundBet = {
         id: betId,
         roundId: this.currentRound.id,
