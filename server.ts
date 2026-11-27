@@ -16,6 +16,7 @@ import { healthMonitorRouter } from './backend/src/routes/health-monitor.routes'
 import { mountBackendGameModules, getBackendGameRouters, BACKEND_GAME_MODULES } from './backend/src/games';
 import { recordHealthFailure } from './backend/src/services/health-monitor.service';
 import { postgresStore } from './backend/src/db/postgres';
+import { aviatorEngine } from './backend/src/games/aviator/aviator.engine';
 import { attachRealtimeWebSocketServer } from './backend/src/services/realtime-ws.service';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -107,6 +108,7 @@ function isAllowedCorsOrigin(origin: string, req: express.Request): boolean {
 async function startServer() {
   assertValidConfiguration();
   await db.init();
+  await aviatorEngine.initialize();
 
   const routers = [
     authRouter,
