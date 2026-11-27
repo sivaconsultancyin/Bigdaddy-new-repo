@@ -154,6 +154,11 @@ export class AviatorEngine {
     this.initialized = true;
 
     if (!postgresStore.isConfigured()) {
+      const isProduction =
+        process.env.APP_MODE === 'production' || process.env.NODE_ENV === 'production';
+      if (isProduction) {
+        throw new Error('AVIATOR_PERSISTENCE_REQUIRED: production game rounds must use a durable database');
+      }
       await this.startWaitingPhase();
       return;
     }
