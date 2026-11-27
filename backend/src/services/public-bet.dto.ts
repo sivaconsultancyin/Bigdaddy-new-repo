@@ -25,3 +25,16 @@ export function toPublicBet<T extends PublicBetInput>(bet: T): Partial<T> {
 export function toPublicBets<T extends PublicBetInput>(bets: readonly T[]): Array<Partial<T>> {
   return bets.map(toPublicBet);
 }
+
+/**
+ * Public live-feed sockets support native clients that legitimately omit Origin.
+ * Origin is a browser cross-site control, not authentication; sensitive user data
+ * must remain excluded from every public snapshot regardless of this decision.
+ */
+export function isPublicWebSocketOriginAllowed(
+  origin: string | undefined,
+  hostHeader: string | undefined,
+  isOriginAllowed: (origin: string, hostHeader?: string) => boolean,
+): boolean {
+  return !origin || isOriginAllowed(origin, hostHeader);
+}
