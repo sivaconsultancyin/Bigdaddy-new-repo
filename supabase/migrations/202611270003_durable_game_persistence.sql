@@ -421,6 +421,76 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.persist_game_round_fenced(
+  p_round JSONB,p_worker_id TEXT,p_fencing_token BIGINT
+) RETURNS BOOLEAN
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
+AS $function$
+DECLARE v_game_id TEXT;
+BEGIN
+  v_game_id := p_round->>'gameId';
+  IF p_round IS NULL OR v_game_id IS NULL OR p_round->>'id' IS NULL
+     OR p_worker_id IS NULL OR p_fencing_token IS NULL OR NOT EXISTS (
+       SELECT 1 FROM public.game_worker_leases
+       WHERE lease_key=v_game_id AND worker_id=p_worker_id
+         AND fencing_token=p_fencing_token AND lease_until>NOW()
+     ) THEN
+    RAISE EXCEPTION 'GAME_WORKER_FENCE_REJECTED' USING ERRCODE = 'P0001';
+  END IF;
+  INSERT INTO public.game_rounds
+    (id,game_id,engine_key,round_number,status,state,starts_at,betting_closes_at,ends_at,updated_at)
+  VALUES (
+    p_round->>'id',v_game_id,p_round->>'engineKey',(p_round->>'roundNumber')::BIGINT,
+    p_round->>'status',COALESCE(p_round->'state','{}'::jsonb),
+    NULLIF(p_round->>'startsAt','')::timestamptz,
+    NULLIF(p_round->>'bettingClosesAt','')::timestamptz,
+    NULLIF(p_round->>'endsAt','')::timestamptz,
+    COALESCE(NULLIF(p_round->>'updatedAt','')::timestamptz,NOW())
+  )
+  ON CONFLICT (id) DO UPDATE SET
+    status=EXCLUDED.status,state=EXCLUDED.state,starts_at=EXCLUDED.starts_at,
+    betting_closes_at=EXCLUDED.betting_closes_at,ends_at=EXCLUDED.ends_at,
+    updated_at=GREATEST(public.game_rounds.updated_at,EXCLUDED.updated_at);
+  RETURN TRUE;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.persist_aviator_round_fenced(
+  p_round JSONB,p_worker_id TEXT,p_fencing_token BIGINT
+) RETURNS BOOLEAN
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
+AS $function$
+BEGIN
+  IF p_round IS NULL OR p_round->>'id' IS NULL OR p_worker_id IS NULL OR p_fencing_token IS NULL
+     OR NOT EXISTS (
+       SELECT 1 FROM public.game_worker_leases
+       WHERE lease_key='game-aviator' AND worker_id=p_worker_id
+         AND fencing_token=p_fencing_token AND lease_until>NOW()
+     ) THEN
+    RAISE EXCEPTION 'GAME_WORKER_FENCE_REJECTED' USING ERRCODE = 'P0001';
+  END IF;
+  INSERT INTO public.aviator_rounds(
+    id,round_number,status,multiplier,crash_multiplier,waiting_ends_at_ms,started_at_ms,
+    crashed_at_ms,total_bets_count,total_bet_amount,tick_sequence,server_seed,server_seed_hash,created_at,updated_at
+  ) VALUES(
+    p_round->>'id',(p_round->>'roundNumber')::BIGINT,p_round->>'status',
+    (p_round->>'multiplier')::NUMERIC,(p_round->>'crashMultiplier')::NUMERIC,
+    NULLIF(p_round->>'waitingEndsAtMs','')::BIGINT,NULLIF(p_round->>'startedAtMs','')::BIGINT,
+    NULLIF(p_round->>'crashedAtMs','')::BIGINT,(p_round->>'totalBetsCount')::INTEGER,
+    COALESCE(p_round->>'totalBetAmount','0')::NUMERIC,(p_round->>'tickSequence')::BIGINT,
+    p_round->>'serverSeed',p_round->>'serverSeedHash',
+    COALESCE(NULLIF(p_round->>'createdAt','')::timestamptz,NOW()),
+    COALESCE(NULLIF(p_round->>'updatedAt','')::timestamptz,NOW())
+  )
+  ON CONFLICT(id) DO UPDATE SET
+    status=EXCLUDED.status,multiplier=EXCLUDED.multiplier,waiting_ends_at_ms=EXCLUDED.waiting_ends_at_ms,
+    started_at_ms=EXCLUDED.started_at_ms,crashed_at_ms=EXCLUDED.crashed_at_ms,
+    total_bets_count=EXCLUDED.total_bets_count,total_bet_amount=EXCLUDED.total_bet_amount,
+    tick_sequence=EXCLUDED.tick_sequence,updated_at=EXCLUDED.updated_at;
+  RETURN TRUE;
+END;
+$function$;
+
 REVOKE ALL ON FUNCTION public.persist_aviator_round_fenced(JSONB,TEXT,BIGINT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.persist_aviator_round_fenced(JSONB,TEXT,BIGINT) TO service_role;
 REVOKE ALL ON FUNCTION public.persist_game_round_fenced(JSONB,TEXT,BIGINT) FROM PUBLIC, anon, authenticated;
