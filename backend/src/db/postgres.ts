@@ -1181,18 +1181,11 @@ class SupabasePostgresStore {
     };
   }
 
-  public async persistGameRound(round: DurableGameRoundRecord): Promise<void> {
+  public async persistGameRound(round: DurableGameRoundRecord, workerId: string, fencingToken: number): Promise<void> {
     if (!this.isReady()) throw new Error('GAME_DATABASE_NOT_READY');
     await this.getPool().query(
-      `INSERT INTO public.game_rounds
-        (id,game_id,engine_key,round_number,status,state,starts_at,betting_closes_at,ends_at,updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,COALESCE($10::timestamptz,NOW()))
-       ON CONFLICT (id) DO UPDATE SET
-         status=EXCLUDED.status,state=EXCLUDED.state,starts_at=EXCLUDED.starts_at,
-         betting_closes_at=EXCLUDED.betting_closes_at,ends_at=EXCLUDED.ends_at,updated_at=EXCLUDED.updated_at
-       WHERE public.game_rounds.updated_at <= EXCLUDED.updated_at`,
-      [round.id,round.gameId,round.engineKey,round.roundNumber,round.status,JSON.stringify(round.state),
-       round.startsAt ?? null,round.bettingClosesAt ?? null,round.endsAt ?? null,round.updatedAt ?? null]
+      `SELECT public.persist_game_round_fenced($1::jsonb,$2,$3)`,
+      [JSON.stringify(round),workerId,fencingToken]
     );
   }
 
@@ -1461,9 +1454,9 @@ class UnifiedSupabaseStore {
     return this.pgStore.persistHealthFailure(event);
   }
 
-  public async persistGameRound(round: DurableGameRoundRecord): Promise<void> {
-    if (this.useHttps()) return this.httpsStore.persistGameRound(round);
-    return this.pgStore.persistGameRound(round);
+  public async persistGameRound(round: DurableGameRoundRecord, workerId: string, fencingToken: number): Promise<void> {
+    if (this.useHttps()) return this.httpsStore.persistGameRound(round,workerId,fencingToken);
+    return this.pgStore.persistGameRound(round,workerId,fencingToken);
   }
   public async fetchLatestGameRound(gameId: string): Promise<DurableGameRoundRecord | null> {
     return this.useHttps() ? this.httpsStore.fetchLatestGameRound(gameId) : this.pgStore.fetchLatestGameRound(gameId);
