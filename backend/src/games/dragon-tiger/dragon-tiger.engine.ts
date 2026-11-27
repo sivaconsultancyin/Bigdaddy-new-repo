@@ -74,6 +74,10 @@ export class DragonTigerEngine {
     await this.durableWorker.start();
   }
 
+  public async shutdown(): Promise<void> {
+    await this.durableWorker.stop();
+  }
+
   public subscribe(listener: DragonTigerEventListener) {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
