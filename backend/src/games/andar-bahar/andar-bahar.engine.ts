@@ -545,14 +545,15 @@ export class AndarBaharEngine {
 
     // Persist round and every selection with its stake lock in one PostgreSQL transaction.
     const requestKey = params.idempotencyKey || crypto.randomUUID();
+    const requestHash = crypto.createHash('sha256').update(requestKey).digest('hex');
     await this.persistDurableRound('WAITING',true);
     const durableInputs = params.bets.map((bet,index)=>{
       const market=String(bet.type || '').trim().toLowerCase();
-      const id=`ab-bet-${crypto.createHash('sha256').update(`ANDAR_BAHAR:${requestKey}:${index}`).digest('hex').slice(0,32)}`;
+      const id=`ab-bet-${requestHash.slice(0,32)}-${index}`;
       return {
         id,gameId:'game-andar-bahar',roundId:this.currentRound.id,userId:params.userId,
         sourceWalletId:userWallet.id,escrowWalletId:SYSTEM_WALLETS.ANDAR_BAHAR_POOL,
-        amount:String(bet.amount),idempotencyKey:`ANDAR_BAHAR:${requestKey}:${index}`,
+        amount:String(bet.amount),idempotencyKey:`ANDAR_BAHAR:${requestHash}:${index}`,
         betData:{type:market,username:params.username},workerId:this.durableWorker.id,fencingToken,
       };
     });
