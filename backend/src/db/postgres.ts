@@ -118,6 +118,24 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_users_referred_by ON users (referred_by) WHERE referred_by IS NOT NULL`,
   `CREATE INDEX IF NOT EXISTS idx_users_referral_code ON users (referral_code) WHERE referral_code IS NOT NULL`,
   `CREATE INDEX IF NOT EXISTS idx_users_created_at ON users (created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS aviator_rounds (
+    id TEXT PRIMARY KEY,
+    round_number BIGINT NOT NULL UNIQUE,
+    status TEXT NOT NULL CHECK (status IN ('WAITING','RUNNING','CRASHED','SETTLED')),
+    multiplier NUMERIC(10,2) NOT NULL DEFAULT 1.0,
+    crash_multiplier NUMERIC(10,2) NOT NULL,
+    waiting_ends_at_ms BIGINT,
+    started_at_ms BIGINT,
+    crashed_at_ms BIGINT,
+    total_bets_count INTEGER NOT NULL DEFAULT 0,
+    total_bet_amount NUMERIC(30,0) NOT NULL DEFAULT 0,
+    tick_sequence BIGINT NOT NULL DEFAULT 0,
+    server_seed TEXT NOT NULL,
+    server_seed_hash TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_aviator_rounds_status_number ON aviator_rounds(status, round_number DESC)`,
   `CREATE TABLE IF NOT EXISTS wallets (
     id TEXT PRIMARY KEY,
     user_id TEXT UNIQUE,
@@ -395,6 +413,7 @@ const SCHEMA_STATEMENTS = [
   ALTER TABLE public.users VALIDATE CONSTRAINT users_parent_user_fk;
 
   ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE public.aviator_rounds ENABLE ROW LEVEL SECURITY;
   ALTER TABLE public.wallets ENABLE ROW LEVEL SECURITY;
   ALTER TABLE public.wallet_transactions ENABLE ROW LEVEL SECURITY;
   ALTER TABLE public.aviator_bets ENABLE ROW LEVEL SECURITY;
