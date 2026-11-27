@@ -3,7 +3,8 @@ import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { UserRole } from '../../../shared/src/types';
 import { db, StorageEngine } from './storage';
-import { postgresStore, SupabaseHttpsStore } from './postgres';
+import { postgresStore } from './postgres';
+import { SupabaseHttpsStore } from './supabase-https';
 
 test('Owner user listing never returns password hashes', () => {
   const owner = db.getAllUsers().find((user) => user.role === UserRole.OWNER);
