@@ -193,7 +193,7 @@ export class RouletteEngine {
       },
       bettingClosesAt:new Date(this.currentRound.bettingEndsAt).toISOString(),
       endsAt:this.currentRound.spinEndsAt == null ? null : new Date(this.currentRound.spinEndsAt).toISOString(),
-    });
+    },this.durableWorker.id,this.durableWorker.token);
   }
 
   private async initializeDurableRound(): Promise<void> {
@@ -626,15 +626,7 @@ export class RouletteEngine {
 
     // 6. Persist the round and atomically place every selection with its wallet debit.
     const requestKey = params.idempotencyKey || crypto.randomUUID();
-    await postgresStore.persistGameRound({
-      id: this.currentRound.id,
-      gameId: 'game-roulette',
-      engineKey: 'ROULETTE',
-      roundNumber: this.currentRound.roundNumber,
-      status: 'WAITING',
-      state: { round: this.currentRound, betting_open: true },
-      bettingClosesAt: new Date(this.currentRound.bettingEndsAt).toISOString(),
-    });
+    await this.persistDurableRound('WAITING',true);
     const durableInputs = normalizedBets.map((bet, index) => {
       const id = bet.id || `roulette-bet-${crypto.createHash('sha256').update(`ROULETTE:${requestKey}:${index}`).digest('hex').slice(0, 32)}`;
       return {
