@@ -714,7 +714,7 @@ export class StorageEngine {
   // --- ATOMIC TRANSFERS & DOUBLE-ENTRY LEDGER ---
 
   public async executeTransferAtomic(params: {
-    sourceWalletId: string | null;
+    sourceWalletId: string;
     targetWalletId: string;
     amount: string;
     type: TransactionType;
