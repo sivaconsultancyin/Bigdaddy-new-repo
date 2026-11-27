@@ -30,6 +30,7 @@ export class AndarBaharEngine {
   private history: AndarBaharHistoryItem[] = [];
   private listeners: Set<AndarBaharEventListener> = new Set();
   private timer: NodeJS.Timeout | null = null;
+  private initialized = false;
   private dealTimer: NodeJS.Timeout | null = null;
   private simBetTimeouts: NodeJS.Timeout[] = [];
   private roundCount = 301;
@@ -82,7 +83,12 @@ export class AndarBaharEngine {
       baharBetAmount: '0',
     };
 
-    // Boot continuous round ticker
+  }
+
+  // Start timers only after the database has connected and recovery has run.
+  public initialize(): void {
+    if (this.initialized) return;
+    this.initialized = true;
     this.startBettingPhase();
   }
 
