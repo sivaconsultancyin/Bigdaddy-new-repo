@@ -1111,30 +1111,11 @@ class SupabasePostgresStore {
     };
   }
 
-  public async persistAviatorRound(round: AviatorRoundRecord): Promise<void> {
-    if (!this.isReady()) return;
+  public async persistAviatorRound(round: AviatorRoundRecord, workerId: string, fencingToken: number): Promise<void> {
+    if (!this.isReady()) throw new Error('AVIATOR_DATABASE_NOT_READY');
     await this.getPool().query(
-      `INSERT INTO aviator_rounds (
-        id, round_number, status, multiplier, crash_multiplier, waiting_ends_at_ms,
-        started_at_ms, crashed_at_ms, total_bets_count, total_bet_amount,
-        tick_sequence, server_seed, server_seed_hash, created_at, updated_at
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
-      ON CONFLICT (id) DO UPDATE SET
-        status = EXCLUDED.status,
-        multiplier = EXCLUDED.multiplier,
-        waiting_ends_at_ms = EXCLUDED.waiting_ends_at_ms,
-        started_at_ms = EXCLUDED.started_at_ms,
-        crashed_at_ms = EXCLUDED.crashed_at_ms,
-        total_bets_count = EXCLUDED.total_bets_count,
-        total_bet_amount = EXCLUDED.total_bet_amount,
-        tick_sequence = EXCLUDED.tick_sequence,
-        updated_at = EXCLUDED.updated_at`,
-      [
-        round.id, round.roundNumber, round.status, round.multiplier, round.crashMultiplier,
-        round.waitingEndsAtMs, round.startedAtMs, round.crashedAtMs, round.totalBetsCount,
-        round.totalBetAmount, round.tickSequence, round.serverSeed, round.serverSeedHash,
-        round.createdAt, round.updatedAt,
-      ]
+      `SELECT public.persist_aviator_round_fenced($1::jsonb,$2,$3)`,
+      [JSON.stringify(round),workerId,fencingToken]
     );
   }
 
@@ -1379,9 +1360,9 @@ class UnifiedSupabaseStore {
     return this.useHttps() ? this.httpsStore.fetchLatestAviatorRound() : this.pgStore.fetchLatestAviatorRound();
   }
 
-  public async persistAviatorRound(round: AviatorRoundRecord): Promise<void> {
-    if (this.useHttps()) return this.httpsStore.persistAviatorRound(round);
-    return this.pgStore.persistAviatorRound(round);
+  public async persistAviatorRound(round: AviatorRoundRecord, workerId: string, fencingToken: number): Promise<void> {
+    if (this.useHttps()) return this.httpsStore.persistAviatorRound(round,workerId,fencingToken);
+    return this.pgStore.persistAviatorRound(round,workerId,fencingToken);
   }
 
   public async fetchAviatorBets(roundId?: string): Promise<AviatorBet[]> {
