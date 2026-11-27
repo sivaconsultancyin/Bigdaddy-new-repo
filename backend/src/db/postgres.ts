@@ -1,6 +1,7 @@
 import { Pool, PoolClient } from 'pg';
 import {
   AuditLog,
+  AviatorBet,
   GameInfo,
   LedgerEntry,
   TokenRequest,
@@ -61,6 +62,24 @@ export interface StorageSnapshot {
   auditLogs: AuditLog[];
 }
 
+export interface AviatorRoundRecord {
+  id: string;
+  roundNumber: number;
+  status: string;
+  multiplier: number;
+  crashMultiplier: number;
+  waitingEndsAtMs: number | null;
+  startedAtMs: number | null;
+  crashedAtMs: number | null;
+  totalBetsCount: number;
+  totalBetAmount: string;
+  tickSequence: number;
+  serverSeed: string;
+  serverSeedHash: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface HealthFailureRecord {
   id: string;
   occurredAt: string;
@@ -118,6 +137,24 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_users_referred_by ON users (referred_by) WHERE referred_by IS NOT NULL`,
   `CREATE INDEX IF NOT EXISTS idx_users_referral_code ON users (referral_code) WHERE referral_code IS NOT NULL`,
   `CREATE INDEX IF NOT EXISTS idx_users_created_at ON users (created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS aviator_rounds (
+    id TEXT PRIMARY KEY,
+    round_number BIGINT NOT NULL UNIQUE,
+    status TEXT NOT NULL CHECK (status IN ('WAITING','RUNNING','CRASHED','SETTLED')),
+    multiplier NUMERIC(10,2) NOT NULL DEFAULT 1.0,
+    crash_multiplier NUMERIC(10,2) NOT NULL,
+    waiting_ends_at_ms BIGINT,
+    started_at_ms BIGINT,
+    crashed_at_ms BIGINT,
+    total_bets_count INTEGER NOT NULL DEFAULT 0,
+    total_bet_amount NUMERIC(30,0) NOT NULL DEFAULT 0,
+    tick_sequence BIGINT NOT NULL DEFAULT 0,
+    server_seed TEXT NOT NULL,
+    server_seed_hash TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_aviator_rounds_status_number ON aviator_rounds(status, round_number DESC)`,
   `CREATE TABLE IF NOT EXISTS wallets (
     id TEXT PRIMARY KEY,
     user_id TEXT UNIQUE,
@@ -148,6 +185,25 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_wallet_transactions_source_wallet ON wallet_transactions (source_wallet_id, created_at DESC) WHERE source_wallet_id IS NOT NULL`,
   `CREATE INDEX IF NOT EXISTS idx_wallet_transactions_target_wallet ON wallet_transactions (target_wallet_id, created_at DESC) WHERE target_wallet_id IS NOT NULL`,
   `CREATE INDEX IF NOT EXISTS idx_wallet_transactions_win_payout_target ON wallet_transactions (target_wallet_id, amount) WHERE type = 'BET_WIN_PAYOUT'`,
+  `CREATE TABLE IF NOT EXISTS aviator_bets (
+    id TEXT PRIMARY KEY,
+    round_id TEXT NOT NULL REFERENCES aviator_rounds(id) ON DELETE RESTRICT,
+    round_number BIGINT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    username TEXT NOT NULL,
+    bet_amount NUMERIC(30,0) NOT NULL CHECK (bet_amount > 0),
+    auto_cashout_multiplier NUMERIC(10,2),
+    cashed_out_multiplier NUMERIC(10,2),
+    win_amount NUMERIC(30,0),
+    status TEXT NOT NULL CHECK (status IN ('PENDING','WON','LOST','CANCELLED')),
+    idempotency_key TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    settled_at TIMESTAMPTZ
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_aviator_bets_idempotency_key ON aviator_bets(idempotency_key) WHERE idempotency_key IS NOT NULL`,
+  `CREATE INDEX IF NOT EXISTS idx_aviator_bets_round_status ON aviator_bets(round_id, status, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_aviator_bets_user_created ON aviator_bets(user_id, created_at DESC)`,
   `CREATE TABLE IF NOT EXISTS ledger_entries (
     id TEXT PRIMARY KEY,
     transaction_id TEXT NOT NULL,
@@ -376,8 +432,10 @@ const SCHEMA_STATEMENTS = [
   ALTER TABLE public.users VALIDATE CONSTRAINT users_parent_user_fk;
 
   ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE public.aviator_rounds ENABLE ROW LEVEL SECURITY;
   ALTER TABLE public.wallets ENABLE ROW LEVEL SECURITY;
   ALTER TABLE public.wallet_transactions ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE public.aviator_bets ENABLE ROW LEVEL SECURITY;
   ALTER TABLE public.ledger_entries ENABLE ROW LEVEL SECURITY;
   ALTER TABLE public.token_requests ENABLE ROW LEVEL SECURITY;
   ALTER TABLE public.withdrawal_requests ENABLE ROW LEVEL SECURITY;
@@ -979,6 +1037,112 @@ class SupabasePostgresStore {
     });
   }
 
+  public async assertAviatorSchemaVersion(): Promise<void> {
+    if (!this.isReady()) throw new Error('AVIATOR_DATABASE_NOT_READY');
+    const result = await this.getPool().query(
+      `SELECT version FROM aviator_schema_version WHERE component = 'durable_recovery' LIMIT 1`
+    );
+    if (Number(result.rows[0]?.version || 0) < 1) {
+      throw new Error('AVIATOR_DURABLE_RECOVERY_MIGRATION_REQUIRED: apply 202611270002_aviator_durable_recovery.sql');
+    }
+  }
+
+  public async fetchLatestAviatorRound(): Promise<AviatorRoundRecord | null> {
+    if (!this.isReady()) return null;
+    const result = await this.getPool().query(
+      `SELECT * FROM aviator_rounds ORDER BY round_number DESC LIMIT 1`
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      id: String(row.id),
+      roundNumber: Number(row.round_number),
+      status: String(row.status),
+      multiplier: Number(row.multiplier),
+      crashMultiplier: Number(row.crash_multiplier),
+      waitingEndsAtMs: row.waiting_ends_at_ms == null ? null : Number(row.waiting_ends_at_ms),
+      startedAtMs: row.started_at_ms == null ? null : Number(row.started_at_ms),
+      crashedAtMs: row.crashed_at_ms == null ? null : Number(row.crashed_at_ms),
+      totalBetsCount: Number(row.total_bets_count || 0),
+      totalBetAmount: String(row.total_bet_amount || '0'),
+      tickSequence: Number(row.tick_sequence || 0),
+      serverSeed: String(row.server_seed),
+      serverSeedHash: String(row.server_seed_hash),
+      createdAt: new Date(row.created_at).toISOString(),
+      updatedAt: new Date(row.updated_at).toISOString(),
+    };
+  }
+
+  public async persistAviatorRound(round: AviatorRoundRecord): Promise<void> {
+    if (!this.isReady()) return;
+    await this.getPool().query(
+      `INSERT INTO aviator_rounds (
+        id, round_number, status, multiplier, crash_multiplier, waiting_ends_at_ms,
+        started_at_ms, crashed_at_ms, total_bets_count, total_bet_amount,
+        tick_sequence, server_seed, server_seed_hash, created_at, updated_at
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+      ON CONFLICT (id) DO UPDATE SET
+        status = EXCLUDED.status,
+        multiplier = EXCLUDED.multiplier,
+        waiting_ends_at_ms = EXCLUDED.waiting_ends_at_ms,
+        started_at_ms = EXCLUDED.started_at_ms,
+        crashed_at_ms = EXCLUDED.crashed_at_ms,
+        total_bets_count = EXCLUDED.total_bets_count,
+        total_bet_amount = EXCLUDED.total_bet_amount,
+        tick_sequence = EXCLUDED.tick_sequence,
+        updated_at = EXCLUDED.updated_at`,
+      [
+        round.id, round.roundNumber, round.status, round.multiplier, round.crashMultiplier,
+        round.waitingEndsAtMs, round.startedAtMs, round.crashedAtMs, round.totalBetsCount,
+        round.totalBetAmount, round.tickSequence, round.serverSeed, round.serverSeedHash,
+        round.createdAt, round.updatedAt,
+      ]
+    );
+  }
+
+  public async fetchAviatorBets(roundId?: string): Promise<AviatorBet[]> {
+    if (!this.isReady()) return [];
+    const result = roundId
+      ? await this.getPool().query(
+          `SELECT * FROM aviator_bets WHERE round_id = $1 ORDER BY created_at ASC`,
+          [roundId]
+        )
+      : await this.getPool().query(
+          `SELECT * FROM aviator_bets ORDER BY created_at DESC LIMIT 1000`
+        );
+    return result.rows.map((row: any) => ({
+      id: String(row.id),
+      roundId: String(row.round_id),
+      userId: String(row.user_id),
+      username: String(row.username),
+      betAmount: String(row.bet_amount),
+      autoCashoutMultiplier: row.auto_cashout_multiplier == null ? null : Number(row.auto_cashout_multiplier),
+      cashedOutMultiplier: row.cashed_out_multiplier == null ? null : Number(row.cashed_out_multiplier),
+      winAmount: row.win_amount == null ? null : String(row.win_amount),
+      status: String(row.status) as AviatorBet['status'],
+      createdAt: new Date(row.created_at).toISOString(),
+    }));
+  }
+
+  public async findAviatorBetByIdempotencyKey(key: string): Promise<AviatorBet | null> {
+    if (!this.isReady() || !key) return null;
+    const result = await this.getPool().query(
+      `SELECT * FROM aviator_bets WHERE idempotency_key = $1 LIMIT 1`,
+      [key]
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      id: String(row.id), roundId: String(row.round_id), userId: String(row.user_id),
+      username: String(row.username), betAmount: String(row.bet_amount),
+      autoCashoutMultiplier: row.auto_cashout_multiplier == null ? null : Number(row.auto_cashout_multiplier),
+      cashedOutMultiplier: row.cashed_out_multiplier == null ? null : Number(row.cashed_out_multiplier),
+      winAmount: row.win_amount == null ? null : String(row.win_amount),
+      status: String(row.status) as AviatorBet['status'],
+      createdAt: new Date(row.created_at).toISOString(),
+    };
+  }
+
   public async fetchHealthFailures(limit = 100): Promise<HealthFailureRecord[] | null> {
     if (!this.isReady()) return null;
     try {
@@ -1076,6 +1240,30 @@ class UnifiedSupabaseStore {
   public async executeAtomicTransfer(params: AtomicWalletTransferInput): Promise<AtomicWalletTransferResult> {
     if (this.useHttps()) return this.httpsStore.executeAtomicTransfer(params);
     return this.pgStore.executeAtomicTransfer(params);
+  }
+
+  public async assertAviatorSchemaVersion(): Promise<void> {
+    if (this.useHttps()) return this.httpsStore.assertAviatorSchemaVersion();
+    return this.pgStore.assertAviatorSchemaVersion();
+  }
+
+  public async fetchLatestAviatorRound(): Promise<AviatorRoundRecord | null> {
+    return this.useHttps() ? this.httpsStore.fetchLatestAviatorRound() : this.pgStore.fetchLatestAviatorRound();
+  }
+
+  public async persistAviatorRound(round: AviatorRoundRecord): Promise<void> {
+    if (this.useHttps()) return this.httpsStore.persistAviatorRound(round);
+    return this.pgStore.persistAviatorRound(round);
+  }
+
+  public async fetchAviatorBets(roundId?: string): Promise<AviatorBet[]> {
+    return this.useHttps() ? this.httpsStore.fetchAviatorBets(roundId) : this.pgStore.fetchAviatorBets(roundId);
+  }
+
+  public async findAviatorBetByIdempotencyKey(key: string): Promise<AviatorBet | null> {
+    return this.useHttps()
+      ? this.httpsStore.findAviatorBetByIdempotencyKey(key)
+      : this.pgStore.findAviatorBetByIdempotencyKey(key);
   }
 
   public persistTransfer(params: {

@@ -1,5 +1,6 @@
 import {
   AuditLog,
+  AviatorBet,
   GameInfo,
   LedgerEntry,
   TokenRequest,
@@ -34,6 +35,7 @@ import type {
   ReferralCodeRecord,
   StorageSnapshot,
   StoredUserRecord,
+  AviatorRoundRecord,
 } from './postgres';
 
 export interface SupabaseHttpsCredentials {
@@ -576,6 +578,79 @@ export class SupabaseHttpsStore {
         'ignore-duplicates'
       );
     });
+  }
+
+  public async assertAviatorSchemaVersion(): Promise<void> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const rows = await this.request<any[]>(
+      'GET',
+      'aviator_schema_version?select=version&component=eq.durable_recovery&limit=1'
+    );
+    if (!Array.isArray(rows) || Number(rows[0]?.version || 0) < 1) {
+      throw new Error('AVIATOR_DURABLE_RECOVERY_MIGRATION_REQUIRED: apply 202611270002_aviator_durable_recovery.sql');
+    }
+  }
+
+  public async fetchLatestAviatorRound(): Promise<AviatorRoundRecord | null> {
+    if (!this.isReady()) return null;
+    const rows = await this.request<any[]>('GET', 'aviator_rounds?select=*&order=round_number.desc&limit=1');
+    const row = Array.isArray(rows) ? rows[0] : null;
+    if (!row) return null;
+    return {
+      id: String(row.id), roundNumber: Number(row.round_number), status: String(row.status),
+      multiplier: Number(row.multiplier), crashMultiplier: Number(row.crash_multiplier),
+      waitingEndsAtMs: row.waiting_ends_at_ms == null ? null : Number(row.waiting_ends_at_ms),
+      startedAtMs: row.started_at_ms == null ? null : Number(row.started_at_ms),
+      crashedAtMs: row.crashed_at_ms == null ? null : Number(row.crashed_at_ms),
+      totalBetsCount: Number(row.total_bets_count || 0), totalBetAmount: String(row.total_bet_amount || '0'),
+      tickSequence: Number(row.tick_sequence || 0), serverSeed: String(row.server_seed),
+      serverSeedHash: String(row.server_seed_hash), createdAt: new Date(row.created_at).toISOString(),
+      updatedAt: new Date(row.updated_at).toISOString(),
+    };
+  }
+
+  public async persistAviatorRound(round: AviatorRoundRecord): Promise<void> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY: cannot persist Aviator round');
+    await this.request('POST', 'aviator_rounds?on_conflict=id', {
+      body: {
+        id: round.id, round_number: round.roundNumber, status: round.status,
+        multiplier: round.multiplier, crash_multiplier: round.crashMultiplier,
+        waiting_ends_at_ms: round.waitingEndsAtMs, started_at_ms: round.startedAtMs,
+        crashed_at_ms: round.crashedAtMs, total_bets_count: round.totalBetsCount,
+        total_bet_amount: round.totalBetAmount, tick_sequence: round.tickSequence,
+        server_seed: round.serverSeed, server_seed_hash: round.serverSeedHash,
+        created_at: round.createdAt, updated_at: round.updatedAt,
+      },
+      prefer: 'resolution=merge-duplicates,return=minimal',
+    });
+  }
+
+  private mapAviatorBetRow(row: any): AviatorBet {
+    return {
+      id: String(row.id), roundId: String(row.round_id), userId: String(row.user_id),
+      username: String(row.username), betAmount: String(row.bet_amount),
+      autoCashoutMultiplier: row.auto_cashout_multiplier == null ? null : Number(row.auto_cashout_multiplier),
+      cashedOutMultiplier: row.cashed_out_multiplier == null ? null : Number(row.cashed_out_multiplier),
+      winAmount: row.win_amount == null ? null : String(row.win_amount),
+      status: String(row.status) as AviatorBet['status'],
+      createdAt: new Date(row.created_at).toISOString(),
+    };
+  }
+
+  public async fetchAviatorBets(roundId?: string): Promise<AviatorBet[]> {
+    if (!this.isReady()) return [];
+    const filter = roundId ? `&round_id=eq.${encodeURIComponent(roundId)}` : '';
+    const rows = await this.selectAll('aviator_bets', `select=*&order=created_at.asc${filter}`);
+    return rows.map((row) => this.mapAviatorBetRow(row));
+  }
+
+  public async findAviatorBetByIdempotencyKey(key: string): Promise<AviatorBet | null> {
+    if (!this.isReady() || !key) return null;
+    const rows = await this.request<any[]>(
+      'GET',
+      `aviator_bets?select=*&idempotency_key=eq.${encodeURIComponent(key)}&limit=1`
+    );
+    return Array.isArray(rows) && rows[0] ? this.mapAviatorBetRow(rows[0]) : null;
   }
 
   public async fetchHealthFailures(limit = 100): Promise<HealthFailureRecord[] | null> {
