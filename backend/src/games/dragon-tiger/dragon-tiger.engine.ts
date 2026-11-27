@@ -222,28 +222,23 @@ export class DragonTigerEngine {
           payout: bet.payout,
         });
 
-        // Atomic payout from DRAGON_TIGER_POOL to human player wallet
-        if (!bet.userId.startsWith('sim-')) {
-          const userWallet = await backendWalletService.getWalletByUserId(bet.userId, UserRole.PLAYER).catch(() => null);
-          if (userWallet && poolWallet) {
-            try {
-              await backendWalletService.executeTransfer({
-                sourceWalletId: SYSTEM_WALLETS.DRAGON_TIGER_POOL,
-                targetWalletId: userWallet.id,
-                amount: payoutNum.toString(),
-                type: TransactionType.BET_WIN_PAYOUT,
-                idempotencyKey: `dt-win-${this.currentRound.id}-${bet.id}`,
-                description: `Dragon Tiger Win - Round #${this.currentRound.roundNumber} on ${bet.type.toUpperCase()}`,
-                metadata: { roundNumber: this.currentRound.roundNumber, betType: bet.type, multiplier },
-              });
-            } catch (err: any) {
-              console.error('Dragon Tiger win transfer error:', err);
-            }
-          }
-        }
       } else {
         bet.payout = '0';
         bet.profit = `-${bet.amount}`;
+      }
+
+      if (!bet.userId.startsWith('sim-')) {
+        try {
+          await postgresStore.settleDurableGameBet({
+            id:`dragon-tiger-settlement-${bet.id}`,betId:bet.id,
+            idempotencyKey:`DRAGON_TIGER_SETTLE:${bet.id}`,
+            outcome:won ? 'WON' : 'LOST',payout:bet.payout || '0',
+            resultData:{winner:this.roundWinner,dragonCard:this.dragonCard,tigerCard:this.tigerCard,roundNumber:this.currentRound.roundNumber},
+            workerId:this.durableWorker.id,fencingToken:this.durableWorker.token,
+          });
+        } catch (err) {
+          console.error('Dragon Tiger durable bet settlement failed:',err);
+        }
       }
     }
 
