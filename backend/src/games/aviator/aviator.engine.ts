@@ -408,16 +408,7 @@ export class AviatorEngine {
     const betId = `aviator-bet-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
     const txKey = params.idempotencyKey ? `AVIATOR_LOCK_${params.idempotencyKey}` : `AVIATOR_LOCK_${betId}`;
 
-    await backendWalletService.executeTransfer({
-      sourceWalletId: playerWallet.id,
-      targetWalletId: SYSTEM_WALLETS.BET_ESCROW,
-      amount: amt.toString(),
-      type: TransactionType.BET_ESCROW_LOCK,
-      idempotencyKey: txKey,
-      description: `Aviator Round #${this.currentRound.roundNumber} Stake Escrowed`,
-      metadata: { roundId: this.currentRound.id, betId },
-    });
-
+    const createdAt = new Date().toISOString();
     const bet: AviatorBet = {
       id: betId,
       roundId: this.currentRound.id,
@@ -428,8 +419,33 @@ export class AviatorEngine {
       cashedOutMultiplier: null,
       winAmount: null,
       status: BetStatus.PENDING,
-      createdAt: new Date().toISOString(),
+      createdAt,
     };
+
+    await backendWalletService.executeTransfer({
+      sourceWalletId: playerWallet.id,
+      targetWalletId: SYSTEM_WALLETS.BET_ESCROW,
+      amount: amt.toString(),
+      type: TransactionType.BET_ESCROW_LOCK,
+      idempotencyKey: txKey,
+      description: `Aviator Round #${this.currentRound.roundNumber} Stake Escrowed`,
+      metadata: {
+        roundId: this.currentRound.id,
+        betId,
+        aviator_bet: {
+          id: bet.id,
+          round_id: bet.roundId,
+          round_number: this.currentRound.roundNumber,
+          user_id: bet.userId,
+          username: bet.username,
+          bet_amount: bet.betAmount,
+          auto_cashout_multiplier: bet.autoCashoutMultiplier,
+          status: bet.status,
+          idempotency_key: params.idempotencyKey || '',
+          created_at: bet.createdAt,
+        },
+      },
+    });
 
     this.currentBets.set(bet.id, bet);
     const existingPlayerHistory = this.playerBetsHistory.get(params.userId) ?? [];
