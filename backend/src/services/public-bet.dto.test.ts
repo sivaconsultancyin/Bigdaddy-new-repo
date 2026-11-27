@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { isPublicWebSocketOriginAllowed, toPublicBet, toPublicBets } from './public-bet.dto';
+
+test('public bet projection keeps display fields and removes private identifiers and settlement metadata', () => {
+  const result = toPublicBet({
+    id: 'internal-bet-id',
+    userId: 'private-user-id',
+    username: 'player-name',
+    type: 'dragon',
+    amount: '250',
+    betAmount: '250',
+    payout: '500',
+    winAmount: '500',
+    idempotencyKey: 'secret-idempotency-key',
+    metadata: { internal: true },
+  });
+
+  assert.deepEqual(result, {
+    username: 'player-name',
+    type: 'dragon',
+    amount: '250',
+    betAmount: '250',
+  });
+  assert.equal('userId' in result, false);
+  assert.equal('id' in result, false);
+  assert.equal('payout' in result, false);
+});
+
+test('public bet projection bounds roulette number arrays and maps collections', () => {
+  const result = toPublicBets([
+    { username: 'one', type: 'straight', numbers: [0, 17, 99, -1, 2.5], amount: '10', userId: 'secret' },
+    { username: 'two', type: 'red', numbers: [1], amount: '20', userId: 'secret-2' },
+  ]);
+  assert.deepEqual(result, [
+    { username: 'one', type: 'straight', numbers: [0, 17], amount: '10' },
+    { username: 'two', type: 'red', numbers: [1], amount: '20' },
+  ]);
+});
+
+test('public bet projection omits oversized and non-string display fields', () => {
+  const result = toPublicBet({ username: 'x'.repeat(129), amount: 100, type: 'even', userId: 'secret' });
+  assert.deepEqual(result, { type: 'even' });
+});
+
+test('Origin-less native WebSocket clients remain supported without relaxing public DTO redaction', () => {
+  const allowConfiguredOrigin = (origin: string) => origin === 'https://app.example.com';
+  assert.equal(isPublicWebSocketOriginAllowed(undefined, 'api.example.com', allowConfiguredOrigin), true);
+  assert.equal(isPublicWebSocketOriginAllowed('https://app.example.com', 'api.example.com', allowConfiguredOrigin), true);
+  assert.equal(isPublicWebSocketOriginAllowed('https://evil.example', 'api.example.com', allowConfiguredOrigin), false);
+});

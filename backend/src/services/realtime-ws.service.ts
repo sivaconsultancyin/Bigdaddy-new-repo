@@ -5,6 +5,7 @@ import { rouletteEngine } from '../games/roulette';
 import { diceEngine } from '../games/dice';
 import { dragonTigerEngine } from '../games/dragon-tiger';
 import { andarBaharEngine } from '../games/andar-bahar';
+import { isPublicWebSocketOriginAllowed, toPublicBets } from './public-bet.dto';
 
 interface AliveWebSocket extends WebSocket {
   isAlive?: boolean;
@@ -18,12 +19,11 @@ export function attachRealtimeWebSocketServer(
     server,
     path: '/ws',
     verifyClient: (info, done) => {
-      const origin = info.origin;
-      if (!origin) {
-        // Non-browser / Capacitor native / health probe connections without Origin header
-        return done(true);
-      }
-      const allowed = isOriginAllowed(origin, info.req.headers.host);
+      const allowed = isPublicWebSocketOriginAllowed(
+        info.origin,
+        info.req.headers.host,
+        isOriginAllowed,
+      );
       if (!allowed) {
         return done(false, 403, 'Origin not allowed');
       }
@@ -36,28 +36,28 @@ export function attachRealtimeWebSocketServer(
     serverTime: Date.now(),
     aviator: {
       round: aviatorEngine.getPublicRoundState(),
-      bets: aviatorEngine.getCurrentRoundBets(),
+      bets: toPublicBets(aviatorEngine.getCurrentRoundBets()),
       history: aviatorEngine.getHistory(),
     },
     roulette: {
       round: rouletteEngine.getPublicRoundState(),
-      allBets: rouletteEngine.getCurrentRoundBets(),
+      allBets: toPublicBets(rouletteEngine.getCurrentRoundBets()),
       history: rouletteEngine.getHistory(),
     },
     dice: {
       round: diceEngine.getPublicRoundState(),
-      allBets: diceEngine.getCurrentRoundBets(),
+      allBets: toPublicBets(diceEngine.getCurrentRoundBets()),
       history: diceEngine.getHistory(),
       serverSeedHash: diceEngine.getServerSeedHash(),
     },
     dragonTiger: {
       round: dragonTigerEngine.getPublicRoundState(),
-      allBets: dragonTigerEngine.getCurrentRoundBets(),
+      allBets: toPublicBets(dragonTigerEngine.getCurrentRoundBets()),
       history: dragonTigerEngine.getHistory(),
     },
     andarBahar: {
       round: andarBaharEngine.getPublicRoundState(),
-      allBets: andarBaharEngine.getCurrentRoundBets(),
+      allBets: toPublicBets(andarBaharEngine.getCurrentRoundBets()),
       history: andarBaharEngine.getHistory(),
     },
   });

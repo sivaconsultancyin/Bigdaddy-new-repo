@@ -5,6 +5,7 @@ import { UserRole } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
 import { backendWalletService } from '../../services/wallet.service';
 import { diceEngine } from './dice.engine';
+import { toPublicBets } from '../../services/public-bet.dto';
 
 export const diceRouter = Router();
 
@@ -28,7 +29,7 @@ diceRouter.get('/state', async (req, res: Response) => {
     maxBet: '100000',
     poolBalance: poolWallet ? poolWallet.balance : '0',
     round: diceEngine.getPublicRoundState(),
-    allBets: diceEngine.getCurrentRoundBets(),
+    allBets: toPublicBets(diceEngine.getCurrentRoundBets()),
     myBets,
     history: diceEngine.getHistory(),
     serverSeedHash: diceEngine.getServerSeedHash(),
