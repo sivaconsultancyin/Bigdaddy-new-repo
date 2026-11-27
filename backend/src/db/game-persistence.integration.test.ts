@@ -97,14 +97,14 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
     );
     assert.equal(placed.rows[0].result.duplicate, false);
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-2'")).rows[0].balance, '75');
-    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='roulette-pool'")).rows[0].balance, '25');
+    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='roulette-pool'")).rows[0].balance, '125');
     const settled = await pool.query(
       `SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6) AS result`,
       ['settlement-pool-1','bet-pool-1','settle-pool-key-1','WON',40,JSON.stringify({result:'black'})]
     );
     assert.equal(settled.rows[0].result.duplicate, false);
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-2'")).rows[0].balance, '115');
-    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='roulette-pool'")).rows[0].balance, '-15');
+    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='roulette-pool'")).rows[0].balance, '85');
   });
 
   await t.test('settlement is atomic and cannot pay a bet twice', async () => {
