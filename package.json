@@ -13,7 +13,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "node --import tsx --test backend/src/db/storage.security.test.ts"
+    "test": "node --import tsx --test backend/src/db/storage.security.test.ts backend/src/db/atomic-wallet.integration.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

@@ -96,7 +96,8 @@ walletRouter.post('/transfer', authenticateJWT, async (req: AuthenticatedRequest
 
   try {
     const headerKey = req.header('Idempotency-Key')?.trim();
-    const tx = db.executeTransfer({
+    if (!headerKey) return res.status(400).json({ error: 'IDEMPOTENCY_KEY_REQUIRED' });
+    const tx = await db.executeTransferAtomic({
       sourceWalletId: senderWallet.id,
       targetWalletId: targetWallet.id,
       amount,
@@ -132,7 +133,7 @@ walletRouter.post('/transfer', authenticateJWT, async (req: AuthenticatedRequest
 });
 
 // POST /api/wallet/game-pool (OWNER only)
-walletRouter.post('/game-pool', authenticateJWT, requireRole(UserRole.OWNER), (req: AuthenticatedRequest, res: Response) => {
+walletRouter.post('/game-pool', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res: Response) => {
   const rawCode = String(req.body?.gameCode ?? 'aviator').trim().toLowerCase().replace(/_/g, '-');
   const amount = String(req.body?.amount ?? '').trim();
   if (!/^[1-9][0-9]{0,14}$/.test(amount)) {
@@ -144,7 +145,8 @@ walletRouter.post('/game-pool', authenticateJWT, requireRole(UserRole.OWNER), (r
   }
   try {
     const headerKey = req.header('Idempotency-Key')?.trim();
-    const tx = db.executeTransfer({
+    if (!headerKey) return res.status(400).json({ error: 'IDEMPOTENCY_KEY_REQUIRED' });
+    const tx = await db.executeTransferAtomic({
       sourceWalletId: db.getTreasuryWallet().id,
       targetWalletId: game.poolWalletId,
       amount,

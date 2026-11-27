@@ -60,8 +60,10 @@ gameRouter.post(
     }
 
     try {
-      const idempotencyKey =
-        req.header('Idempotency-Key')?.trim() || `POOL_ALLOC_${gameId}_${Date.now()}`;
+      const idempotencyKey = req.header('Idempotency-Key')?.trim();
+      if (!idempotencyKey) {
+        return res.status(400).json({ error: 'IDEMPOTENCY_KEY_REQUIRED' });
+      }
       const tx = await backendWalletService.executeTransfer({
         sourceWalletId: SYSTEM_WALLETS.TREASURY,
         targetWalletId: gameCatalogEntry.poolWalletId,

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import {
@@ -712,6 +713,99 @@ export class StorageEngine {
 
   // --- ATOMIC TRANSFERS & DOUBLE-ENTRY LEDGER ---
 
+  public async executeTransferAtomic(params: {
+    sourceWalletId: string;
+    targetWalletId: string;
+    amount: string;
+    type: TransactionType;
+    idempotencyKey: string;
+    description: string;
+    metadata?: Record<string, any>;
+  }): Promise<WalletTransaction> {
+    const amount = String(params.amount);
+    if (!/^[1-9][0-9]{0,29}$/.test(amount)) {
+      throw new Error('Transfer amount must be a positive integer with at most 30 digits');
+    }
+    const idempotencyKey = String(params.idempotencyKey || '').trim();
+    if (!idempotencyKey || idempotencyKey.length > 200) {
+      throw new Error('A valid Idempotency-Key is required');
+    }
+
+    // Development/test mode keeps the existing in-memory behavior. Production must
+    // use the database RPC and fail closed if the persistent store is unavailable.
+    if (!postgresStore.isConfigured()) {
+      return this.executeTransfer({ ...params, idempotencyKey });
+    }
+    if (!postgresStore.isReady()) {
+      throw new Error('WALLET_DATABASE_NOT_READY: refusing to mutate an in-memory wallet');
+    }
+
+    const now = new Date().toISOString();
+    const transactionId = `tx-${randomUUID()}`;
+    const transaction: WalletTransaction = {
+      id: transactionId,
+      idempotencyKey,
+      type: params.type,
+      amount,
+      sourceWalletId: params.sourceWalletId,
+      targetWalletId: params.targetWalletId,
+      status: 'COMPLETED',
+      metadata: params.metadata,
+      createdAt: now,
+    };
+    const debitEntry: LedgerEntry | undefined = params.sourceWalletId
+      ? {
+          id: `led-${randomUUID()}`,
+          transactionId,
+          walletId: params.sourceWalletId,
+          direction: LedgerDirection.DEBIT,
+          amount,
+          balanceAfter: '0', // The database RPC calculates the authoritative balance_after.
+          description: `DEBIT: ${params.description}`,
+          timestamp: now,
+        }
+      : undefined;
+    const creditEntry: LedgerEntry = {
+      id: `led-${randomUUID()}`,
+      transactionId,
+      walletId: params.targetWalletId,
+      direction: LedgerDirection.CREDIT,
+      amount,
+      balanceAfter: '0', // The database RPC calculates the authoritative balance_after.
+      description: `CREDIT: ${params.description}`,
+      timestamp: now,
+    };
+
+    const committed = await postgresStore.executeAtomicTransfer({
+      transaction,
+      debitEntry,
+      creditEntry,
+    });
+
+    // Update this process's read cache only after the durable database commit.
+    if (committed.sourceWallet) this.wallets.set(committed.sourceWallet.id, committed.sourceWallet);
+    this.wallets.set(committed.targetWallet.id, committed.targetWallet);
+    this.transactions.set(committed.transaction.id, committed.transaction);
+    this.idempotencyKeys.add(committed.transaction.idempotencyKey);
+    if (committed.debitEntry && !this.ledger.some((entry) => entry.id === committed.debitEntry!.id)) {
+      this.ledger.push(committed.debitEntry);
+    }
+    if (!this.ledger.some((entry) => entry.id === committed.creditEntry.id)) {
+      this.ledger.push(committed.creditEntry);
+    }
+
+    for (const wallet of [committed.sourceWallet, committed.targetWallet]) {
+      if (wallet?.walletType === WalletType.GAME_POOL && wallet.gameId) {
+        const game = this.games.get(wallet.gameId);
+        if (game) game.poolBalance = wallet.balance;
+      }
+    }
+    if (committed.transaction.type === TransactionType.BET_WIN_PAYOUT) {
+      this.refreshLeaderboardRankSnapshots(false);
+    }
+    return committed.transaction;
+  }
+
   public executeTransfer(params: {
     sourceWalletId: string | null;
     targetWalletId: string;
@@ -722,6 +816,10 @@ export class StorageEngine {
     metadata?: Record<string, any>;
   }): WalletTransaction {
     const { sourceWalletId, targetWalletId, amount, type, idempotencyKey, description, metadata } = params;
+
+    if (this.isInitialized && postgresStore.isConfigured()) {
+      throw new Error('DURABLE_WALLET_TRANSFER_REQUIRED: use executeTransferAtomic() in persistent mode');
+    }
 
     // Idempotency check
     if (this.idempotencyKeys.has(idempotencyKey)) {
@@ -1093,11 +1191,11 @@ export class StorageEngine {
     return allRequests.filter((r) => r.requesterId === user.id);
   }
 
-  public approveTokenRequest(params: {
+  public async approveTokenRequest(params: {
     requestId: string;
     approverId: string;
     decisionNote?: string;
-  }): { request: TokenRequest; transaction: WalletTransaction } {
+  }): Promise<{ request: TokenRequest; transaction: WalletTransaction }> {
     const request = this.tokenRequests.get(params.requestId);
     if (!request) throw new Error('Token request not found');
 
@@ -1136,7 +1234,7 @@ export class StorageEngine {
       txType = TransactionType.ROLE_TO_PLAYER;
     }
 
-    const tx = this.executeTransfer({
+    const tx = await this.executeTransferAtomic({
       sourceWalletId: approverWallet.id,
       targetWalletId: requesterWallet.id,
       amount: request.amount,
@@ -1192,14 +1290,15 @@ export class StorageEngine {
   // Player submits withdrawal -> tokens locked in Escrow -> goes to Admin ->
   // Admin approves -> tokens transferred from Escrow directly into Super Admin wallet.
 
-  public createWithdrawalRequest(params: {
+  public async createWithdrawalRequest(params: {
     requesterId: string;
     amount: string;
     upiNumber?: string;
     upiId?: string;
     qrCodeImage?: string;
     note?: string;
-  }): WithdrawalRequest {
+    idempotencyKey?: string;
+  }): Promise<WithdrawalRequest> {
     const requester = this.getUserById(params.requesterId);
     if (!requester) throw new Error('Player account not found');
     if (requester.role !== UserRole.PLAYER) {
@@ -1222,6 +1321,28 @@ export class StorageEngine {
       throw new Error('Provide at least one payout method: UPI number, UPI ID, or QR code');
     }
 
+    const requestKey = String(params.idempotencyKey || '').trim();
+    if (postgresStore.isConfigured() && (!requestKey || requestKey.length > 160)) {
+      throw new Error('IDEMPOTENCY_KEY_REQUIRED: provide a stable Idempotency-Key for withdrawal creation');
+    }
+    const requestId = requestKey
+      ? `wd-${createHash('sha256').update(`WD_CREATE_${requester.id}_${requestKey}`).digest('hex').slice(0, 32)}`
+      : `wd-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+    const existingRequest = this.withdrawalRequests.get(requestId);
+    if (existingRequest) {
+      if (
+        existingRequest.requesterId !== requester.id ||
+        existingRequest.amount !== params.amount ||
+        (existingRequest.upiNumber || '') !== (params.upiNumber || '') ||
+        (existingRequest.upiId || '') !== (params.upiId || '') ||
+        (existingRequest.qrCodeImage || '') !== (params.qrCodeImage || '') ||
+        (existingRequest.note || '') !== (params.note || '')
+      ) {
+        throw new Error('IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_WITHDRAWAL');
+      }
+      return existingRequest;
+    }
+
     const playerWallet = this.getWalletByUserId(requester.id);
     if (!playerWallet) throw new Error('Player wallet not found');
 
@@ -1233,17 +1354,29 @@ export class StorageEngine {
       throw new Error(`Insufficient balance. Available: ${playerWallet.balance} tokens`);
     }
 
-    const id = `wd-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+    const id = requestId;
     const escrowWallet = this.getEscrowWallet();
 
-    const lockTx = this.executeTransfer({
+    const lockTx = await this.executeTransferAtomic({
       sourceWalletId: playerWallet.id,
       targetWalletId: escrowWallet.id,
       amount: params.amount,
       type: TransactionType.WITHDRAWAL_ESCROW_LOCK,
       idempotencyKey: `WD_LOCK_${id}`,
       description: `Withdrawal #${id} tokens locked by ${requester.username} pending Admin approval`,
-      metadata: { withdrawalId: id, requesterId: requester.id, approverId: admin.id, superAdminId: superAdmin.id },
+      metadata: {
+        withdrawalId: id,
+        requesterId: requester.id,
+        approverId: admin.id,
+        superAdminId: superAdmin.id,
+        requestFingerprint: createHash('sha256').update(JSON.stringify({
+          amount: params.amount,
+          upiNumber: params.upiNumber || '',
+          upiId: params.upiId || '',
+          qrCodeImage: params.qrCodeImage || '',
+          note: params.note || '',
+        })).digest('hex'),
+      },
     });
 
     const request: WithdrawalRequest = {
@@ -1292,11 +1425,11 @@ export class StorageEngine {
     return all.filter((r) => r.requesterId === user.id);
   }
 
-  public approveWithdrawalRequest(params: {
+  public async approveWithdrawalRequest(params: {
     requestId: string;
     approverId: string;
     decisionNote?: string;
-  }): { request: WithdrawalRequest; transaction: WalletTransaction } {
+  }): Promise<{ request: WithdrawalRequest; transaction: WalletTransaction }> {
     const request = this.withdrawalRequests.get(params.requestId);
     if (!request) throw new Error('Withdrawal request not found');
     if (request.status !== WithdrawalRequestStatus.PENDING) {
@@ -1322,7 +1455,7 @@ export class StorageEngine {
     }
 
     const escrowWallet = this.getEscrowWallet();
-    const tx = this.executeTransfer({
+    const tx = await this.executeTransferAtomic({
       sourceWalletId: escrowWallet.id,
       targetWalletId: superAdminWallet.id,
       amount: request.amount,
@@ -1350,11 +1483,11 @@ export class StorageEngine {
     return { request, transaction: tx };
   }
 
-  public rejectWithdrawalRequest(params: {
+  public async rejectWithdrawalRequest(params: {
     requestId: string;
     approverId: string;
     decisionNote?: string;
-  }): { request: WithdrawalRequest; transaction: WalletTransaction } {
+  }): Promise<{ request: WithdrawalRequest; transaction: WalletTransaction }> {
     const request = this.withdrawalRequests.get(params.requestId);
     if (!request) throw new Error('Withdrawal request not found');
     if (request.status !== WithdrawalRequestStatus.PENDING) {
@@ -1374,7 +1507,7 @@ export class StorageEngine {
     if (!playerWallet) throw new Error('Player wallet not found');
 
     const escrowWallet = this.getEscrowWallet();
-    const refundTx = this.executeTransfer({
+    const refundTx = await this.executeTransferAtomic({
       sourceWalletId: escrowWallet.id,
       targetWalletId: playerWallet.id,
       amount: request.amount,
@@ -1403,11 +1536,11 @@ export class StorageEngine {
 
   // --- GAME POOL ALLOCATION (Owner only) ---
 
-  public allocateTokensToGamePool(params: {
+  public async allocateTokensToGamePool(params: {
     ownerId: string;
     gameId: string;
     amount: string;
-  }): WalletTransaction {
+  }): Promise<WalletTransaction> {
     const owner = this.getUserById(params.ownerId);
     if (!owner || owner.role !== UserRole.OWNER) {
       throw new Error('Only the Owner can allocate tokens to Game Pools');
@@ -1416,7 +1549,7 @@ export class StorageEngine {
     const game = this.games.get(params.gameId);
     if (!game) throw new Error('Game not found');
 
-    const tx = this.executeTransfer({
+    const tx = await this.executeTransferAtomic({
       sourceWalletId: SYSTEM_WALLETS.TREASURY,
       targetWalletId: game.poolWalletId,
       amount: params.amount,

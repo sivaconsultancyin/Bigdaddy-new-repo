@@ -22,13 +22,14 @@ withdrawalRouter.post('/create', authenticateJWT, async (req: AuthenticatedReque
   const { amount, upiNumber, upiId, qrCodeImage, note } = parseResult.data;
 
   try {
-    const request = db.createWithdrawalRequest({
+    const request = await db.createWithdrawalRequest({
       requesterId: user.id,
       amount,
       upiNumber,
       upiId,
       qrCodeImage,
       note,
+      idempotencyKey: req.header('Idempotency-Key')?.trim(),
     });
 
     db.logAudit({
@@ -76,7 +77,7 @@ withdrawalRouter.post('/:id/approve', authenticateJWT, async (req: Authenticated
   const decisionNote = parseResult.success ? parseResult.data.decisionNote : undefined;
 
   try {
-    const result = db.approveWithdrawalRequest({
+    const result = await db.approveWithdrawalRequest({
       requestId: req.params.id,
       approverId: user.id,
       decisionNote,
@@ -119,7 +120,7 @@ withdrawalRouter.post('/:id/reject', authenticateJWT, async (req: AuthenticatedR
   const decisionNote = parseResult.success ? parseResult.data.decisionNote : undefined;
 
   try {
-    const result = db.rejectWithdrawalRequest({
+    const result = await db.rejectWithdrawalRequest({
       requestId: req.params.id,
       approverId: user.id,
       decisionNote,

@@ -56,7 +56,7 @@ class BackendWalletService {
     description: string;
     metadata?: Record<string, any>;
   }): Promise<WalletTransaction> {
-    return db.executeTransfer(params);
+    return db.executeTransferAtomic(params);
   }
 
   public async getGamesWithPoolBalances(): Promise<GameInfo[]> {
