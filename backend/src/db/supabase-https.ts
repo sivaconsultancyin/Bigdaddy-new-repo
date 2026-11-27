@@ -665,16 +665,10 @@ export class SupabaseHttpsStore {
     return Array.isArray(rows) && rows[0] ? this.mapAviatorBetRow(rows[0]) : null;
   }
 
-  public async persistGameRound(round: DurableGameRoundRecord): Promise<void> {
+  public async persistGameRound(round: DurableGameRoundRecord, workerId: string, fencingToken: number): Promise<void> {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
-    await this.request('POST','game_rounds?on_conflict=id',{
-      body:{
-        id:round.id,game_id:round.gameId,engine_key:round.engineKey,round_number:round.roundNumber,
-        status:round.status,state:round.state,starts_at:round.startsAt ?? null,
-        betting_closes_at:round.bettingClosesAt ?? null,ends_at:round.endsAt ?? null,
-        updated_at:round.updatedAt ?? new Date().toISOString(),
-      },
-      prefer:'resolution=merge-duplicates,return=minimal',
+    await this.request('POST','rpc/persist_game_round_fenced',{
+      body:{p_round:round,p_worker_id:workerId,p_fencing_token:fencingToken},
     });
   }
 
