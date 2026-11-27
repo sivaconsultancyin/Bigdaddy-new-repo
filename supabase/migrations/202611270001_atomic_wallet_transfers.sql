@@ -23,7 +23,7 @@ GRANT ALL PRIVILEGES ON public.aviator_rounds TO service_role;
 
 CREATE TABLE IF NOT EXISTS public.aviator_bets (
   id TEXT PRIMARY KEY,
-  round_id TEXT NOT NULL,
+  round_id TEXT NOT NULL REFERENCES public.aviator_rounds(id) ON DELETE RESTRICT,
   round_number BIGINT NOT NULL,
   user_id TEXT NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
   username TEXT NOT NULL,
