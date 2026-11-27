@@ -52,7 +52,7 @@ test('Supabase atomic wallet RPC: concurrency, idempotency, and rollback', { ski
     assert.equal(result.ok, true, `test wallet insert failed: ${JSON.stringify(result.data)}`);
   }
 
-  function rpcBody(source: string, target: string, amount: string, key: string, suffix: string) {
+  function rpcBody(source: string, target: string, amount: string, key: string, suffix: string): Record<string, unknown> {
     const timestamp = new Date().toISOString();
     return {
       p_transaction_id: `tx-${prefix}-${suffix}`,
