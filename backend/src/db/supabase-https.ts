@@ -383,6 +383,48 @@ export class SupabaseHttpsStore {
       });
   }
 
+  public async executeAtomicTransfer(params: {
+    transaction: WalletTransaction;
+    debitEntry?: LedgerEntry;
+    creditEntry: LedgerEntry;
+  }): Promise<{
+    transaction: WalletTransaction;
+    sourceWallet?: Wallet;
+    targetWallet: Wallet;
+    debitEntry?: LedgerEntry;
+    creditEntry: LedgerEntry;
+  }> {
+    const tx = params.transaction;
+    const payload = await this.request<any>('POST', 'rpc/execute_wallet_transfer', {
+      body: {
+        p_transaction_id: tx.id,
+        p_idempotency_key: tx.idempotencyKey,
+        p_type: tx.type,
+        p_amount: tx.amount,
+        p_source_wallet_id: tx.sourceWalletId ?? null,
+        p_target_wallet_id: tx.targetWalletId,
+        p_metadata: tx.metadata ?? {},
+        p_timestamp: tx.createdAt,
+        p_debit_entry_id: params.debitEntry?.id ?? null,
+        p_debit_description: params.debitEntry?.description ?? null,
+        p_credit_entry_id: params.creditEntry.id,
+        p_credit_description: params.creditEntry.description,
+      },
+    });
+
+    if (!payload?.transaction || !payload?.targetWallet || !payload?.creditEntry) {
+      throw new Error('ATOMIC_WALLET_RPC_INVALID_RESPONSE');
+    }
+
+    return {
+      transaction: mapTransactionRow(payload.transaction),
+      sourceWallet: payload.sourceWallet ? mapWalletRow(payload.sourceWallet) : undefined,
+      targetWallet: mapWalletRow(payload.targetWallet),
+      debitEntry: payload.debitEntry ? mapLedgerRow(payload.debitEntry) : undefined,
+      creditEntry: mapLedgerRow(payload.creditEntry),
+    };
+  }
+
   public persistTransfer(params: {
     transaction: WalletTransaction;
     sourceWallet?: Wallet;
