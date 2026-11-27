@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AviatorBet, BetStatus, TransactionType } from '../../../../shared/src/types';
-import { settleAviatorLossBet } from './aviator.engine';
+import { settleAviatorLossBet } from './aviator.settlement';
 
 function makeBet(): AviatorBet {
   return {
