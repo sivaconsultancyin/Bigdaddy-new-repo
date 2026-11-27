@@ -58,6 +58,7 @@ DECLARE
   v_credit public.ledger_entries%ROWTYPE;
   v_amount numeric(30,0);
   v_aviator_bet jsonb;
+  v_aviator_update jsonb;
   v_existing_bet public.aviator_bets%ROWTYPE;
 BEGIN
   IF p_idempotency_key IS NULL OR length(btrim(p_idempotency_key)) = 0 OR length(p_idempotency_key) > 200 THEN
@@ -116,6 +117,16 @@ BEGIN
       WHERE id = p_metadata->'aviator_bet'->>'id';
       IF NOT FOUND THEN
         RAISE EXCEPTION 'IDEMPOTENT_AVIATOR_LOCK_MISSING_BET_RECORD' USING ERRCODE = 'P0001';
+      END IF;
+    END IF;
+
+    IF COALESCE(p_metadata, '{}'::jsonb) ? 'aviator_bet_update' THEN
+      v_aviator_update := p_metadata->'aviator_bet_update';
+      SELECT * INTO v_existing_bet
+      FROM public.aviator_bets
+      WHERE id = v_aviator_update->>'id';
+      IF NOT FOUND OR v_existing_bet.status IS DISTINCT FROM v_aviator_update->>'status' THEN
+        RAISE EXCEPTION 'IDEMPOTENT_AVIATOR_SETTLEMENT_STATE_MISMATCH' USING ERRCODE = 'P0001';
       END IF;
     END IF;
 
@@ -221,6 +232,25 @@ BEGIN
       COALESCE((v_aviator_bet->>'created_at')::timestamptz, NOW()),
       NOW()
     );
+  END IF;
+
+  -- Commit the bet terminal state in the same transaction as its final wallet movement.
+  IF COALESCE(p_metadata, '{}'::jsonb) ? 'aviator_bet_update' THEN
+    v_aviator_update := p_metadata->'aviator_bet_update';
+    IF v_aviator_update->>'status' NOT IN ('WON','LOST','CANCELLED') THEN
+      RAISE EXCEPTION 'INVALID_AVIATOR_SETTLEMENT_STATUS' USING ERRCODE = 'P0001';
+    END IF;
+    UPDATE public.aviator_bets
+      SET status = v_aviator_update->>'status',
+          cashed_out_multiplier = NULLIF(v_aviator_update->>'cashed_out_multiplier', '')::numeric,
+          win_amount = NULLIF(v_aviator_update->>'win_amount', '')::numeric,
+          updated_at = COALESCE(p_timestamp, NOW()),
+          settled_at = COALESCE(p_timestamp, NOW())
+      WHERE id = v_aviator_update->>'id' AND status = 'PENDING'
+      RETURNING * INTO v_existing_bet;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'AVIATOR_BET_NOT_PENDING_FOR_SETTLEMENT' USING ERRCODE = 'P0001';
+    END IF;
   END IF;
 
   -- Keep game pool denormalized balances in sync with their authoritative wallets.
