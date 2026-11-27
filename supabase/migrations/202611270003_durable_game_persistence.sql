@@ -164,6 +164,10 @@ $function$;
 -- Bet row lock + unique settlement key ensure one terminal transition. Positive
 -- payouts move from the same game's escrow wallet to the original player wallet
 -- atomically with settlement and ledger records. A zero payout records a loss.
+-- Settlement respects the two existing funding models. Roulette's shared
+-- escrow returns winning stake from escrow and pays net profit from its pool;
+-- losing stake is swept to that pool. Pool-backed games pay from their pool,
+-- while Aviator uses its dedicated escrow wallet.
 CREATE OR REPLACE FUNCTION public.settle_game_bet_atomic(
   p_settlement_id TEXT,
   p_bet_id TEXT,
@@ -179,10 +183,17 @@ DECLARE
   v_existing public.game_settlements%ROWTYPE;
   v_user_wallet public.wallets%ROWTYPE;
   v_escrow public.wallets%ROWTYPE;
-  v_tx_id TEXT := 'tx-' || gen_random_uuid()::text;
-  v_debit_id TEXT := 'led-' || gen_random_uuid()::text;
-  v_credit_id TEXT := 'led-' || gen_random_uuid()::text;
+  v_pool public.wallets%ROWTYPE;
+  v_tx_id TEXT;
+  v_pool_tx_id TEXT;
+  v_debit_id TEXT;
+  v_credit_id TEXT;
+  v_pool_debit_id TEXT;
+  v_pool_credit_id TEXT;
   v_payout NUMERIC(30,0);
+  v_escrow_payment NUMERIC(30,0) := 0;
+  v_pool_payment NUMERIC(30,0) := 0;
+  v_shared_roulette BOOLEAN := FALSE;
 BEGIN
   IF p_idempotency_key IS NULL OR length(btrim(p_idempotency_key)) = 0 OR length(p_idempotency_key) > 200
      OR p_outcome NOT IN ('WON','LOST','CANCELLED') OR p_payout IS NULL
@@ -208,31 +219,114 @@ BEGIN
   IF p_outcome = 'WON' AND v_payout <= 0 THEN RAISE EXCEPTION 'WIN_REQUIRES_POSITIVE_PAYOUT' USING ERRCODE = 'P0001'; END IF;
   IF p_outcome = 'CANCELLED' AND v_payout <> v_bet.amount THEN RAISE EXCEPTION 'CANCEL_MUST_REFUND_FULL_STAKE' USING ERRCODE = 'P0001'; END IF;
 
-  PERFORM 1 FROM public.wallets WHERE id IN (v_bet.escrow_wallet_id,v_bet.source_wallet_id) ORDER BY id FOR UPDATE;
+  SELECT * INTO v_escrow FROM public.wallets WHERE id = v_bet.escrow_wallet_id;
+  IF v_escrow.id IS NULL THEN RAISE EXCEPTION 'GAME_ESCROW_WALLET_NOT_FOUND' USING ERRCODE = 'P0001'; END IF;
+  v_shared_roulette := v_escrow.wallet_type = 'ESCROW' AND v_escrow.id = 'wallet-system-escrow';
+
+  IF v_shared_roulette THEN
+    SELECT * INTO v_pool FROM public.wallets
+      WHERE wallet_type = 'GAME_POOL' AND game_id = v_bet.game_id
+      ORDER BY id LIMIT 1;
+    IF v_pool.id IS NULL THEN RAISE EXCEPTION 'GAME_POOL_WALLET_NOT_FOUND' USING ERRCODE = 'P0001'; END IF;
+  END IF;
+
+  -- Lock every wallet in deterministic order to avoid deadlocks between concurrent settlements.
+  PERFORM 1 FROM public.wallets
+    WHERE id IN (v_bet.escrow_wallet_id, v_bet.source_wallet_id)
+       OR (v_shared_roulette AND id = v_pool.id)
+    ORDER BY id FOR UPDATE;
   SELECT * INTO v_escrow FROM public.wallets WHERE id = v_bet.escrow_wallet_id;
   SELECT * INTO v_user_wallet FROM public.wallets WHERE id = v_bet.source_wallet_id;
-  IF v_escrow.balance < v_payout THEN RAISE EXCEPTION 'INSUFFICIENT_ESCROW_FOR_PAYOUT' USING ERRCODE = 'P0001'; END IF;
+  IF v_user_wallet.id IS NULL THEN RAISE EXCEPTION 'GAME_PLAYER_WALLET_NOT_FOUND' USING ERRCODE = 'P0001'; END IF;
+  IF v_shared_roulette THEN SELECT * INTO v_pool FROM public.wallets WHERE id = v_pool.id; END IF;
 
-  IF v_payout > 0 THEN
-    UPDATE public.wallets SET balance = balance - v_payout, updated_at = NOW()
-      WHERE id = v_bet.escrow_wallet_id RETURNING * INTO v_escrow;
-    UPDATE public.wallets SET balance = balance + v_payout, updated_at = NOW()
-      WHERE id = v_bet.source_wallet_id RETURNING * INTO v_user_wallet;
-    INSERT INTO public.wallet_transactions(id,idempotency_key,type,amount,source_wallet_id,target_wallet_id,status,metadata,created_at)
-    VALUES(v_tx_id,'game-settlement:' || p_idempotency_key,'BET_WIN_PAYOUT',v_payout,v_bet.escrow_wallet_id,v_bet.source_wallet_id,'COMPLETED',
-      jsonb_build_object('game_id',v_bet.game_id,'round_id',v_bet.round_id,'bet_id',v_bet.id,'outcome',p_outcome),NOW());
-    INSERT INTO public.ledger_entries(id,transaction_id,wallet_id,direction,amount,balance_after,description,timestamp)
-    VALUES(v_debit_id,v_tx_id,v_bet.escrow_wallet_id,'DEBIT',v_payout,v_escrow.balance,'Game bet payout debit',NOW()),
-          (v_credit_id,v_tx_id,v_bet.source_wallet_id,'CREDIT',v_payout,v_user_wallet.balance,'Game bet payout credit',NOW());
+  IF v_shared_roulette THEN
+    IF p_outcome = 'LOST' THEN
+      v_escrow_payment := v_bet.amount;
+      v_pool_payment := 0;
+    ELSE
+      v_escrow_payment := LEAST(v_payout, v_bet.amount);
+      v_pool_payment := GREATEST(v_payout - v_bet.amount, 0);
+    END IF;
+    IF v_escrow.balance < v_escrow_payment THEN
+      RAISE EXCEPTION 'INSUFFICIENT_ESCROW_FOR_ROULETTE_SETTLEMENT' USING ERRCODE = 'P0001';
+    END IF;
+    IF v_pool.balance < v_pool_payment THEN
+      RAISE EXCEPTION 'INSUFFICIENT_GAME_POOL_FOR_ROULETTE_PAYOUT' USING ERRCODE = 'P0001';
+    END IF;
+
+    IF v_escrow_payment > 0 THEN
+      v_tx_id := 'tx-' || gen_random_uuid()::text;
+      v_debit_id := 'led-' || gen_random_uuid()::text;
+      v_credit_id := 'led-' || gen_random_uuid()::text;
+      UPDATE public.wallets SET balance = balance - v_escrow_payment, updated_at = NOW()
+        WHERE id = v_bet.escrow_wallet_id RETURNING * INTO v_escrow;
+      IF p_outcome = 'LOST' THEN
+        UPDATE public.wallets SET balance = balance + v_escrow_payment, updated_at = NOW()
+          WHERE id = v_pool.id RETURNING * INTO v_pool;
+        INSERT INTO public.wallet_transactions(id,idempotency_key,type,amount,source_wallet_id,target_wallet_id,status,metadata,created_at)
+        VALUES(v_tx_id,'game-settlement:' || p_idempotency_key || ':loss','BET_LOSS_TREASURY',v_escrow_payment,
+          v_bet.escrow_wallet_id,v_pool.id,'COMPLETED',jsonb_build_object('game_id',v_bet.game_id,'round_id',v_bet.round_id,'bet_id',v_bet.id),NOW());
+        INSERT INTO public.ledger_entries(id,transaction_id,wallet_id,direction,amount,balance_after,description,timestamp)
+        VALUES(v_debit_id,v_tx_id,v_bet.escrow_wallet_id,'DEBIT',v_escrow_payment,v_escrow.balance,'Roulette losing stake sweep',NOW()),
+              (v_credit_id,v_tx_id,v_pool.id,'CREDIT',v_escrow_payment,v_pool.balance,'Roulette losing stake to pool',NOW());
+      ELSE
+        UPDATE public.wallets SET balance = balance + v_escrow_payment, updated_at = NOW()
+          WHERE id = v_bet.source_wallet_id RETURNING * INTO v_user_wallet;
+        INSERT INTO public.wallet_transactions(id,idempotency_key,type,amount,source_wallet_id,target_wallet_id,status,metadata,created_at)
+        VALUES(v_tx_id,'game-settlement:' || p_idempotency_key || ':refund','BET_ESCROW_REFUND',v_escrow_payment,
+          v_bet.escrow_wallet_id,v_bet.source_wallet_id,'COMPLETED',jsonb_build_object('game_id',v_bet.game_id,'round_id',v_bet.round_id,'bet_id',v_bet.id),NOW());
+        INSERT INTO public.ledger_entries(id,transaction_id,wallet_id,direction,amount,balance_after,description,timestamp)
+        VALUES(v_debit_id,v_tx_id,v_bet.escrow_wallet_id,'DEBIT',v_escrow_payment,v_escrow.balance,'Roulette winning stake refund debit',NOW()),
+              (v_credit_id,v_tx_id,v_bet.source_wallet_id,'CREDIT',v_escrow_payment,v_user_wallet.balance,'Roulette winning stake refund credit',NOW());
+      END IF;
+    END IF;
+
+    IF v_pool_payment > 0 THEN
+      v_pool_tx_id := 'tx-' || gen_random_uuid()::text;
+      v_pool_debit_id := 'led-' || gen_random_uuid()::text;
+      v_pool_credit_id := 'led-' || gen_random_uuid()::text;
+      UPDATE public.wallets SET balance = balance - v_pool_payment, updated_at = NOW()
+        WHERE id = v_pool.id RETURNING * INTO v_pool;
+      UPDATE public.wallets SET balance = balance + v_pool_payment, updated_at = NOW()
+        WHERE id = v_bet.source_wallet_id RETURNING * INTO v_user_wallet;
+      INSERT INTO public.wallet_transactions(id,idempotency_key,type,amount,source_wallet_id,target_wallet_id,status,metadata,created_at)
+      VALUES(v_pool_tx_id,'game-settlement:' || p_idempotency_key || ':profit','BET_WIN_PAYOUT',v_pool_payment,
+        v_pool.id,v_bet.source_wallet_id,'COMPLETED',jsonb_build_object('game_id',v_bet.game_id,'round_id',v_bet.round_id,'bet_id',v_bet.id),NOW());
+      INSERT INTO public.ledger_entries(id,transaction_id,wallet_id,direction,amount,balance_after,description,timestamp)
+      VALUES(v_pool_debit_id,v_pool_tx_id,v_pool.id,'DEBIT',v_pool_payment,v_pool.balance,'Roulette pool profit payout debit',NOW()),
+            (v_pool_credit_id,v_pool_tx_id,v_bet.source_wallet_id,'CREDIT',v_pool_payment,v_user_wallet.balance,'Roulette pool profit payout credit',NOW());
+    END IF;
+  ELSE
+    IF v_escrow.wallet_type = 'GAME_POOL' AND v_escrow.game_id <> v_bet.game_id THEN
+      RAISE EXCEPTION 'INVALID_GAME_POOL_FOR_SETTLEMENT' USING ERRCODE = 'P0001';
+    END IF;
+    IF v_escrow.balance < v_payout THEN RAISE EXCEPTION 'INSUFFICIENT_ESCROW_FOR_PAYOUT' USING ERRCODE = 'P0001'; END IF;
+    IF v_payout > 0 THEN
+      v_tx_id := 'tx-' || gen_random_uuid()::text;
+      v_debit_id := 'led-' || gen_random_uuid()::text;
+      v_credit_id := 'led-' || gen_random_uuid()::text;
+      UPDATE public.wallets SET balance = balance - v_payout, updated_at = NOW()
+        WHERE id = v_bet.escrow_wallet_id RETURNING * INTO v_escrow;
+      UPDATE public.wallets SET balance = balance + v_payout, updated_at = NOW()
+        WHERE id = v_bet.source_wallet_id RETURNING * INTO v_user_wallet;
+      INSERT INTO public.wallet_transactions(id,idempotency_key,type,amount,source_wallet_id,target_wallet_id,status,metadata,created_at)
+      VALUES(v_tx_id,'game-settlement:' || p_idempotency_key,'BET_WIN_PAYOUT',v_payout,v_bet.escrow_wallet_id,v_bet.source_wallet_id,'COMPLETED',
+        jsonb_build_object('game_id',v_bet.game_id,'round_id',v_bet.round_id,'bet_id',v_bet.id,'outcome',p_outcome),NOW());
+      INSERT INTO public.ledger_entries(id,transaction_id,wallet_id,direction,amount,balance_after,description,timestamp)
+      VALUES(v_debit_id,v_tx_id,v_bet.escrow_wallet_id,'DEBIT',v_payout,v_escrow.balance,'Game bet payout debit',NOW()),
+            (v_credit_id,v_tx_id,v_bet.source_wallet_id,'CREDIT',v_payout,v_user_wallet.balance,'Game bet payout credit',NOW());
+    END IF;
   END IF;
 
   UPDATE public.game_bets SET status = p_outcome,payout = v_payout,settlement_idempotency_key = p_idempotency_key,
     updated_at = NOW(),settled_at = NOW() WHERE id = p_bet_id RETURNING * INTO v_bet;
   INSERT INTO public.game_settlements(id,game_bet_id,idempotency_key,outcome,payout,result_data,wallet_transaction_id)
   VALUES(p_settlement_id,p_bet_id,p_idempotency_key,p_outcome,v_payout,COALESCE(p_result_data,'{}'::jsonb),
-    CASE WHEN v_payout > 0 THEN v_tx_id ELSE NULL END) RETURNING * INTO v_existing;
+    v_tx_id) RETURNING * INTO v_existing;
 
-  RETURN jsonb_build_object('duplicate',false,'settlement',to_jsonb(v_existing),'bet',to_jsonb(v_bet));
+  RETURN jsonb_build_object('duplicate',false,'settlement',to_jsonb(v_existing),'bet',to_jsonb(v_bet),
+    'pool_transaction_id',v_pool_tx_id);
 END;
 $function$;
 
