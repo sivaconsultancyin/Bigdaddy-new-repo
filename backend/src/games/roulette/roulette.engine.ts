@@ -439,6 +439,7 @@ export class RouletteEngine {
               fencingToken:this.durableWorker.token,
             });
           } catch (err) {
+            settlementsComplete = false;
             console.error('Roulette durable bet settlement failed:',err);
           }
         }
