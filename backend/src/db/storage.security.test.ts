@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { UserRole } from '../../../shared/src/types';
-import { db } from './storage';
+import { db, StorageEngine } from './storage';
+import { postgresStore, SupabaseHttpsStore } from './postgres';
 
 test('Owner user listing never returns password hashes', () => {
   const owner = db.getAllUsers().find((user) => user.role === UserRole.OWNER);
@@ -91,4 +92,111 @@ test('production bootstrap creates only the configured Owner and clean genesis l
   );
 
   assert.equal(result.status, 0, `production bootstrap should succeed: ${result.stdout}\\n${result.stderr}`);
+});
+
+
+test('production bootstrap recovery preserves the existing Owner and seeds missing genesis rows', async () => {
+  const env = { nodeEnv: process.env.NODE_ENV, appMode: process.env.APP_MODE };
+  const originals = {
+    isConfigured: postgresStore.isConfigured,
+    connectAndEnsureSchema: postgresStore.connectAndEnsureSchema,
+    isHttpsMode: postgresStore.isHttpsMode,
+    loadSnapshot: postgresStore.loadSnapshot,
+    seedInitialState: postgresStore.seedInitialState,
+  };
+  const existingOwner = {
+    id: 'user-owner-existing',
+    username: 'persisted_owner',
+    email: 'persisted@example.test',
+    passwordHash: '$2a$12$existing-hash-must-not-change',
+    role: UserRole.OWNER,
+    parentId: null,
+    createdAt: '2026-11-27T00:00:00.000Z',
+    updatedAt: '2026-11-27T00:00:00.000Z',
+  };
+  const partialSnapshot = {
+    users: [existingOwner], wallets: [], transactions: [], ledger: [],
+    tokenRequests: [], withdrawalRequests: [], referralCodes: [], games: [], auditLogs: [],
+  };
+  let seeded: any;
+
+  try {
+    process.env.NODE_ENV = 'production';
+    process.env.APP_MODE = 'production';
+    (postgresStore as any).isConfigured = () => true;
+    (postgresStore as any).connectAndEnsureSchema = async () => true;
+    (postgresStore as any).isHttpsMode = () => true;
+    (postgresStore as any).loadSnapshot = async () => structuredClone(partialSnapshot);
+    (postgresStore as any).seedInitialState = async (snapshot: any) => { seeded = snapshot; };
+
+    const engine = new StorageEngine();
+    await engine.init();
+
+    assert.ok(seeded, 'the safe partial bootstrap should be completed');
+    assert.equal(seeded.users.length, 1);
+    assert.equal(seeded.users[0].id, existingOwner.id);
+    assert.equal(seeded.users[0].username, existingOwner.username);
+    assert.equal(seeded.users[0].passwordHash, existingOwner.passwordHash);
+    assert.ok(seeded.wallets.length > 0, 'system and game wallets should be generated');
+    assert.ok(seeded.games.length > 0, 'game catalog should be generated');
+    engine.validateTokenSupplyInvariant();
+  } finally {
+    (postgresStore as any).isConfigured = originals.isConfigured;
+    (postgresStore as any).connectAndEnsureSchema = originals.connectAndEnsureSchema;
+    (postgresStore as any).isHttpsMode = originals.isHttpsMode;
+    (postgresStore as any).loadSnapshot = originals.loadSnapshot;
+    (postgresStore as any).seedInitialState = originals.seedInitialState;
+    if (env.nodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = env.nodeEnv;
+    if (env.appMode === undefined) delete process.env.APP_MODE; else process.env.APP_MODE = env.appMode;
+  }
+});
+
+test('Supabase HTTPS genesis writes break the circular game-wallet foreign key safely', async () => {
+  const oldUrl = process.env.SUPABASE_URL;
+  const oldKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const originalFetch = globalThis.fetch;
+  const calls: Array<{ path: string; body: any }> = [];
+
+  try {
+    process.env.SUPABASE_URL = 'https://example.supabase.co';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-role-key';
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const url = new URL(String(input));
+      if (init?.method === 'POST') {
+        calls.push({ path: url.pathname.split('/').pop() || '', body: JSON.parse(init.body) });
+      }
+      return new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+
+    const store = new SupabaseHttpsStore();
+    assert.equal(await store.connectAndVerifySchema(), true);
+    await store.seedInitialState({
+      users: [],
+      wallets: [{
+        id: 'pool-wallet-1', userId: null, walletType: 'GAME_POOL', gameId: 'game-1',
+        balance: '0', reservedBalance: '0', createdAt: '2026-11-27T00:00:00.000Z',
+        updatedAt: '2026-11-27T00:00:00.000Z',
+      }],
+      transactions: [], ledger: [], tokenRequests: [], withdrawalRequests: [],
+      referralCodes: [],
+      games: [{
+        id: 'game-1', name: 'Test Game', code: 'TEST', status: 'ACTIVE',
+        poolWalletId: 'pool-wallet-1', poolBalance: '0', minBet: '1', maxBet: '10',
+        description: 'test', iconName: 'gamepad', route: '/games/test',
+      }],
+      auditLogs: [],
+    } as any);
+
+    const walletWrites = calls.filter((call) => call.path === 'wallets');
+    const gameWrites = calls.filter((call) => call.path === 'games');
+    assert.equal(walletWrites.length, 2, 'wallets must be staged and then linked');
+    assert.equal(walletWrites[0].body[0].game_id, null, 'first wallet write must avoid the missing-game FK');
+    assert.equal(gameWrites.length, 1);
+    assert.equal(gameWrites[0].body[0].pool_wallet_id, 'pool-wallet-1');
+    assert.equal(walletWrites[1].body[0].game_id, 'game-1', 'final wallet write attaches the game FK');
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (oldUrl === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = oldUrl;
+    if (oldKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY; else process.env.SUPABASE_SERVICE_ROLE_KEY = oldKey;
+  }
 });
