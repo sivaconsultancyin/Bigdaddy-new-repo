@@ -369,10 +369,16 @@ export class ApiClient {
     qrCodeImage?: string;
     note?: string;
   }): Promise<{ message: string; request: WithdrawalRequest; wallet?: any }> {
-    return this.request('/withdrawals/create', {
+    const user = this.requireCurrentUser();
+    const operation = `withdrawal-create:${user.id}:${JSON.stringify(payload)}`;
+    const idempotencyKey = await this.pendingKey(operation, 'WITHDRAWAL_CREATE');
+    const result = await this.request('/withdrawals/create', {
       method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
       body: JSON.stringify(payload),
     });
+    this.clearPendingKey(operation);
+    return result;
   }
 
   public static async getWithdrawalRequests(): Promise<{ requests: WithdrawalRequest[] }> {
