@@ -73,7 +73,7 @@ async function assertRoundRecovery(params: {
     const restoredBets = engine.getCurrentRoundBets();
     assert.equal(restoredBets.length, 1);
     assert.equal(restoredBets[0].id, persistedBet.id);
-    assert.equal(restoredBets[0].userId, persistedBet.userId);
+    assert.equal(engine.currentBets.get(persistedBet.id)?.userId, persistedBet.userId);
   } finally {
     await engine.shutdown();
     restore();
