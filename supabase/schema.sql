@@ -24,6 +24,20 @@ CREATE INDEX IF NOT EXISTS idx_users_referred_by ON users (referred_by) WHERE re
 CREATE INDEX IF NOT EXISTS idx_users_referral_code ON users (referral_code) WHERE referral_code IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_users_created_at ON users (created_at DESC);
 
+CREATE TABLE IF NOT EXISTS public.aviator_schema_version (
+  component TEXT PRIMARY KEY,
+  version INTEGER NOT NULL CHECK (version >= 1),
+  applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+INSERT INTO public.aviator_schema_version (component, version)
+VALUES ('durable_recovery', 1)
+ON CONFLICT (component) DO UPDATE
+SET version = GREATEST(public.aviator_schema_version.version, EXCLUDED.version),
+    applied_at = NOW();
+ALTER TABLE public.aviator_schema_version ENABLE ROW LEVEL SECURITY;
+REVOKE ALL PRIVILEGES ON public.aviator_schema_version FROM anon, authenticated;
+GRANT ALL PRIVILEGES ON public.aviator_schema_version TO service_role;
+
 CREATE TABLE IF NOT EXISTS public.aviator_rounds (
   id TEXT PRIMARY KEY,
   round_number BIGINT NOT NULL UNIQUE,
