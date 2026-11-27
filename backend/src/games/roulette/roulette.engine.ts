@@ -627,13 +627,14 @@ export class RouletteEngine {
 
     // 6. Persist the round and atomically place every selection with its wallet debit.
     const requestKey = params.idempotencyKey || crypto.randomUUID();
+    const requestHash = crypto.createHash('sha256').update(requestKey).digest('hex');
     await this.persistDurableRound('WAITING',true);
     const durableInputs = normalizedBets.map((bet, index) => {
-      const id = bet.id || `roulette-bet-${crypto.createHash('sha256').update(`ROULETTE:${requestKey}:${index}`).digest('hex').slice(0, 32)}`;
+      const id = `roulette-bet-${requestHash.slice(0, 32)}-${index}`;
       return {
         id, gameId: 'game-roulette', roundId: this.currentRound.id, userId: params.userId,
         sourceWalletId: playerWallet.id, escrowWalletId: SYSTEM_WALLETS.BET_ESCROW,
-        amount: bet.amount, idempotencyKey: `ROULETTE:${requestKey}:${index}`,
+        amount: bet.amount, idempotencyKey: `ROULETTE:${requestHash}:${index}`,
         betData: { type: bet.type, numbers: bet.numbers, username: params.username },
         workerId: this.durableWorker.id, fencingToken,
       };
