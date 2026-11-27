@@ -1,5 +1,5 @@
 /** Public live-bet projection. Never serialize engine bet objects directly. */
-export type PublicBetInput = Record<string, unknown>;
+export type PublicBetInput = object;
 
 const PUBLIC_BET_FIELDS = ['username', 'type', 'numbers', 'amount', 'betAmount'] as const;
 
@@ -9,9 +9,10 @@ const PUBLIC_BET_FIELDS = ['username', 'type', 'numbers', 'amount', 'betAmount']
  * are deliberately excluded. Authenticated my-bets routes keep their own DTOs.
  */
 export function toPublicBet<T extends PublicBetInput>(bet: T): Partial<T> {
+  const source = bet as Record<string, unknown>;
   const output: Record<string, unknown> = {};
   for (const field of PUBLIC_BET_FIELDS) {
-    const value = bet[field];
+    const value = source[field];
     if (field === 'numbers' && Array.isArray(value)) {
       output.numbers = value.filter((item) => Number.isInteger(item) && Number(item) >= 0 && Number(item) <= 36);
     } else if (typeof value === 'string' && value.length <= 128) {
