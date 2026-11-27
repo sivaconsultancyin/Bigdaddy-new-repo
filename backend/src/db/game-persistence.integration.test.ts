@@ -195,6 +195,17 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
       ),
       /GAME_WORKER_FENCE_REJECTED/
     );
+
+    await assert.rejects(
+      pool.query(
+        'SELECT public.persist_game_round_fenced($1::jsonb,$2,$3)',
+        [JSON.stringify({
+          id:'stale-worker-round',gameId:'roulette',engineKey:'ROULETTE',roundNumber:2,
+          status:'WAITING',state:{betting_open:true},
+        }),'worker-a',workerToken]
+      ),
+      /GAME_WORKER_FENCE_REJECTED/
+    );
     const pendingBet = await pool.query("SELECT id FROM game_bets WHERE status='PENDING' ORDER BY id LIMIT 1");
     if (pendingBet.rows[0]) {
       await assert.rejects(
