@@ -58,7 +58,8 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
     INSERT INTO wallets(id,user_id,wallet_type,game_id,balance) VALUES
       ('player-1','user-1','PLAYER',NULL,100),
       ('player-2','user-2','PLAYER',NULL,100),
-      ('escrow-1',NULL,'ESCROW','roulette',0);
+      ('escrow-1',NULL,'ESCROW','roulette',0),
+      ('roulette-pool',NULL,'GAME_POOL','roulette',0);
     INSERT INTO game_rounds(id,game_id,engine_key,round_number,status,state)
     VALUES ('round-1','roulette','ROULETTE',1,'WAITING','{"betting_open":true}');
   `);
@@ -87,6 +88,23 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
       /GAME_BET_IDEMPOTENCY_KEY_REUSED/
     );
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-1'")).rows[0].balance, '70');
+  });
+
+  await t.test('game-pool wallets are accepted for engines that transfer stakes into their pool', async () => {
+    const placed = await pool.query(
+      `SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9) AS result`,
+      ['bet-pool-1','roulette','round-1','user-2','player-2','roulette-pool',25,'bet-pool-key-1',JSON.stringify({selection:'black'})]
+    );
+    assert.equal(placed.rows[0].result.duplicate, false);
+    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-2'")).rows[0].balance, '75');
+    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='roulette-pool'")).rows[0].balance, '25');
+    const settled = await pool.query(
+      `SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6) AS result`,
+      ['settlement-pool-1','bet-pool-1','settle-pool-key-1','WON',40,JSON.stringify({result:'black'})]
+    );
+    assert.equal(settled.rows[0].result.duplicate, false);
+    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-2'")).rows[0].balance, '115');
+    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='roulette-pool'")).rows[0].balance, '-15');
   });
 
   await t.test('settlement is atomic and cannot pay a bet twice', async () => {
