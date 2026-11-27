@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { toPublicBet, toPublicBets } from './public-bet.dto';
+import { isPublicWebSocketOriginAllowed, toPublicBet, toPublicBets } from './public-bet.dto';
 
 test('public bet projection keeps display fields and removes private identifiers and settlement metadata', () => {
   const result = toPublicBet({
@@ -41,4 +41,11 @@ test('public bet projection bounds roulette number arrays and maps collections',
 test('public bet projection omits oversized and non-string display fields', () => {
   const result = toPublicBet({ username: 'x'.repeat(129), amount: 100, type: 'even', userId: 'secret' });
   assert.deepEqual(result, { type: 'even' });
+});
+
+test('Origin-less native WebSocket clients remain supported without relaxing public DTO redaction', () => {
+  const allowConfiguredOrigin = (origin: string) => origin === 'https://app.example.com';
+  assert.equal(isPublicWebSocketOriginAllowed(undefined, 'api.example.com', allowConfiguredOrigin), true);
+  assert.equal(isPublicWebSocketOriginAllowed('https://app.example.com', 'api.example.com', allowConfiguredOrigin), true);
+  assert.equal(isPublicWebSocketOriginAllowed('https://evil.example', 'api.example.com', allowConfiguredOrigin), false);
 });
