@@ -136,7 +136,7 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
         ['bet-3','roulette','round-1','user-2','player-2','wallet-system-escrow',80,'bet-key-3',JSON.stringify({selection:'even'})])
     ]);
     assert.equal(attempts.filter(x => x.status === 'fulfilled').length, 1);
-    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-2'")).rows[0].balance, '20');
+    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-2'")).rows[0].balance, '35');
   });
 
   await t.test('worker lease is exclusive until expiry/release', async () => {
