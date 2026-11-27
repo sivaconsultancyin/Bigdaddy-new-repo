@@ -313,7 +313,16 @@ export class AviatorEngine {
         type: TransactionType.BET_ESCROW_REFUND,
         idempotencyKey: `AVIATOR_REFUND_${bet.id}`,
         description: `Aviator Round #${this.currentRound.roundNumber} Cashout Stake Return (${cashoutMultiplier.toFixed(2)}x)`,
-        metadata: { roundId: this.currentRound.id, betId: bet.id, cashoutMultiplier },
+        metadata: {
+          roundId: this.currentRound.id,
+          betId: bet.id,
+          cashoutMultiplier,
+          ...(profitBigInt === 0n ? { aviator_bet_update: {
+            id: bet.id, status: BetStatus.WON,
+            cashed_out_multiplier: cashoutMultiplier.toFixed(2),
+            win_amount: payoutBigInt.toString(),
+          } } : {}),
+        },
       });
 
       // Pay net profit from Aviator Pool
@@ -325,7 +334,16 @@ export class AviatorEngine {
           type: TransactionType.BET_WIN_PAYOUT,
           idempotencyKey: `AVIATOR_WIN_${bet.id}`,
           description: `Aviator Round #${this.currentRound.roundNumber} Cashout Profit (${cashoutMultiplier.toFixed(2)}x)`,
-          metadata: { roundId: this.currentRound.id, betId: bet.id, cashoutMultiplier },
+          metadata: {
+            roundId: this.currentRound.id,
+            betId: bet.id,
+            cashoutMultiplier,
+            aviator_bet_update: {
+              id: bet.id, status: BetStatus.WON,
+              cashed_out_multiplier: cashoutMultiplier.toFixed(2),
+              win_amount: payoutBigInt.toString(),
+            },
+          },
         });
       }
 
@@ -543,7 +561,11 @@ export class AviatorEngine {
         type: TransactionType.BET_ESCROW_REFUND,
         idempotencyKey: `AVIATOR_CANCEL_${bet.id}`,
         description: `Aviator Round #${this.currentRound.roundNumber} Bet Cancelled`,
-        metadata: { roundId: this.currentRound.id, betId: bet.id },
+        metadata: {
+          roundId: this.currentRound.id,
+          betId: bet.id,
+          aviator_bet_update: { id: bet.id, status: BetStatus.CANCELLED, win_amount: '0' },
+        },
       });
 
       bet.status = BetStatus.CANCELLED;
