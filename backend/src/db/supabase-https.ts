@@ -621,32 +621,11 @@ export class SupabaseHttpsStore {
     };
   }
 
-  public async persistAviatorRound(round: AviatorRoundRecord): Promise<void> {
-    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY: cannot persist Aviator round');
-    await this.request('POST', 'aviator_rounds?on_conflict=id', {
-      body: {
-        id: round.id, round_number: round.roundNumber, status: round.status,
-        multiplier: round.multiplier, crash_multiplier: round.crashMultiplier,
-        waiting_ends_at_ms: round.waitingEndsAtMs, started_at_ms: round.startedAtMs,
-        crashed_at_ms: round.crashedAtMs, total_bets_count: round.totalBetsCount,
-        total_bet_amount: round.totalBetAmount, tick_sequence: round.tickSequence,
-        server_seed: round.serverSeed, server_seed_hash: round.serverSeedHash,
-        created_at: round.createdAt, updated_at: round.updatedAt,
-      },
-      prefer: 'resolution=merge-duplicates,return=minimal',
+  public async persistAviatorRound(round: AviatorRoundRecord, workerId: string, fencingToken: number): Promise<void> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    await this.request('POST','rpc/persist_aviator_round_fenced',{
+      body:{p_round:round,p_worker_id:workerId,p_fencing_token:fencingToken},
     });
-  }
-
-  private mapAviatorBetRow(row: any): AviatorBet {
-    return {
-      id: String(row.id), roundId: String(row.round_id), userId: String(row.user_id),
-      username: String(row.username), betAmount: String(row.bet_amount),
-      autoCashoutMultiplier: row.auto_cashout_multiplier == null ? null : Number(row.auto_cashout_multiplier),
-      cashedOutMultiplier: row.cashed_out_multiplier == null ? null : Number(row.cashed_out_multiplier),
-      winAmount: row.win_amount == null ? null : String(row.win_amount),
-      status: String(row.status) as AviatorBet['status'],
-      createdAt: new Date(row.created_at).toISOString(),
-    };
   }
 
   public async fetchAviatorBets(roundId?: string): Promise<AviatorBet[]> {
