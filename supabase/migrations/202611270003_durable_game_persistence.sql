@@ -125,8 +125,15 @@ BEGIN
     WHERE id IN (p_source_wallet_id, p_escrow_wallet_id) ORDER BY id FOR UPDATE;
   SELECT * INTO v_source FROM public.wallets WHERE id = p_source_wallet_id;
   SELECT * INTO v_escrow FROM public.wallets WHERE id = p_escrow_wallet_id;
+  -- Existing games use two legitimate funding models:
+  -- Roulette locks stakes in the shared BET_ESCROW wallet (game_id is NULL);
+  -- Dice, Dragon Tiger and Andar Bahar transfer stakes directly into their
+  -- own GAME_POOL wallet. Aviator keeps its dedicated ESCROW wallet.
   IF v_source.id IS NULL OR v_source.user_id <> p_user_id OR v_escrow.id IS NULL
-     OR v_escrow.wallet_type <> 'ESCROW' OR v_escrow.game_id <> p_game_id THEN
+     OR NOT (
+       (v_escrow.wallet_type = 'ESCROW' AND (v_escrow.game_id = p_game_id OR v_escrow.id = 'system-bet-escrow'))
+       OR (v_escrow.wallet_type = 'GAME_POOL' AND v_escrow.game_id = p_game_id)
+     ) THEN
     RAISE EXCEPTION 'INVALID_GAME_BET_WALLETS' USING ERRCODE = 'P0001';
   END IF;
   IF v_source.balance < v_amount THEN
