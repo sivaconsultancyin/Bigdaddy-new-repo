@@ -60,6 +60,7 @@ test('Aviator engine restores a persisted waiting round and its pending bets', a
   const restore = replaceMethods(postgresStore as any, {
     isConfigured: () => true,
     isReady: () => true,
+    assertAviatorSchemaVersion: async () => undefined,
     fetchLatestAviatorRound: async () => makeRound(RoundStatus.WAITING),
     fetchAviatorBets: async () => [bet],
     persistAviatorRound: async () => undefined,
@@ -83,6 +84,7 @@ test('Aviator restart recovery retries pending loss settlement with the stable i
   const restoreStore = replaceMethods(postgresStore as any, {
     isConfigured: () => true,
     isReady: () => true,
+    assertAviatorSchemaVersion: async () => undefined,
     fetchLatestAviatorRound: async () => makeRound(RoundStatus.CRASHED),
     fetchAviatorBets: async () => [bet],
     persistAviatorRound: async (round: any) => { persistedStatus = round.status; },
@@ -111,6 +113,7 @@ test('Aviator bet request includes durable bet journal data in the escrow transa
   const restoreStore = replaceMethods(postgresStore as any, {
     isConfigured: () => true,
     isReady: () => true,
+    assertAviatorSchemaVersion: async () => undefined,
     fetchLatestAviatorRound: async () => makeRound(RoundStatus.WAITING),
     fetchAviatorBets: async () => [],
     persistAviatorRound: async () => undefined,
@@ -154,6 +157,7 @@ test('Aviator idempotency key cannot expose another player bet', async () => {
   const restore = replaceMethods(postgresStore as any, {
     isConfigured: () => true,
     isReady: () => true,
+    assertAviatorSchemaVersion: async () => undefined,
     fetchLatestAviatorRound: async () => makeRound(RoundStatus.WAITING),
     fetchAviatorBets: async () => [],
     persistAviatorRound: async () => undefined,
