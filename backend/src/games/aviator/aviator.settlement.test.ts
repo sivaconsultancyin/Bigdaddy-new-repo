@@ -26,7 +26,7 @@ test('Aviator loss bet is marked LOST only after the atomic transfer succeeds', 
     roundId: bet.roundId,
     roundNumber: 1001,
     crashMultiplier: 1.75,
-    executeTransfer: (async (input) => {
+    executeTransfer: (async (input: { idempotencyKey: string; type: TransactionType; amount: string }) => {
       transferCalls += 1;
       assert.equal(input.idempotencyKey, `AVIATOR_LOSS_${bet.id}`);
       assert.equal(input.type, TransactionType.BET_LOSS_TREASURY);
@@ -43,7 +43,7 @@ test('Aviator loss bet is marked LOST only after the atomic transfer succeeds', 
 test('Aviator loss transfer rejection leaves the bet pending and retryable', async () => {
   const bet = makeBet();
   let transferCalls = 0;
-  const executeTransfer = (async (input) => {
+  const executeTransfer = (async (input: { idempotencyKey: string }) => {
     transferCalls += 1;
     assert.equal(input.idempotencyKey, `AVIATOR_LOSS_${bet.id}`);
     throw new Error('temporary database failure');
@@ -67,7 +67,7 @@ test('Aviator loss transfer rejection leaves the bet pending and retryable', asy
     roundId: bet.roundId,
     roundNumber: 1001,
     crashMultiplier: 1.75,
-    executeTransfer: (async (input) => {
+    executeTransfer: (async (input: { idempotencyKey: string }) => {
       transferCalls += 1;
       assert.equal(input.idempotencyKey, `AVIATOR_LOSS_${bet.id}`);
       return {} as any;
