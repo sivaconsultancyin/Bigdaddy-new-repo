@@ -1037,6 +1037,16 @@ class SupabasePostgresStore {
     });
   }
 
+  public async assertAviatorSchemaVersion(): Promise<void> {
+    if (!this.isReady()) throw new Error('AVIATOR_DATABASE_NOT_READY');
+    const result = await this.getPool().query(
+      `SELECT version FROM aviator_schema_version WHERE component = 'durable_recovery' LIMIT 1`
+    );
+    if (Number(result.rows[0]?.version || 0) < 1) {
+      throw new Error('AVIATOR_DURABLE_RECOVERY_MIGRATION_REQUIRED: apply 202611270002_aviator_durable_recovery.sql');
+    }
+  }
+
   public async fetchLatestAviatorRound(): Promise<AviatorRoundRecord | null> {
     if (!this.isReady()) return null;
     const result = await this.getPool().query(
@@ -1230,6 +1240,11 @@ class UnifiedSupabaseStore {
   public async executeAtomicTransfer(params: AtomicWalletTransferInput): Promise<AtomicWalletTransferResult> {
     if (this.useHttps()) return this.httpsStore.executeAtomicTransfer(params);
     return this.pgStore.executeAtomicTransfer(params);
+  }
+
+  public async assertAviatorSchemaVersion(): Promise<void> {
+    if (this.useHttps()) return this.httpsStore.assertAviatorSchemaVersion();
+    return this.pgStore.assertAviatorSchemaVersion();
   }
 
   public async fetchLatestAviatorRound(): Promise<AviatorRoundRecord | null> {
