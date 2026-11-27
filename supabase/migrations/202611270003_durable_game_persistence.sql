@@ -427,6 +427,6 @@ REVOKE ALL ON FUNCTION public.settle_game_bet_atomic(TEXT,TEXT,TEXT,TEXT,NUMERIC
 REVOKE ALL ON FUNCTION public.acquire_game_worker_lease(TEXT,TEXT,INTEGER) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.release_game_worker_lease(TEXT,TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.place_game_bet_atomic(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,NUMERIC,TEXT,JSONB,TEXT,BIGINT) TO service_role;
-GRANT EXECUTE ON FUNCTION public.settle_game_bet_atomic(TEXT,TEXT,TEXT,TEXT,NUMERIC,JSONB) TO service_role;
+GRANT EXECUTE ON FUNCTION public.settle_game_bet_atomic(TEXT,TEXT,TEXT,TEXT,NUMERIC,JSONB,TEXT,BIGINT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.acquire_game_worker_lease(TEXT,TEXT,INTEGER) TO service_role;
 GRANT EXECUTE ON FUNCTION public.release_game_worker_lease(TEXT,TEXT) TO service_role;
