@@ -34,6 +34,16 @@ export async function initializeBackendGameEngines(): Promise<void> {
   andarBaharEngine.initialize();
 }
 
+export async function shutdownBackendGameEngines(): Promise<void> {
+  await Promise.all([
+    aviatorEngine.shutdown(),
+    rouletteEngine.shutdown(),
+    diceEngine.shutdown(),
+    dragonTigerEngine.shutdown(),
+    andarBaharEngine.shutdown(),
+  ]);
+}
+
 export function getBackendGameModule(code: string): BackendGameModule | undefined {
   const normalized = String(code || '').trim().toLowerCase().replace(/_/g, '-');
   return BACKEND_GAME_MODULES.find((mod) => mod.code === normalized);
