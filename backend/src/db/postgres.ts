@@ -35,6 +35,20 @@ export interface ReferralCodeRecord {
   active: boolean;
 }
 
+export interface AtomicWalletTransferInput {
+  transaction: WalletTransaction;
+  debitEntry?: LedgerEntry;
+  creditEntry: LedgerEntry;
+}
+
+export interface AtomicWalletTransferResult {
+  transaction: WalletTransaction;
+  sourceWallet?: Wallet;
+  targetWallet: Wallet;
+  debitEntry?: LedgerEntry;
+  creditEntry: LedgerEntry;
+}
+
 export interface StorageSnapshot {
   users: StoredUserRecord[];
   wallets: Wallet[];
@@ -783,6 +797,43 @@ class SupabasePostgresStore {
     );
   }
 
+  public async executeAtomicTransfer(params: AtomicWalletTransferInput): Promise<AtomicWalletTransferResult> {
+    return this.withTransaction(async (client) => {
+      const tx = params.transaction;
+      const result = await client.query(
+        `SELECT public.execute_wallet_transfer(
+          $1::text, $2::text, $3::text, $4::numeric, $5::text, $6::text,
+          $7::jsonb, $8::timestamptz, $9::text, $10::text, $11::text, $12::text
+        ) AS result`,
+        [
+          tx.id,
+          tx.idempotencyKey,
+          tx.type,
+          tx.amount,
+          tx.sourceWalletId ?? null,
+          tx.targetWalletId,
+          JSON.stringify(tx.metadata ?? {}),
+          tx.createdAt,
+          params.debitEntry?.id ?? null,
+          params.debitEntry?.description ?? null,
+          params.creditEntry.id,
+          params.creditEntry.description,
+        ]
+      );
+      const payload = result.rows[0]?.result;
+      if (!payload?.transaction || !payload?.targetWallet || !payload?.creditEntry) {
+        throw new Error('ATOMIC_WALLET_RPC_INVALID_RESPONSE');
+      }
+      return {
+        transaction: mapTransactionRow(payload.transaction),
+        sourceWallet: payload.sourceWallet ? mapWalletRow(payload.sourceWallet) : undefined,
+        targetWallet: mapWalletRow(payload.targetWallet),
+        debitEntry: payload.debitEntry ? mapLedgerRow(payload.debitEntry) : undefined,
+        creditEntry: mapLedgerRow(payload.creditEntry),
+      };
+    });
+  }
+
   public persistTransfer(params: {
     transaction: WalletTransaction;
     sourceWallet?: Wallet;
@@ -1020,6 +1071,11 @@ class UnifiedSupabaseStore {
       return this.httpsStore.seedInitialState(snapshot);
     }
     return this.pgStore.seedInitialState(snapshot);
+  }
+
+  public async executeAtomicTransfer(params: AtomicWalletTransferInput): Promise<AtomicWalletTransferResult> {
+    if (this.useHttps()) return this.httpsStore.executeAtomicTransfer(params);
+    return this.pgStore.executeAtomicTransfer(params);
   }
 
   public persistTransfer(params: {
