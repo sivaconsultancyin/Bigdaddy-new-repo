@@ -267,12 +267,12 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'GAME_BET_NOT_FOUND' USING ERRCODE = 'P0001'; END IF;
   IF v_bet.status <> 'PENDING' THEN RAISE EXCEPTION 'GAME_BET_ALREADY_SETTLED' USING ERRCODE = 'P0001'; END IF;
   IF p_outcome = 'WON' AND v_payout <= 0 THEN RAISE EXCEPTION 'WIN_REQUIRES_POSITIVE_PAYOUT' USING ERRCODE = 'P0001'; END IF;
-  IF v_shared_roulette AND p_outcome = 'WON' AND v_payout < v_bet.amount THEN RAISE EXCEPTION 'WIN_PAYOUT_BELOW_STAKE' USING ERRCODE = 'P0001'; END IF;
   IF p_outcome = 'CANCELLED' AND v_payout <> v_bet.amount THEN RAISE EXCEPTION 'CANCEL_MUST_REFUND_FULL_STAKE' USING ERRCODE = 'P0001'; END IF;
 
   SELECT * INTO v_escrow FROM public.wallets WHERE id = v_bet.escrow_wallet_id;
   IF v_escrow.id IS NULL THEN RAISE EXCEPTION 'GAME_ESCROW_WALLET_NOT_FOUND' USING ERRCODE = 'P0001'; END IF;
   v_shared_roulette := v_escrow.wallet_type = 'ESCROW' AND v_escrow.id = 'wallet-system-escrow';
+  IF v_shared_roulette AND p_outcome = 'WON' AND v_payout < v_bet.amount THEN RAISE EXCEPTION 'WIN_PAYOUT_BELOW_STAKE' USING ERRCODE = 'P0001'; END IF;
 
   IF v_shared_roulette THEN
     SELECT * INTO v_pool FROM public.wallets
