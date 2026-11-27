@@ -174,6 +174,37 @@ $function$;
 -- Bet row lock + unique settlement key ensure one terminal transition. Positive
 -- payouts move from the same game's escrow wallet to the original player wallet
 -- atomically with settlement and ledger records. A zero payout records a loss.
+-- Multiple selections submitted in one API request share one transaction:
+-- if any selection fails validation or wallet checks, none of the stakes are moved.
+CREATE OR REPLACE FUNCTION public.place_game_bets_atomic(p_bets JSONB)
+RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
+AS $function$
+DECLARE
+  v_item JSONB;
+  v_result JSONB;
+  v_results JSONB := '[]'::jsonb;
+  v_count INTEGER := 0;
+BEGIN
+  IF p_bets IS NULL OR jsonb_typeof(p_bets) <> 'array'
+     OR jsonb_array_length(p_bets) < 1 OR jsonb_array_length(p_bets) > 20 THEN
+    RAISE EXCEPTION 'INVALID_GAME_BET_BATCH' USING ERRCODE = 'P0001';
+  END IF;
+  FOR v_item IN SELECT value FROM jsonb_array_elements(p_bets)
+  LOOP
+    v_count := v_count + 1;
+    v_result := public.place_game_bet_atomic(
+      v_item->>'id',v_item->>'gameId',v_item->>'roundId',v_item->>'userId',
+      v_item->>'sourceWalletId',v_item->>'escrowWalletId',(v_item->>'amount')::NUMERIC,
+      v_item->>'idempotencyKey',COALESCE(v_item->'betData','{}'::jsonb),
+      v_item->>'workerId',(v_item->>'fencingToken')::BIGINT
+    );
+    v_results := v_results || jsonb_build_array(v_result);
+  END LOOP;
+  RETURN v_results;
+END;
+$function$;
+
 -- Settlement respects the two existing funding models. Roulette's shared
 -- escrow returns winning stake from escrow and pays net profit from its pool;
 -- losing stake is swept to that pool. Pool-backed games pay from their pool,
@@ -389,6 +420,8 @@ BEGIN
 END;
 $function$;
 
+REVOKE ALL ON FUNCTION public.place_game_bets_atomic(JSONB) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.place_game_bets_atomic(JSONB) TO service_role;
 REVOKE ALL ON FUNCTION public.place_game_bet_atomic(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,NUMERIC,TEXT,JSONB,TEXT,BIGINT) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.settle_game_bet_atomic(TEXT,TEXT,TEXT,TEXT,NUMERIC,JSONB,TEXT,BIGINT) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.acquire_game_worker_lease(TEXT,TEXT,INTEGER) FROM PUBLIC, anon, authenticated;
