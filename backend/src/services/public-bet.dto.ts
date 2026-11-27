@@ -19,7 +19,7 @@ export function toPublicBet<T extends PublicBetInput>(bet: T): Partial<T> {
       output[field] = value;
     }
   }
-  return output as Partial<T>;
+  return output as unknown as Partial<T>;
 }
 
 export function toPublicBets<T extends PublicBetInput>(bets: readonly T[]): Array<Partial<T>> {
