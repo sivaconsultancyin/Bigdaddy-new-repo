@@ -624,6 +624,7 @@ export class AviatorEngine {
       }
       return { bet: existing };
     }
+    if (postgresStore.isConfigured()) this.durableWorker.token;
     if (params.idempotencyKey && postgresStore.isReady()) {
       const persisted = await postgresStore.findAviatorBetByIdempotencyKey(params.idempotencyKey);
       if (persisted) {
@@ -784,6 +785,7 @@ export class AviatorEngine {
   }
 
   public async cancelBet(params: { betId: string; userId: string }): Promise<{ bet: AviatorBet }> {
+    if (postgresStore.isConfigured()) this.durableWorker.token;
     const bet = this.currentBets.get(params.betId);
     if (!bet) {
       throw new Error('Active bet not found in current round');
