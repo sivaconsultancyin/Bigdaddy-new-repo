@@ -752,6 +752,7 @@ export class AviatorEngine {
   }
 
   public async cashoutBet(params: { betId: string; userId: string }) {
+    if (postgresStore.isConfigured()) this.durableWorker.token;
     const bet = this.currentBets.get(params.betId);
     if (!bet) {
       throw new Error('Active bet not found in current round');
