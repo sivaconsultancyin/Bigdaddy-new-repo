@@ -4,6 +4,7 @@ import { authenticateJWT, AuthenticatedRequest } from '../../middleware/auth.mid
 import { UserRole } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
 import { backendWalletService } from '../../services/wallet.service';
+import { toPublicBets } from '../../services/public-bet.dto';
 
 export const dragonTigerRouter = Router();
 
@@ -36,7 +37,7 @@ dragonTigerRouter.get('/state', async (req, res: Response) => {
     maxBet: '300000',
     poolBalance: poolWallet ? poolWallet.balance : '2000000',
     round: dragonTigerEngine.getPublicRoundState(),
-    allBets: dragonTigerEngine.getCurrentRoundBets(),
+    allBets: toPublicBets(dragonTigerEngine.getCurrentRoundBets()),
     myBets,
     history: dragonTigerEngine.getHistory(),
     serverTime: Date.now(),
