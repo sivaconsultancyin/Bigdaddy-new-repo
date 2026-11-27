@@ -47,6 +47,15 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
       direction TEXT NOT NULL, amount NUMERIC(30,0) NOT NULL, balance_after NUMERIC(30,0) NOT NULL,
       description TEXT NOT NULL, timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    CREATE TABLE public.aviator_rounds(
+      id TEXT PRIMARY KEY, round_number BIGINT NOT NULL UNIQUE,
+      status TEXT NOT NULL CHECK (status IN ('WAITING','RUNNING','CRASHED','SETTLED')),
+      multiplier NUMERIC(10,2) NOT NULL DEFAULT 1.0, crash_multiplier NUMERIC(10,2) NOT NULL,
+      waiting_ends_at_ms BIGINT, started_at_ms BIGINT, crashed_at_ms BIGINT,
+      total_bets_count INTEGER NOT NULL DEFAULT 0, total_bet_amount NUMERIC(30,0) NOT NULL DEFAULT 0,
+      tick_sequence BIGINT NOT NULL DEFAULT 0, server_seed TEXT NOT NULL, server_seed_hash TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
   `);
 
   const migration = await readFile(resolve(process.cwd(), 'supabase/migrations/202611270003_durable_game_persistence.sql'), 'utf8');
@@ -68,6 +77,44 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
   const leaseResult = await pool.query("SELECT acquire_game_worker_lease('game-roulette',$1,30) AS token",[workerId]);
   const workerToken = Number(leaseResult.rows[0].token);
   assert.ok(Number.isSafeInteger(workerToken) && workerToken > 0);
+
+  await t.test('generic round status cannot regress after a delayed snapshot', async () => {
+    const base = {
+      id:'round-transition',gameId:'game-roulette',engineKey:'ROULETTE',roundNumber:2,
+      state:{betting_open:false},startsAt:null,bettingClosesAt:null,endsAt:null,
+    };
+    await pool.query('SELECT public.persist_game_round_fenced($1::jsonb,$2,$3)',[
+      JSON.stringify({...base,status:'RUNNING'}),workerId,workerToken,
+    ]);
+    await pool.query('SELECT public.persist_game_round_fenced($1::jsonb,$2,$3)',[
+      JSON.stringify({...base,status:'WAITING',state:{betting_open:true}}),workerId,workerToken,
+    ]);
+    const saved = await pool.query("SELECT status,state FROM game_rounds WHERE id='round-transition'");
+    assert.equal(saved.rows[0].status,'RUNNING');
+    assert.equal(saved.rows[0].state.betting_open,false);
+  });
+
+  await t.test('Aviator round status cannot regress after a delayed snapshot', async () => {
+    const aviatorLease = await pool.query(
+      "SELECT acquire_game_worker_lease('game-aviator',$1,30) AS token",[workerId]
+    );
+    const aviatorToken = Number(aviatorLease.rows[0].token);
+    const base = {
+      id:'aviator-transition',roundNumber:1,multiplier:2.5,crashMultiplier:3.0,
+      waitingEndsAtMs:1000,startedAtMs:2000,crashedAtMs:null,totalBetsCount:0,
+      totalBetAmount:'0',tickSequence:10,serverSeed:'test-seed',serverSeedHash:'test-hash',
+      createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),
+    };
+    await pool.query('SELECT public.persist_aviator_round_fenced($1::jsonb,$2,$3)',[
+      JSON.stringify({...base,status:'RUNNING'}),workerId,aviatorToken,
+    ]);
+    await pool.query('SELECT public.persist_aviator_round_fenced($1::jsonb,$2,$3)',[
+      JSON.stringify({...base,status:'WAITING',multiplier:1.0}),workerId,aviatorToken,
+    ]);
+    const saved = await pool.query("SELECT status,multiplier::text FROM aviator_rounds WHERE id='aviator-transition'");
+    assert.equal(saved.rows[0].status,'RUNNING');
+    assert.equal(saved.rows[0].multiplier,'2.50');
+  });
 
   await t.test('bet placement persists debit, escrow, ledger and bet atomically', async () => {
     const result = await pool.query(

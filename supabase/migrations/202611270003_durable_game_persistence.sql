@@ -450,7 +450,13 @@ BEGIN
   ON CONFLICT (id) DO UPDATE SET
     status=EXCLUDED.status,state=EXCLUDED.state,starts_at=EXCLUDED.starts_at,
     betting_closes_at=EXCLUDED.betting_closes_at,ends_at=EXCLUDED.ends_at,
-    updated_at=GREATEST(public.game_rounds.updated_at,EXCLUDED.updated_at);
+    updated_at=GREATEST(public.game_rounds.updated_at,EXCLUDED.updated_at)
+  WHERE CASE public.game_rounds.status
+      WHEN 'WAITING' THEN 0 WHEN 'RUNNING' THEN 1 WHEN 'SETTLING' THEN 2
+      WHEN 'SETTLED' THEN 3 WHEN 'CANCELLED' THEN 4 ELSE -1 END
+    <= CASE EXCLUDED.status
+      WHEN 'WAITING' THEN 0 WHEN 'RUNNING' THEN 1 WHEN 'SETTLING' THEN 2
+      WHEN 'SETTLED' THEN 3 WHEN 'CANCELLED' THEN 4 ELSE -1 END;
   RETURN TRUE;
 END;
 $function$;
@@ -486,7 +492,13 @@ BEGIN
     status=EXCLUDED.status,multiplier=EXCLUDED.multiplier,waiting_ends_at_ms=EXCLUDED.waiting_ends_at_ms,
     started_at_ms=EXCLUDED.started_at_ms,crashed_at_ms=EXCLUDED.crashed_at_ms,
     total_bets_count=EXCLUDED.total_bets_count,total_bet_amount=EXCLUDED.total_bet_amount,
-    tick_sequence=EXCLUDED.tick_sequence,updated_at=EXCLUDED.updated_at;
+    tick_sequence=EXCLUDED.tick_sequence,updated_at=EXCLUDED.updated_at
+  WHERE CASE public.aviator_rounds.status
+      WHEN 'WAITING' THEN 0 WHEN 'RUNNING' THEN 1 WHEN 'CRASHED' THEN 2
+      WHEN 'SETTLED' THEN 3 ELSE -1 END
+    <= CASE EXCLUDED.status
+      WHEN 'WAITING' THEN 0 WHEN 'RUNNING' THEN 1 WHEN 'CRASHED' THEN 2
+      WHEN 'SETTLED' THEN 3 ELSE -1 END;
   RETURN TRUE;
 END;
 $function$;
