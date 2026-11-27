@@ -38,7 +38,7 @@ BEGIN
   IF p_amount IS NULL OR p_amount <= 0 OR p_amount <> trunc(p_amount) OR p_amount >= 1e30 THEN
     RAISE EXCEPTION 'INVALID_TRANSFER_AMOUNT' USING ERRCODE = 'P0001';
   END IF;
-  IF p_target_wallet_id IS NULL OR p_target_wallet_id = p_source_wallet_id THEN
+  IF p_source_wallet_id IS NULL OR p_target_wallet_id IS NULL OR p_target_wallet_id = p_source_wallet_id THEN
     RAISE EXCEPTION 'INVALID_WALLET_PAIR' USING ERRCODE = 'P0001';
   END IF;
   v_amount := p_amount::numeric(30,0);
@@ -74,6 +74,9 @@ BEGIN
       WHERE transaction_id = v_existing.id AND direction = 'DEBIT' LIMIT 1;
     SELECT * INTO v_credit FROM public.ledger_entries
       WHERE transaction_id = v_existing.id AND direction = 'CREDIT' LIMIT 1;
+    IF v_debit.id IS NULL OR v_credit.id IS NULL OR v_source.id IS NULL OR v_target.id IS NULL THEN
+      RAISE EXCEPTION 'IDEMPOTENT_TRANSACTION_HAS_INCOMPLETE_LEDGER_OR_WALLETS' USING ERRCODE = 'P0001';
+    END IF;
 
     RETURN jsonb_build_object(
       'duplicate', true,
