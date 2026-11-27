@@ -224,28 +224,23 @@ export class DiceEngine {
           payout: bet.payout,
         });
 
-        // Atomic payout from DICE_POOL to real player wallet
-        if (!bet.userId.startsWith('sim-')) {
-          const userWallet = await backendWalletService.getWalletByUserId(bet.userId, UserRole.PLAYER).catch(() => null);
-          if (userWallet && poolWallet) {
-            try {
-              await backendWalletService.executeTransfer({
-                sourceWalletId: SYSTEM_WALLETS.DICE_POOL,
-                targetWalletId: userWallet.id,
-                amount: payoutNum.toString(),
-                type: TransactionType.BET_WIN_PAYOUT,
-                idempotencyKey: `dice-live-win-${bet.id}`,
-                description: `Lucky 10 Dice Win - Rolled #${rolled} on ${bet.type.toUpperCase()}`,
-                metadata: { roundNumber: this.currentRound.roundNumber, rolledNumber: rolled, multiplier },
-              });
-            } catch (err: any) {
-              console.error('Dice win transfer error:', err);
-            }
-          }
-        }
       } else {
         bet.payout = '0';
         bet.profit = `-${bet.amount}`;
+      }
+
+      if (!bet.userId.startsWith('sim-')) {
+        try {
+          await postgresStore.settleDurableGameBet({
+            id:`dice-settlement-${bet.id}`,betId:bet.id,
+            idempotencyKey:`DICE_SETTLE:${bet.id}`,
+            outcome:won ? 'WON' : 'LOST',payout:bet.payout || '0',
+            resultData:{rolledNumber:rolled,roundNumber:this.currentRound.roundNumber,serverSeed:this.serverSeed},
+            workerId:this.durableWorker.id,fencingToken:this.durableWorker.token,
+          });
+        } catch (err) {
+          console.error('Dice durable bet settlement failed:',err);
+        }
       }
     }
 
