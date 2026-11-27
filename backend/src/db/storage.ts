@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import {
@@ -1297,6 +1297,7 @@ export class StorageEngine {
     upiId?: string;
     qrCodeImage?: string;
     note?: string;
+    idempotencyKey?: string;
   }): Promise<WithdrawalRequest> {
     const requester = this.getUserById(params.requesterId);
     if (!requester) throw new Error('Player account not found');
@@ -1320,6 +1321,21 @@ export class StorageEngine {
       throw new Error('Provide at least one payout method: UPI number, UPI ID, or QR code');
     }
 
+    const requestKey = String(params.idempotencyKey || '').trim();
+    if (postgresStore.isConfigured() && (!requestKey || requestKey.length > 160)) {
+      throw new Error('IDEMPOTENCY_KEY_REQUIRED: provide a stable Idempotency-Key for withdrawal creation');
+    }
+    const requestId = requestKey
+      ? `wd-${createHash('sha256').update(`WD_CREATE_${requester.id}_${requestKey}`).digest('hex').slice(0, 32)}`
+      : `wd-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+    const existingRequest = this.withdrawalRequests.get(requestId);
+    if (existingRequest) {
+      if (existingRequest.requesterId !== requester.id || existingRequest.amount !== params.amount) {
+        throw new Error('IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_WITHDRAWAL');
+      }
+      return existingRequest;
+    }
+
     const playerWallet = this.getWalletByUserId(requester.id);
     if (!playerWallet) throw new Error('Player wallet not found');
 
@@ -1331,7 +1347,7 @@ export class StorageEngine {
       throw new Error(`Insufficient balance. Available: ${playerWallet.balance} tokens`);
     }
 
-    const id = `wd-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+    const id = requestId;
     const escrowWallet = this.getEscrowWallet();
 
     const lockTx = await this.executeTransferAtomic({
