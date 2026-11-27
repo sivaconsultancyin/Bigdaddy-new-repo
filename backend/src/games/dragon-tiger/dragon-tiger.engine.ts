@@ -115,7 +115,7 @@ export class DragonTigerEngine {
         betting_open:bettingOpen,
       },
       bettingClosesAt:new Date(this.currentRound.bettingEndsAt).toISOString(),
-    });
+    },this.durableWorker.id,this.durableWorker.token);
   }
 
   private async initializeDurableRound():Promise<void> {
@@ -410,11 +410,7 @@ export class DragonTigerEngine {
 
     // Persist round and every selected outcome in the same database transaction as stake locks.
     const requestKey = params.idempotencyKey || crypto.randomUUID();
-    await postgresStore.persistGameRound({
-      id:this.currentRound.id,gameId:'game-dragon-tiger',engineKey:'DRAGON_TIGER',roundNumber:this.currentRound.roundNumber,
-      status:'WAITING',state:{round:this.currentRound,betting_open:true},
-      bettingClosesAt:new Date(this.currentRound.bettingEndsAt).toISOString(),
-    });
+    await this.persistDurableRound('WAITING',true);
     const durableInputs = params.bets.map((bet,index)=>{
       const market=String(bet.type).toLowerCase();
       const id=`dt-bet-${crypto.createHash('sha256').update(`DRAGON_TIGER:${requestKey}:${index}`).digest('hex').slice(0,32)}`;
