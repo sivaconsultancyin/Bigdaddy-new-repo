@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS public.aviator_schema_version (
 INSERT INTO public.aviator_schema_version (component, version)
 VALUES ('durable_recovery', 1)
 ON CONFLICT (component) DO UPDATE
-SET version = GREATEST(public.aviator_schema_version.version, EXCLUDED.version),
+SET version = GREATEST(aviator_schema_version.version, EXCLUDED.version),
     applied_at = NOW();
 ALTER TABLE public.aviator_schema_version ENABLE ROW LEVEL SECURITY;
 REVOKE ALL PRIVILEGES ON public.aviator_schema_version FROM anon, authenticated;
