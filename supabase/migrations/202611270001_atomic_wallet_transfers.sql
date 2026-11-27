@@ -1,3 +1,32 @@
+CREATE TABLE IF NOT EXISTS public.aviator_bets (
+  id TEXT PRIMARY KEY,
+  round_id TEXT NOT NULL,
+  round_number BIGINT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
+  username TEXT NOT NULL,
+  bet_amount NUMERIC(30,0) NOT NULL CHECK (bet_amount > 0),
+  auto_cashout_multiplier NUMERIC(10,2),
+  cashed_out_multiplier NUMERIC(10,2),
+  win_amount NUMERIC(30,0),
+  status TEXT NOT NULL CHECK (status IN ('PENDING','WON','LOST','CANCELLED')),
+  idempotency_key TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  settled_at TIMESTAMPTZ,
+  CHECK (auto_cashout_multiplier IS NULL OR auto_cashout_multiplier BETWEEN 1.01 AND 1000),
+  CHECK (cashed_out_multiplier IS NULL OR cashed_out_multiplier >= 1.0),
+  CHECK (win_amount IS NULL OR win_amount >= 0)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_aviator_bets_idempotency_key
+  ON public.aviator_bets(idempotency_key) WHERE idempotency_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_aviator_bets_round_status
+  ON public.aviator_bets(round_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_aviator_bets_user_created
+  ON public.aviator_bets(user_id, created_at DESC);
+ALTER TABLE public.aviator_bets ENABLE ROW LEVEL SECURITY;
+REVOKE ALL PRIVILEGES ON public.aviator_bets FROM anon, authenticated;
+GRANT ALL PRIVILEGES ON public.aviator_bets TO service_role;
+
 -- Atomic wallet transfers over the Supabase HTTPS Data API.
 -- All balance changes, transaction/idempotency row, and double-entry ledger rows
 -- are committed in one PostgreSQL transaction inside this SECURITY DEFINER RPC.
@@ -28,6 +57,8 @@ DECLARE
   v_debit public.ledger_entries%ROWTYPE;
   v_credit public.ledger_entries%ROWTYPE;
   v_amount numeric(30,0);
+  v_aviator_bet jsonb;
+  v_existing_bet public.aviator_bets%ROWTYPE;
 BEGIN
   IF p_idempotency_key IS NULL OR length(btrim(p_idempotency_key)) = 0 OR length(p_idempotency_key) > 200 THEN
     RAISE EXCEPTION 'INVALID_IDEMPOTENCY_KEY' USING ERRCODE = 'P0001';
@@ -76,6 +107,16 @@ BEGIN
       WHERE transaction_id = v_existing.id AND direction = 'CREDIT' LIMIT 1;
     IF v_debit.id IS NULL OR v_credit.id IS NULL OR v_source.id IS NULL OR v_target.id IS NULL THEN
       RAISE EXCEPTION 'IDEMPOTENT_TRANSACTION_HAS_INCOMPLETE_LEDGER_OR_WALLETS' USING ERRCODE = 'P0001';
+    END IF;
+
+    -- An Aviator escrow lock and its durable bet row must always exist together.
+    IF p_type = 'BET_ESCROW_LOCK' AND COALESCE(p_metadata, '{}'::jsonb) ? 'aviator_bet' THEN
+      SELECT * INTO v_existing_bet
+      FROM public.aviator_bets
+      WHERE id = p_metadata->'aviator_bet'->>'id';
+      IF NOT FOUND THEN
+        RAISE EXCEPTION 'IDEMPOTENT_AVIATOR_LOCK_MISSING_BET_RECORD' USING ERRCODE = 'P0001';
+      END IF;
     END IF;
 
     RETURN jsonb_build_object(
@@ -149,6 +190,38 @@ BEGIN
     v_amount, v_target.balance, COALESCE(p_credit_description, 'Wallet transfer credit'),
     COALESCE(p_timestamp, NOW())
   ) RETURNING * INTO v_credit;
+
+  -- Persist the Aviator bet in the same transaction as the escrow debit and ledger.
+  IF p_type = 'BET_ESCROW_LOCK' AND COALESCE(p_metadata, '{}'::jsonb) ? 'aviator_bet' THEN
+    v_aviator_bet := p_metadata->'aviator_bet';
+    IF v_aviator_bet->>'id' IS NULL
+       OR v_aviator_bet->>'round_id' IS NULL
+       OR v_aviator_bet->>'user_id' IS NULL
+       OR v_aviator_bet->>'username' IS NULL
+       OR (v_aviator_bet->>'bet_amount')::numeric IS DISTINCT FROM v_amount
+       OR (v_aviator_bet->>'status') IS DISTINCT FROM 'PENDING'
+       OR v_source.user_id IS DISTINCT FROM v_aviator_bet->>'user_id'
+       OR v_target.wallet_type IS DISTINCT FROM 'ESCROW' THEN
+      RAISE EXCEPTION 'INVALID_ATOMIC_AVIATOR_BET_PAYLOAD' USING ERRCODE = 'P0001';
+    END IF;
+
+    INSERT INTO public.aviator_bets (
+      id, round_id, round_number, user_id, username, bet_amount,
+      auto_cashout_multiplier, status, idempotency_key, created_at, updated_at
+    ) VALUES (
+      v_aviator_bet->>'id',
+      v_aviator_bet->>'round_id',
+      (v_aviator_bet->>'round_number')::bigint,
+      v_aviator_bet->>'user_id',
+      v_aviator_bet->>'username',
+      v_amount,
+      NULLIF(v_aviator_bet->>'auto_cashout_multiplier', '')::numeric,
+      'PENDING',
+      NULLIF(v_aviator_bet->>'idempotency_key', ''),
+      COALESCE((v_aviator_bet->>'created_at')::timestamptz, NOW()),
+      NOW()
+    );
+  END IF;
 
   -- Keep game pool denormalized balances in sync with their authoritative wallets.
   UPDATE public.games AS g
