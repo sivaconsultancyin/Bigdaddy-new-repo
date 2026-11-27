@@ -580,6 +580,17 @@ export class SupabaseHttpsStore {
     });
   }
 
+  public async assertAviatorSchemaVersion(): Promise<void> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const rows = await this.request<any[]>(
+      'GET',
+      'aviator_schema_version?select=version&component=eq.durable_recovery&limit=1'
+    );
+    if (!Array.isArray(rows) || Number(rows[0]?.version || 0) < 1) {
+      throw new Error('AVIATOR_DURABLE_RECOVERY_MIGRATION_REQUIRED: apply 202611270002_aviator_durable_recovery.sql');
+    }
+  }
+
   public async fetchLatestAviatorRound(): Promise<AviatorRoundRecord | null> {
     if (!this.isReady()) return null;
     const rows = await this.request<any[]>('GET', 'aviator_rounds?select=*&order=round_number.desc&limit=1');
