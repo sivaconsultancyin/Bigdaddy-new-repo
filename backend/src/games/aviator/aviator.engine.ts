@@ -546,11 +546,17 @@ export class AviatorEngine {
 
     if (params.idempotencyKey && this.idempotencyBets.has(params.idempotencyKey)) {
       const existing = this.idempotencyBets.get(params.idempotencyKey)!;
+      if (existing.userId !== params.userId) {
+        throw new Error('IDEMPOTENCY_KEY_REUSED_BY_DIFFERENT_PLAYER');
+      }
       return { bet: existing };
     }
     if (params.idempotencyKey && postgresStore.isReady()) {
       const persisted = await postgresStore.findAviatorBetByIdempotencyKey(params.idempotencyKey);
       if (persisted) {
+        if (persisted.userId !== params.userId) {
+          throw new Error('IDEMPOTENCY_KEY_REUSED_BY_DIFFERENT_PLAYER');
+        }
         this.idempotencyBets.set(params.idempotencyKey, persisted);
         const history = this.playerBetsHistory.get(persisted.userId) ?? [];
         if (!history.some((item) => item.id === persisted.id)) {
