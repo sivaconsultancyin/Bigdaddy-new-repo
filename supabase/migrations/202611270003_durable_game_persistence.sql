@@ -131,7 +131,7 @@ BEGIN
   -- own GAME_POOL wallet. Aviator keeps its dedicated ESCROW wallet.
   IF v_source.id IS NULL OR v_source.user_id <> p_user_id OR v_escrow.id IS NULL
      OR NOT (
-       (v_escrow.wallet_type = 'ESCROW' AND (v_escrow.game_id = p_game_id OR v_escrow.id = 'system-bet-escrow'))
+       (v_escrow.wallet_type = 'ESCROW' AND (v_escrow.game_id = p_game_id OR v_escrow.id = 'wallet-system-escrow'))
        OR (v_escrow.wallet_type = 'GAME_POOL' AND v_escrow.game_id = p_game_id)
      ) THEN
     RAISE EXCEPTION 'INVALID_GAME_BET_WALLETS' USING ERRCODE = 'P0001';
