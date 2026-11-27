@@ -147,3 +147,33 @@ test('Aviator bet request includes durable bet journal data in the escrow transa
     restoreStore();
   }
 });
+
+
+test('Aviator idempotency key cannot expose another player bet', async () => {
+  const persisted = makeBet({ userId: 'another-player' });
+  const restore = replaceMethods(postgresStore as any, {
+    isConfigured: () => true,
+    isReady: () => true,
+    fetchLatestAviatorRound: async () => makeRound(RoundStatus.WAITING),
+    fetchAviatorBets: async () => [],
+    persistAviatorRound: async () => undefined,
+    findAviatorBetByIdempotencyKey: async () => persisted,
+  });
+  const engine = new AviatorEngine();
+  try {
+    await engine.initialize();
+    await assert.rejects(
+      engine.placeBet({
+        userId: 'player-1',
+        username: 'player',
+        userRole: UserRole.PLAYER,
+        amount: '50',
+        idempotencyKey: 'shared-idempotency-key',
+      }),
+      /IDEMPOTENCY_KEY_REUSED_BY_DIFFERENT_PLAYER/,
+    );
+  } finally {
+    (engine as any).clearTimers();
+    restore();
+  }
+});
