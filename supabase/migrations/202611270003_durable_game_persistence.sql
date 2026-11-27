@@ -420,6 +420,8 @@ BEGIN
 END;
 $function$;
 
+REVOKE ALL ON FUNCTION public.persist_game_round_fenced(JSONB,TEXT,BIGINT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.persist_game_round_fenced(JSONB,TEXT,BIGINT) TO service_role;
 REVOKE ALL ON FUNCTION public.place_game_bets_atomic(JSONB) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.place_game_bets_atomic(JSONB) TO service_role;
 REVOKE ALL ON FUNCTION public.place_game_bet_atomic(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,NUMERIC,TEXT,JSONB,TEXT,BIGINT) FROM PUBLIC, anon, authenticated;
