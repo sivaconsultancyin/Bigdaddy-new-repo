@@ -96,6 +96,7 @@ walletRouter.post('/transfer', authenticateJWT, async (req: AuthenticatedRequest
 
   try {
     const headerKey = req.header('Idempotency-Key')?.trim();
+    if (!headerKey) return res.status(400).json({ error: 'IDEMPOTENCY_KEY_REQUIRED' });
     const tx = await db.executeTransferAtomic({
       sourceWalletId: senderWallet.id,
       targetWalletId: targetWallet.id,
@@ -144,6 +145,7 @@ walletRouter.post('/game-pool', authenticateJWT, requireRole(UserRole.OWNER), as
   }
   try {
     const headerKey = req.header('Idempotency-Key')?.trim();
+    if (!headerKey) return res.status(400).json({ error: 'IDEMPOTENCY_KEY_REQUIRED' });
     const tx = await db.executeTransferAtomic({
       sourceWalletId: db.getTreasuryWallet().id,
       targetWalletId: game.poolWalletId,
