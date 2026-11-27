@@ -1133,25 +1133,6 @@ class SupabasePostgresStore {
     };
   }
 
-  public async fetchLatestAviatorRound(): Promise<AviatorRoundRecord | null> {
-    return this.useHttps() ? this.httpsStore.fetchLatestAviatorRound() : this.pgStore.fetchLatestAviatorRound();
-  }
-
-  public async persistAviatorRound(round: AviatorRoundRecord): Promise<void> {
-    if (this.useHttps()) return this.httpsStore.persistAviatorRound(round);
-    return this.pgStore.persistAviatorRound(round);
-  }
-
-  public async fetchAviatorBets(roundId?: string): Promise<AviatorBet[]> {
-    return this.useHttps() ? this.httpsStore.fetchAviatorBets(roundId) : this.pgStore.fetchAviatorBets(roundId);
-  }
-
-  public async findAviatorBetByIdempotencyKey(key: string): Promise<AviatorBet | null> {
-    return this.useHttps()
-      ? this.httpsStore.findAviatorBetByIdempotencyKey(key)
-      : this.pgStore.findAviatorBetByIdempotencyKey(key);
-  }
-
   public async fetchHealthFailures(limit = 100): Promise<HealthFailureRecord[] | null> {
     if (!this.isReady()) return null;
     try {
@@ -1249,6 +1230,25 @@ class UnifiedSupabaseStore {
   public async executeAtomicTransfer(params: AtomicWalletTransferInput): Promise<AtomicWalletTransferResult> {
     if (this.useHttps()) return this.httpsStore.executeAtomicTransfer(params);
     return this.pgStore.executeAtomicTransfer(params);
+  }
+
+  public async fetchLatestAviatorRound(): Promise<AviatorRoundRecord | null> {
+    return this.useHttps() ? this.httpsStore.fetchLatestAviatorRound() : this.pgStore.fetchLatestAviatorRound();
+  }
+
+  public async persistAviatorRound(round: AviatorRoundRecord): Promise<void> {
+    if (this.useHttps()) return this.httpsStore.persistAviatorRound(round);
+    return this.pgStore.persistAviatorRound(round);
+  }
+
+  public async fetchAviatorBets(roundId?: string): Promise<AviatorBet[]> {
+    return this.useHttps() ? this.httpsStore.fetchAviatorBets(roundId) : this.pgStore.fetchAviatorBets(roundId);
+  }
+
+  public async findAviatorBetByIdempotencyKey(key: string): Promise<AviatorBet | null> {
+    return this.useHttps()
+      ? this.httpsStore.findAviatorBetByIdempotencyKey(key)
+      : this.pgStore.findAviatorBetByIdempotencyKey(key);
   }
 
   public persistTransfer(params: {
