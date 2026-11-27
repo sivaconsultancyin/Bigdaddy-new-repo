@@ -34,7 +34,7 @@ export class AndarBaharEngine {
   private listeners: Set<AndarBaharEventListener> = new Set();
   private timer: NodeJS.Timeout | null = null;
   private initialized = false;
-  private readonly durableWorker = new DurableGameWorker('game-andar-bahar', () => this.startBettingPhase(), () => {
+  private readonly durableWorker = new DurableGameWorker('game-andar-bahar', () => this.initializeDurableRound(), () => {
     if (this.timer) clearTimeout(this.timer);
     if (this.dealTimer) clearTimeout(this.dealTimer);
     this.timer = null;
@@ -134,6 +134,73 @@ export class AndarBaharEngine {
     return [...this.history];
   }
 
+  private async persistDurableRound(status:'WAITING'|'RUNNING'|'SETTLING'|'SETTLED',bettingOpen:boolean):Promise<void> {
+    await postgresStore.persistGameRound({
+      id:this.currentRound.id,gameId:'game-andar-bahar',engineKey:'ANDAR_BAHAR',
+      roundNumber:this.currentRound.roundNumber,status,
+      state:{
+        round:this.currentRound,remainingDeck:this.remainingDeck,fullDealQueue:this.fullDealQueue,
+        winningCard:this.winningCard,winningSide:this.winningSide,
+        bets:Array.from(this.currentBets.values()).filter((bet)=>!bet.userId.startsWith('sim-')),
+        betting_open:bettingOpen,
+      },
+      bettingClosesAt:new Date(this.currentRound.bettingEndsAt).toISOString(),
+    });
+  }
+
+  private async initializeDurableRound():Promise<void> {
+    const latest=await postgresStore.fetchLatestGameRound('game-andar-bahar');
+    if(!latest){this.startBettingPhase();return;}
+    this.roundCount=latest.roundNumber;
+    const state=latest.state as any;
+    const restoredRound=state?.round as AndarBaharRound | undefined;
+    if(!restoredRound){this.startBettingPhase();return;}
+    this.currentRound=restoredRound;
+    this.remainingDeck=Array.isArray(state.remainingDeck)?state.remainingDeck:[];
+    this.fullDealQueue=Array.isArray(state.fullDealQueue)?state.fullDealQueue:[];
+    this.winningCard=state.winningCard || restoredRound.winningCard || null;
+    this.winningSide=state.winningSide || restoredRound.winningSide || null;
+    this.currentBets.clear();this.userBetsMap.clear();
+    const storedBets=await postgresStore.fetchDurableGameBets(latest.id);
+    for(const stored of storedBets){
+      if(stored.status!=='PENDING') continue;
+      const data=stored.betData || {};
+      const bet:AndarBaharRoundBet={
+        id:stored.id,roundId:stored.roundId,userId:stored.userId,
+        username:String(data.username || 'Player'),type:String(data.type || ''),
+        amount:stored.amount,createdAt:stored.createdAt,
+      };
+      this.currentBets.set(bet.id,bet);
+      const ids=this.userBetsMap.get(bet.userId)||[];ids.push(bet.id);this.userBetsMap.set(bet.userId,ids);
+    }
+    this.currentRound.totalBetsCount=this.currentBets.size;
+    this.currentRound.totalBetAmount=Array.from(this.currentBets.values()).reduce((sum,bet)=>sum+BigInt(bet.amount),0n).toString();
+    this.currentRound.andarBetAmount='0';this.currentRound.baharBetAmount='0';
+    for(const bet of this.currentBets.values()){
+      const key=bet.type==='andar'?'andarBetAmount':bet.type==='bahar'?'baharBetAmount':null;
+      if(key) this.currentRound[key]=(BigInt(this.currentRound[key])+BigInt(bet.amount)).toString();
+    }
+    if(latest.status==='WAITING'){
+      this.currentRound.status=AndarBaharRoundStatus.BETTING;
+      this.emit('andar_bahar:round_betting',{round:this.getPublicRoundState(),history:this.getHistory()});
+      const remaining=Math.max(0,this.currentRound.bettingEndsAt-Date.now());
+      if(remaining===0) void this.startDealingPhase();
+      else this.timer=setTimeout(()=>{void this.startDealingPhase();},remaining);
+      return;
+    }
+    if(latest.status==='RUNNING'){
+      this.currentRound.status=AndarBaharRoundStatus.DEALING;
+      await this.startDealingPhase(true);
+      return;
+    }
+    if(latest.status==='SETTLING'){
+      if(!this.winningCard||!this.winningSide) throw new Error('ANDAR_BAHAR_RECOVERY_MISSING_RESULT');
+      await this.startResultPhase();
+      return;
+    }
+    this.startBettingPhase();
+  }
+
   // --- 1. BETTING PHASE ---
   private startBettingPhase() {
     if (this.timer) clearTimeout(this.timer);
@@ -196,6 +263,8 @@ export class AndarBaharEngine {
       baharBetAmount: '0',
     };
 
+    void this.persistDurableRound('WAITING',true).catch((error)=>console.error('Andar Bahar round persistence failed:',error));
+
     this.emit('andar_bahar:round_betting', {
       round: this.getPublicRoundState(),
       history: this.getHistory(),
@@ -206,24 +275,25 @@ export class AndarBaharEngine {
 
     // Schedule transition to DEALING
     this.timer = setTimeout(() => {
-      this.startDealingPhase();
+      void this.startDealingPhase();
     }, this.BETTING_DURATION_MS);
   }
 
   // --- 2. DEALING PHASE ---
-  private startDealingPhase() {
+  private async startDealingPhase(resume = false): Promise<void> {
     if (this.timer) clearTimeout(this.timer);
     this.simBetTimeouts.forEach((t) => clearTimeout(t));
 
     this.currentRound.status = AndarBaharRoundStatus.DEALING;
-    this.currentRound.dealCards = [];
+    if (!resume) this.currentRound.dealCards = [];
+    await this.persistDurableRound('RUNNING',false);
 
     this.emit('andar_bahar:round_dealing', {
       round: this.getPublicRoundState(),
     });
 
     // Deal cards sequentially alternating sides
-    let dealIndex = 0;
+    let dealIndex = this.currentRound.dealCards.length;
     const totalToDeal = this.fullDealQueue.length;
 
     this.dealTimer = setInterval(() => {
@@ -238,6 +308,8 @@ export class AndarBaharEngine {
       this.currentRound.totalCardsDealt = this.currentRound.dealCards.length;
 
       const isMatch = nextCardItem.card.rank === this.currentRound.jokerCard!.rank;
+
+      void this.persistDurableRound('RUNNING',false).catch((error)=>console.error('Andar Bahar card checkpoint failed:',error));
 
       this.emit('andar_bahar:card_dealt', {
         roundId: this.currentRound.id,
@@ -266,6 +338,8 @@ export class AndarBaharEngine {
     this.currentRound.status = AndarBaharRoundStatus.RESULT;
     this.currentRound.winningSide = this.winningSide;
     this.currentRound.winningCard = this.winningCard;
+    await this.persistDurableRound('SETTLING',false);
+    let settlementsComplete = true;
 
     // Process all bets and compute payouts
     const winners: any[] = [];
@@ -343,10 +417,18 @@ export class AndarBaharEngine {
             workerId:this.durableWorker.id,fencingToken:this.durableWorker.token,
           });
         } catch (err) {
+          settlementsComplete = false;
           console.error('Andar Bahar durable bet settlement failed:',err);
         }
       }
     }
+
+    if(!settlementsComplete){
+      await this.persistDurableRound('SETTLING',false);
+      this.timer=setTimeout(()=>{void this.startResultPhase();},2000);
+      return;
+    }
+    await this.persistDurableRound('SETTLED',false);
 
     // Add to History
     this.history.unshift({
@@ -521,6 +603,8 @@ export class AndarBaharEngine {
     }
 
     // Broadcast community bet placed event
+    await this.persistDurableRound('WAITING',true);
+
     this.emit('andar_bahar:bet_placed', {
       roundId: this.currentRound.id,
       bets: createdBets,
