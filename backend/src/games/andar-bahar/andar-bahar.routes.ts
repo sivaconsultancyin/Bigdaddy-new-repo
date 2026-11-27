@@ -4,6 +4,7 @@ import { authenticateJWT, AuthenticatedRequest } from '../../middleware/auth.mid
 import { UserRole } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
 import { backendWalletService } from '../../services/wallet.service';
+import { toPublicBets } from '../../services/public-bet.dto';
 
 export const andarBaharRouter = Router();
 
@@ -28,7 +29,7 @@ andarBaharRouter.get('/state', async (req, res: Response) => {
     maxBet: '200000',
     poolBalance: poolWallet ? poolWallet.balance : '0',
     round: andarBaharEngine.getPublicRoundState(),
-    allBets: andarBaharEngine.getCurrentRoundBets(),
+    allBets: toPublicBets(andarBaharEngine.getCurrentRoundBets()),
     myBets,
     history: andarBaharEngine.getHistory(),
     serverTime: Date.now(),
