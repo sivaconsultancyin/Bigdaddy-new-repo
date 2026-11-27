@@ -68,7 +68,7 @@ tokenRequestRouter.post('/:id/approve', authenticateJWT, async (req: Authenticat
   const decisionNote = parseResult.success ? parseResult.data.decisionNote : undefined;
 
   try {
-    const result = db.approveTokenRequest({
+    const result = await db.approveTokenRequest({
       requestId: req.params.id,
       approverId: user.id,
       decisionNote,
@@ -109,7 +109,7 @@ tokenRequestRouter.post('/:id/reject', authenticateJWT, async (req: Authenticate
   const decisionNote = parseResult.success ? parseResult.data.decisionNote : undefined;
 
   try {
-    const request = db.rejectTokenRequest({
+    const request = await db.rejectTokenRequest({
       requestId: req.params.id,
       approverId: user.id,
       decisionNote,
