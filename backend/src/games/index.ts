@@ -27,11 +27,13 @@ export const BACKEND_GAME_MODULES: BackendGameModule[] = [
 // Engines must not create timers during module import. The server calls this only
 // after the database connection and durable recovery steps have completed.
 export async function initializeBackendGameEngines(): Promise<void> {
-  await aviatorEngine.initialize();
-  rouletteEngine.initialize();
-  diceEngine.initialize();
-  dragonTigerEngine.initialize();
-  andarBaharEngine.initialize();
+  await Promise.all([
+    aviatorEngine.initialize(),
+    rouletteEngine.initialize(),
+    diceEngine.initialize(),
+    dragonTigerEngine.initialize(),
+    andarBaharEngine.initialize(),
+  ]);
 }
 
 export async function shutdownBackendGameEngines(): Promise<void> {
