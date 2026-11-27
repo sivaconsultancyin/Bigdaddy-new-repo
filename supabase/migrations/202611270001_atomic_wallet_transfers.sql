@@ -55,10 +55,17 @@ BEGIN
        OR v_existing.amount IS DISTINCT FROM v_amount
        OR v_existing.source_wallet_id IS DISTINCT FROM p_source_wallet_id
        OR v_existing.target_wallet_id IS DISTINCT FROM p_target_wallet_id
-       OR v_existing.metadata IS DISTINCT FROM COALESCE(p_metadata, '{}'::jsonb) THEN
+       OR COALESCE(v_existing.metadata, '{}'::jsonb) IS DISTINCT FROM COALESCE(p_metadata, '{}'::jsonb) THEN
       RAISE EXCEPTION 'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST' USING ERRCODE = 'P0001';
     END IF;
 
+    -- Refresh the returned balances under row locks so duplicate retries never
+    -- return a stale balance from a concurrent, different transfer.
+    PERFORM 1
+    FROM public.wallets
+    WHERE id = p_target_wallet_id OR (p_source_wallet_id IS NOT NULL AND id = p_source_wallet_id)
+    ORDER BY id
+    FOR UPDATE;
     IF p_source_wallet_id IS NOT NULL THEN
       SELECT * INTO v_source FROM public.wallets WHERE id = p_source_wallet_id;
     END IF;
@@ -106,13 +113,6 @@ BEGIN
       WHERE id = p_source_wallet_id
       RETURNING * INTO v_source;
 
-    INSERT INTO public.ledger_entries (
-      id, transaction_id, wallet_id, direction, amount, balance_after, description, timestamp
-    ) VALUES (
-      p_debit_entry_id, p_transaction_id, p_source_wallet_id, 'DEBIT',
-      v_amount, v_source.balance, COALESCE(p_debit_description, 'Wallet transfer debit'),
-      COALESCE(p_timestamp, NOW())
-    ) RETURNING * INTO v_debit;
   END IF;
 
   UPDATE public.wallets
@@ -128,6 +128,16 @@ BEGIN
     p_target_wallet_id, 'COMPLETED', COALESCE(p_metadata, '{}'::jsonb),
     COALESCE(p_timestamp, NOW())
   ) RETURNING * INTO v_existing;
+
+  IF p_source_wallet_id IS NOT NULL THEN
+    INSERT INTO public.ledger_entries (
+      id, transaction_id, wallet_id, direction, amount, balance_after, description, timestamp
+    ) VALUES (
+      p_debit_entry_id, p_transaction_id, p_source_wallet_id, 'DEBIT',
+      v_amount, v_source.balance, COALESCE(p_debit_description, 'Wallet transfer debit'),
+      COALESCE(p_timestamp, NOW())
+    ) RETURNING * INTO v_debit;
+  END IF;
 
   INSERT INTO public.ledger_entries (
     id, transaction_id, wallet_id, direction, amount, balance_after, description, timestamp
