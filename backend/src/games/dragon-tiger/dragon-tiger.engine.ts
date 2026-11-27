@@ -29,6 +29,7 @@ export class DragonTigerEngine {
   private history: DragonTigerHistoryItem[] = [];
   private listeners: Set<DragonTigerEventListener> = new Set();
   private timer: NodeJS.Timeout | null = null;
+  private initialized = false;
   private roundCount = 0;
 
   private BETTING_DURATION_MS = 12000;  // 12 seconds betting phase
@@ -57,7 +58,12 @@ export class DragonTigerEngine {
       tieBetAmount: '0',
     };
 
-    // Boot continuous round loop
+  }
+
+  // Start timers only after the database has connected and recovery has run.
+  public initialize(): void {
+    if (this.initialized) return;
+    this.initialized = true;
     this.startBettingPhase();
   }
 
