@@ -79,7 +79,7 @@ CREATE INDEX IF NOT EXISTS idx_wallets_game_id ON wallets (game_id) WHERE game_i
 
 CREATE TABLE IF NOT EXISTS aviator_bets (
   id TEXT PRIMARY KEY,
-  round_id TEXT NOT NULL,
+  round_id TEXT NOT NULL REFERENCES public.aviator_rounds(id) ON DELETE RESTRICT,
   round_number BIGINT NOT NULL,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
   username TEXT NOT NULL,
