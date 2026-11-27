@@ -443,14 +443,15 @@ export class DiceEngine {
 
     // Persist round and all selections together with their wallet debits.
     const requestKey = params.idempotencyKey || crypto.randomUUID();
+    const requestHash = crypto.createHash('sha256').update(requestKey).digest('hex');
     await this.persistDurableRound('WAITING',true);
     const durableInputs = params.bets.map((bet,index)=>{
       const market=String(bet.type || '').trim().toLowerCase();
-      const id=`dice-bet-${crypto.createHash('sha256').update(`DICE:${requestKey}:${index}`).digest('hex').slice(0,32)}`;
+      const id=`dice-bet-${requestHash.slice(0,32)}-${index}`;
       return {
         id,gameId:'game-dice',roundId:this.currentRound.id,userId:params.userId,
         sourceWalletId:userWallet.id,escrowWalletId:SYSTEM_WALLETS.DICE_POOL,
-        amount:String(bet.amount),idempotencyKey:`DICE:${requestKey}:${index}`,
+        amount:String(bet.amount),idempotencyKey:`DICE:${requestHash}:${index}`,
         betData:{type:market,username:params.username},workerId:this.durableWorker.id,fencingToken,
       };
     });
