@@ -11,6 +11,32 @@ import { backendWalletService } from '../../services/wallet.service';
 
 export type AviatorEventListener = (event: string, data: any) => void;
 
+export async function settleAviatorLossBet(params: {
+  bet: AviatorBet;
+  roundId: string;
+  roundNumber: number;
+  crashMultiplier: number;
+  executeTransfer: typeof backendWalletService.executeTransfer;
+}): Promise<void> {
+  const { bet, roundId, roundNumber, crashMultiplier, executeTransfer } = params;
+  if (bet.status !== BetStatus.PENDING) return;
+
+  // The idempotency key is stable across retries. The bet is only marked LOST
+  // after the durable wallet transaction has committed successfully.
+  await executeTransfer({
+    sourceWalletId: SYSTEM_WALLETS.BET_ESCROW,
+    targetWalletId: SYSTEM_WALLETS.AVIATOR_POOL,
+    amount: bet.betAmount,
+    type: TransactionType.BET_LOSS_TREASURY,
+    idempotencyKey: `AVIATOR_LOSS_${bet.id}`,
+    description: `Aviator Round #${roundNumber} Crash Loss`,
+    metadata: { roundId, betId: bet.id, crashMultiplier },
+  });
+
+  bet.status = BetStatus.LOST;
+  bet.winAmount = '0';
+}
+
 interface InternalAviatorRound {
   id: string;
   roundNumber: number;
@@ -34,6 +60,9 @@ export class AviatorEngine {
   private playerBetsHistory: Map<string, AviatorBet[]> = new Map();
   private settlingPromises: Map<string, Promise<any>> = new Map();
   private crashingRoundId: string | null = null;
+  private lossSettlementInProgress = false;
+  private lossSettlementRetryTimer: NodeJS.Timeout | null = null;
+  private finalizedCrashRoundId: string | null = null;
   private history: Array<{ roundNumber: number; crashMultiplier: number; timestamp: string }> = [];
   private listeners: Set<AviatorEventListener> = new Set();
   private phaseTimer: NodeJS.Timeout | null = null;
@@ -123,6 +152,11 @@ export class AviatorEngine {
     this.crashingRoundId = null;
     this.currentBets.clear();
     this.settlingPromises.clear();
+    if (this.lossSettlementRetryTimer) {
+      clearTimeout(this.lossSettlementRetryTimer);
+      this.lossSettlementRetryTimer = null;
+    }
+    this.finalizedCrashRoundId = null;
     this.currentRound = this.createNextRound();
 
     this.emit('aviator:round_state', this.getPublicRoundState());
@@ -182,57 +216,77 @@ export class AviatorEngine {
   }
 
   private async crashCurrentRound(finalMultiplier: number) {
-    if (
-      this.crashingRoundId === this.currentRound.id ||
-      this.currentRound.status === RoundStatus.CRASHED ||
-      this.currentRound.status === RoundStatus.SETTLED
-    ) {
+    if (this.currentRound.status === RoundStatus.SETTLED) return;
+
+    if (this.currentRound.status !== RoundStatus.CRASHED) {
+      if (this.crashingRoundId === this.currentRound.id) return;
+      this.crashingRoundId = this.currentRound.id;
+      this.clearTimers();
+      this.currentRound.status = RoundStatus.CRASHED;
+      this.currentRound.multiplier = finalMultiplier;
+      this.currentRound.crashedAtMs = Date.now();
+      this.currentRound.tickSequence += 1;
+    }
+
+    await this.settleCrashedRoundLosses();
+  }
+
+  private async settleCrashedRoundLosses() {
+    if (this.lossSettlementInProgress || this.finalizedCrashRoundId === this.currentRound.id) return;
+    this.lossSettlementInProgress = true;
+
+    const roundId = this.currentRound.id;
+    const roundNumber = this.currentRound.roundNumber;
+    const crashMultiplier = this.currentRound.crashMultiplier;
+    const pendingBets = Array.from(this.currentBets.values()).filter(
+      (bet) => bet.status === BetStatus.PENDING,
+    );
+
+    const results = await Promise.allSettled(
+      pendingBets.map((bet) =>
+        settleAviatorLossBet({
+          bet,
+          roundId,
+          roundNumber,
+          crashMultiplier,
+          executeTransfer: backendWalletService.executeTransfer.bind(backendWalletService),
+        }).then(() => {
+          this.emit('aviator:bet_settled', { roundId, bet });
+        }),
+      ),
+    );
+
+    this.lossSettlementInProgress = false;
+    const failedBetIds = results
+      .map((result, index) => (result.status === 'rejected' ? pendingBets[index]?.id : null))
+      .filter((id): id is string => Boolean(id));
+
+    if (failedBetIds.length > 0) {
+      console.error('Aviator loss settlements remain pending; retry scheduled:', failedBetIds);
+      this.emit('aviator:settlement_failed', {
+        roundId,
+        failedBetIds,
+        retrying: true,
+      });
+      // Keep failed bets PENDING and keep this crashed round active. Do not
+      // clear the bets or advance the round until every escrow transfer commits.
+      if (!this.lossSettlementRetryTimer) {
+        this.lossSettlementRetryTimer = setTimeout(() => {
+          this.lossSettlementRetryTimer = null;
+          void this.settleCrashedRoundLosses();
+        }, 2000);
+      }
       return;
     }
-    this.crashingRoundId = this.currentRound.id;
-    this.clearTimers();
-    this.currentRound.status = RoundStatus.CRASHED;
-    this.currentRound.multiplier = finalMultiplier;
-    this.currentRound.crashedAtMs = Date.now();
-    this.currentRound.tickSequence += 1;
 
-    // Mark all remaining PENDING bets as LOST immediately, then settle asynchronously (Escrow -> Aviator Pool)
-    const lossTransfers: Promise<void>[] = [];
-    for (const bet of this.currentBets.values()) {
-      if (bet.status === BetStatus.PENDING) {
-        bet.status = BetStatus.LOST;
-        bet.winAmount = '0';
-        lossTransfers.push(
-          backendWalletService
-            .executeTransfer({
-              sourceWalletId: SYSTEM_WALLETS.BET_ESCROW,
-              targetWalletId: SYSTEM_WALLETS.AVIATOR_POOL,
-              amount: bet.betAmount,
-              type: TransactionType.BET_LOSS_TREASURY,
-              idempotencyKey: `AVIATOR_LOSS_${bet.id}`,
-              description: `Aviator Round #${this.currentRound.roundNumber} Crash Loss`,
-              metadata: { roundId: this.currentRound.id, betId: bet.id, crashMultiplier: finalMultiplier },
-            })
-            .then(() => undefined)
-            .catch((err) => {
-              console.error('Aviator loss settlement transfer failed:', err);
-            })
-        );
-      }
-    }
-
-    if (lossTransfers.length > 0) {
-      await Promise.allSettled(lossTransfers);
-    }
-
+    if (this.finalizedCrashRoundId === roundId) return;
+    this.finalizedCrashRoundId = roundId;
     this.history.unshift({
-      roundNumber: this.currentRound.roundNumber,
-      crashMultiplier: finalMultiplier,
+      roundNumber,
+      crashMultiplier,
       timestamp: new Date().toISOString(),
     });
-    if (this.history.length > 25) {
-      this.history.pop();
-    }
+    if (this.history.length > 25) this.history.pop();
 
     this.emit('aviator:round_state', {
       ...this.getPublicRoundState(),
