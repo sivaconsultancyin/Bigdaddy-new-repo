@@ -379,6 +379,43 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
     }
   });
 
+  await t.test('fenced round write holds the lease lock until its transaction commits', async () => {
+    const worker = 'worker-dice';
+    const lease = await pool.query(
+      "SELECT acquire_game_worker_lease('game-dice',$1,30) AS token",[worker],
+    );
+    const token = Number(lease.rows[0].token);
+    const holder = await pool.connect();
+    const contender = await pool.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query('SELECT public.persist_game_round_fenced($1::jsonb,$2,$3)',[
+        JSON.stringify({
+          id:'lease-lock-round',gameId:'game-dice',engineKey:'DICE',roundNumber:9901,
+          status:'WAITING',state:{betting_open:true},
+        }),worker,token,
+      ]);
+
+      let takeoverFinished = false;
+      const takeover = contender.query(
+        "SELECT acquire_game_worker_lease('game-dice','worker-takeover',30) AS token",
+      ).then((result) => {
+        takeoverFinished = true;
+        return result;
+      });
+      await new Promise((resolve) => setTimeout(resolve,50));
+      assert.equal(takeoverFinished,false,'lease takeover must wait while the fenced mutation is uncommitted');
+
+      await holder.query('COMMIT');
+      const result = await takeover;
+      assert.equal(result.rows[0].token,null,'unexpired lease must remain owned by the original worker');
+    } finally {
+      await holder.query('ROLLBACK').catch(() => undefined);
+      holder.release();
+      contender.release();
+    }
+  });
+
   await t.test('worker lease is exclusive until expiry/release', async () => {
     const first = await pool.query("SELECT acquire_game_worker_lease('game-roulette','worker-a',30) AS token");
     const second = await pool.query("SELECT acquire_game_worker_lease('game-roulette','worker-b',30) AS token");
