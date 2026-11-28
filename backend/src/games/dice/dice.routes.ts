@@ -5,7 +5,7 @@ import { UserRole } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
 import { backendWalletService } from '../../services/wallet.service';
 import { diceEngine } from './dice.engine';
-import { toPublicBets } from '../../services/public-bet.dto';
+import { toPlayerBets, toPublicBets } from '../../services/public-bet.dto';
 
 export const diceRouter = Router();
 
@@ -17,7 +17,7 @@ diceRouter.get('/state', async (req, res: Response) => {
   if (authHeader?.startsWith('Bearer ')) {
     const payload = await backendWalletService.verifySessionToken(authHeader.slice(7));
     if (payload?.id) {
-      myBets = diceEngine.getCurrentRoundBets().filter((b) => b.userId === payload.id);
+      myBets = toPlayerBets(diceEngine.getCurrentRoundBets(), payload.id);
     }
   }
 

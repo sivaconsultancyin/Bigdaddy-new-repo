@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isPublicWebSocketOriginAllowed, toPublicBet, toPublicBets } from './public-bet.dto';
+import { isPublicWebSocketOriginAllowed, toPlayerBets, toPublicBet, toPublicBets } from './public-bet.dto';
 
 test('public bet projection keeps display fields and removes private identifiers and settlement metadata', () => {
   const result = toPublicBet({
@@ -48,4 +48,14 @@ test('Origin-less native WebSocket clients remain supported without relaxing pub
   assert.equal(isPublicWebSocketOriginAllowed(undefined, 'api.example.com', allowConfiguredOrigin), true);
   assert.equal(isPublicWebSocketOriginAllowed('https://app.example.com', 'api.example.com', allowConfiguredOrigin), true);
   assert.equal(isPublicWebSocketOriginAllowed('https://evil.example', 'api.example.com', allowConfiguredOrigin), false);
+});
+
+
+test('authenticated player bet projection retains only the requesting player private bet details', () => {
+  const bets = [
+    { id: 'own-bet', userId: 'player-1', username: 'one', amount: '50', payout: '100', idempotencyKey: 'private-1' },
+    { id: 'other-bet', userId: 'player-2', username: 'two', amount: '75', payout: '150', idempotencyKey: 'private-2' },
+  ];
+  assert.deepEqual(toPlayerBets(bets, 'player-1'), [bets[0]]);
+  assert.equal(toPlayerBets(bets, 'unknown').length, 0);
 });

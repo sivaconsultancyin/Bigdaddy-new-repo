@@ -38,3 +38,8 @@ export function isPublicWebSocketOriginAllowed(
 ): boolean {
   return !origin || isOriginAllowed(origin, hostHeader);
 }
+
+/** Keep authenticated per-player bet details scoped to the requesting player. */
+export function toPlayerBets<T extends { userId?: unknown }>(bets: readonly T[], userId: string): T[] {
+  return bets.filter((bet) => bet.userId === userId);
+}
