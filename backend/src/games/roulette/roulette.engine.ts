@@ -723,6 +723,10 @@ export class RouletteEngine {
   // PUBLIC STATE RETRIEVAL
   // ==========================================
 
+  public isAvailable(): boolean {
+    return this.roundReady;
+  }
+
   public getPublicRoundState() {
     return {
       id: this.currentRound.id,
