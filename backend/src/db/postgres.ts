@@ -1187,6 +1187,315 @@ class SupabasePostgresStore {
     };
   }
 
+  public async fetchRecentRouletteHistory(limit = 30): Promise<Array<{ number: number; color: 'red' | 'black' | 'green'; timestamp: string }>> {
+    if (!this.isReady()) throw new Error('GAME_DATABASE_NOT_READY');
+    const safeLimit = Math.min(30, Math.max(1, Math.floor(limit)));
+    const result = await this.getPool().query(
+      `SELECT state->'round'->>'winningNumber' AS winning_number,
+              state->'round'->>'color' AS color,
+              updated_at
+       FROM public.game_rounds
+       WHERE game_id='game-roulette' AND status='SETTLED'
+         AND state->'round'->>'winningNumber' ~ '^(0|[1-9]|[12][0-9]|3[0-6])
+    if (!this.isReady()) return [];
+    const result=await this.getPool().query(
+      `SELECT * FROM public.game_bets WHERE round_id=$1 ORDER BY created_at ASC,id ASC`,[roundId]
+    );
+    return result.rows.map((row:any)=>({
+      id:String(row.id),gameId:String(row.game_id),roundId:String(row.round_id),userId:String(row.user_id),
+      sourceWalletId:String(row.source_wallet_id),escrowWalletId:String(row.escrow_wallet_id),
+      amount:String(row.amount),status:String(row.status),betData:row.bet_data ?? {},
+      payout:String(row.payout ?? '0'),idempotencyKey:String(row.idempotency_key),
+      createdAt:new Date(row.created_at).toISOString(),settledAt:row.settled_at ? new Date(row.settled_at).toISOString() : null,
+    }));
+  }
+
+  public async placeDurableGameBet(input: DurableGameBetInput): Promise<any> {
+    if (!this.isReady()) throw new Error('GAME_DATABASE_NOT_READY');
+    const result=await this.getPool().query(
+      `SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11) AS result`,
+      [input.id,input.gameId,input.roundId,input.userId,input.sourceWalletId,input.escrowWalletId,
+       input.amount,input.idempotencyKey,JSON.stringify(input.betData),input.workerId,input.fencingToken]
+    );
+    return result.rows[0]?.result;
+  }
+
+  public async placeDurableGameBets(inputs: DurableGameBetInput[]): Promise<any[]> {
+    if (!this.isReady()) throw new Error('GAME_DATABASE_NOT_READY');
+    if (!Array.isArray(inputs) || inputs.length < 1 || inputs.length > 100) throw new Error('INVALID_GAME_BET_BATCH');
+    const result=await this.getPool().query(
+      `SELECT public.place_game_bets_atomic($1::jsonb) AS results`,
+      [JSON.stringify(inputs.map((input)=>({
+        id:input.id,gameId:input.gameId,roundId:input.roundId,userId:input.userId,
+        sourceWalletId:input.sourceWalletId,escrowWalletId:input.escrowWalletId,
+        amount:input.amount,idempotencyKey:input.idempotencyKey,betData:input.betData,
+        workerId:input.workerId,fencingToken:input.fencingToken,
+      })))]
+    );
+    return Array.isArray(result.rows[0]?.results) ? result.rows[0].results : [];
+  }
+
+  public async settleDurableGameBet(input: DurableGameSettlementInput): Promise<any> {
+    if (!this.isReady()) throw new Error('GAME_DATABASE_NOT_READY');
+    const result=await this.getPool().query(
+      `SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6::jsonb,$7,$8) AS result`,
+      [input.id,input.betId,input.idempotencyKey,input.outcome,input.payout,JSON.stringify(input.resultData),input.workerId,input.fencingToken]
+    );
+    return result.rows[0]?.result;
+  }
+
+  public async acquireGameWorkerLease(key: string, workerId: string, leaseSeconds = 15): Promise<number | null> {
+    if (!this.isReady()) throw new Error('GAME_DATABASE_NOT_READY');
+    const result=await this.getPool().query(
+      `SELECT public.acquire_game_worker_lease($1,$2,$3) AS fencing_token`,[key,workerId,leaseSeconds]
+    );
+    const token=result.rows[0]?.fencing_token;
+    return token == null ? null : Number(token);
+  }
+
+  public async releaseGameWorkerLease(key: string, workerId: string): Promise<boolean> {
+    if (!this.isReady()) return false;
+    const result=await this.getPool().query(
+      `SELECT public.release_game_worker_lease($1,$2) AS released`,[key,workerId]
+    );
+    return result.rows[0]?.released === true;
+  }
+
+  public async fetchHealthFailures(limit = 100): Promise<HealthFailureRecord[] | null> {
+    if (!this.isReady()) return null;
+    try {
+      const pool = this.getPool();
+      const res = await pool.query(
+        `SELECT id, occurred_at, request_id, method, path, status_code, duration_ms, component, reason_code, reason, recovery
+         FROM health_failures
+         ORDER BY occurred_at DESC
+         LIMIT $1`,
+        [Math.min(250, Math.max(1, Math.floor(limit)))]
+      );
+      return res.rows.map(mapHealthFailureRow);
+    } catch {
+      return null;
+    }
+  }
+
+  public async flushAndClose(): Promise<void> {
+    try {
+      await this.writeQueue;
+    } catch {
+      // Ignore pending write error during shutdown
+    }
+    if (this.pool) {
+      await this.pool.end().catch(() => undefined);
+      this.pool = null;
+      this.ready = false;
+    }
+  }
+}
+
+class UnifiedSupabaseStore {
+  private readonly pgStore = new SupabasePostgresStore();
+  private readonly httpsStore = new SupabaseHttpsStore();
+
+  private useHttps(): boolean {
+    if (String(process.env.SUPABASE_TRANSPORT || '').trim().toLowerCase() === 'postgres') {
+      return false;
+    }
+    return this.httpsStore.isConfigured();
+  }
+
+  public isHttpsMode(): boolean {
+    return this.useHttps();
+  }
+
+  public getTransportMode(): 'supabase-https' | 'supabase-postgresql' | 'in-memory' {
+    if (this.useHttps()) return 'supabase-https';
+    if (this.pgStore.isConfigured()) return 'supabase-postgresql';
+    return 'in-memory';
+  }
+
+  public getLastError(): string | null {
+    return this.useHttps() ? this.httpsStore.getLastError() : null;
+  }
+
+  public isConfigured(): boolean {
+    return this.useHttps() || this.pgStore.isConfigured();
+  }
+
+  public isReady(): boolean {
+    return this.useHttps() ? this.httpsStore.isReady() : this.pgStore.isReady();
+  }
+
+  public async connectAndEnsureSchema(): Promise<boolean> {
+    if (this.useHttps()) {
+      return this.httpsStore.connectAndVerifySchema(
+        this.pgStore.isConfigured() ? () => this.pgStore.connectAndEnsureSchema() : undefined
+      );
+    }
+    return this.pgStore.connectAndEnsureSchema();
+  }
+
+  public async checkConnection(): Promise<boolean> {
+    if (this.useHttps()) {
+      return this.httpsStore.checkConnection();
+    }
+    return this.pgStore.checkConnection();
+  }
+
+  public async loadSnapshot(): Promise<StorageSnapshot | null> {
+    if (this.useHttps()) {
+      return this.httpsStore.loadSnapshot();
+    }
+    return this.pgStore.loadSnapshot();
+  }
+
+  public async seedInitialState(snapshot: StorageSnapshot): Promise<void> {
+    if (this.useHttps()) {
+      return this.httpsStore.seedInitialState(snapshot);
+    }
+    return this.pgStore.seedInitialState(snapshot);
+  }
+
+  public async executeAtomicTransfer(params: AtomicWalletTransferInput): Promise<AtomicWalletTransferResult> {
+    if (this.useHttps()) return this.httpsStore.executeAtomicTransfer(params);
+    return this.pgStore.executeAtomicTransfer(params);
+  }
+
+  public async assertAviatorSchemaVersion(): Promise<void> {
+    if (this.useHttps()) return this.httpsStore.assertAviatorSchemaVersion();
+    return this.pgStore.assertAviatorSchemaVersion();
+  }
+
+  public async fetchLatestAviatorRound(): Promise<AviatorRoundRecord | null> {
+    return this.useHttps() ? this.httpsStore.fetchLatestAviatorRound() : this.pgStore.fetchLatestAviatorRound();
+  }
+
+  public async persistAviatorRound(round: AviatorRoundRecord, workerId: string, fencingToken: number): Promise<void> {
+    if (this.useHttps()) return this.httpsStore.persistAviatorRound(round,workerId,fencingToken);
+    return this.pgStore.persistAviatorRound(round,workerId,fencingToken);
+  }
+
+  public async fetchAviatorBets(roundId?: string): Promise<AviatorBet[]> {
+    return this.useHttps() ? this.httpsStore.fetchAviatorBets(roundId) : this.pgStore.fetchAviatorBets(roundId);
+  }
+
+  public async findAviatorBetByIdempotencyKey(key: string): Promise<AviatorBet | null> {
+    return this.useHttps()
+      ? this.httpsStore.findAviatorBetByIdempotencyKey(key)
+      : this.pgStore.findAviatorBetByIdempotencyKey(key);
+  }
+
+  public persistTransfer(params: {
+    transaction: WalletTransaction;
+    sourceWallet?: Wallet;
+    targetWallet: Wallet;
+    debitEntry?: LedgerEntry;
+    creditEntry: LedgerEntry;
+    updatedGames: GameInfo[];
+  }) {
+    if (this.useHttps()) {
+      return this.httpsStore.persistTransfer(params);
+    }
+    return this.pgStore.persistTransfer(params);
+  }
+
+  public persistUserCreated(params: {
+    user: StoredUserRecord;
+    wallet: Wallet;
+    referral?: ReferralCodeRecord;
+  }) {
+    if (this.useHttps()) {
+      return this.httpsStore.persistUserCreated(params);
+    }
+    return this.pgStore.persistUserCreated(params);
+  }
+
+  public persistUserPaymentDetails(user: StoredUserRecord) {
+    if (this.useHttps()) {
+      return this.httpsStore.persistUserPaymentDetails(user);
+    }
+    return this.pgStore.persistUserPaymentDetails(user);
+  }
+
+  public persistTokenRequest(request: TokenRequest) {
+    if (this.useHttps()) {
+      return this.httpsStore.persistTokenRequest(request);
+    }
+    return this.pgStore.persistTokenRequest(request);
+  }
+
+  public persistWithdrawalRequest(request: WithdrawalRequest) {
+    if (this.useHttps()) {
+      return this.httpsStore.persistWithdrawalRequest(request);
+    }
+    return this.pgStore.persistWithdrawalRequest(request);
+  }
+
+  public persistAuditLog(log: AuditLog) {
+    if (this.useHttps()) {
+      return this.httpsStore.persistAuditLog(log);
+    }
+    return this.pgStore.persistAuditLog(log);
+  }
+
+  public persistHealthFailure(event: HealthFailureRecord) {
+    if (this.useHttps()) {
+      return this.httpsStore.persistHealthFailure(event);
+    }
+    return this.pgStore.persistHealthFailure(event);
+  }
+
+  public async persistGameRound(round: DurableGameRoundRecord, workerId: string, fencingToken: number): Promise<void> {
+    if (this.useHttps()) return this.httpsStore.persistGameRound(round,workerId,fencingToken);
+    return this.pgStore.persistGameRound(round,workerId,fencingToken);
+  }
+  public async fetchLatestGameRound(gameId: string): Promise<DurableGameRoundRecord | null> {
+    return this.useHttps() ? this.httpsStore.fetchLatestGameRound(gameId) : this.pgStore.fetchLatestGameRound(gameId);
+  }
+  public async fetchDurableGameBets(roundId: string): Promise<any[]> {
+    return this.useHttps() ? this.httpsStore.fetchDurableGameBets(roundId) : this.pgStore.fetchDurableGameBets(roundId);
+  }
+  public async placeDurableGameBet(input: DurableGameBetInput): Promise<any> {
+    return this.useHttps() ? this.httpsStore.placeDurableGameBet(input) : this.pgStore.placeDurableGameBet(input);
+  }
+  public async placeDurableGameBets(inputs: DurableGameBetInput[]): Promise<any[]> {
+    return this.useHttps() ? this.httpsStore.placeDurableGameBets(inputs) : this.pgStore.placeDurableGameBets(inputs);
+  }
+  public async settleDurableGameBet(input: DurableGameSettlementInput): Promise<any> {
+    return this.useHttps() ? this.httpsStore.settleDurableGameBet(input) : this.pgStore.settleDurableGameBet(input);
+  }
+  public async acquireGameWorkerLease(key: string, workerId: string, leaseSeconds = 15): Promise<number | null> {
+    return this.useHttps() ? this.httpsStore.acquireGameWorkerLease(key, workerId, leaseSeconds) : this.pgStore.acquireGameWorkerLease(key, workerId, leaseSeconds);
+  }
+  public async releaseGameWorkerLease(key: string, workerId: string): Promise<boolean> {
+    return this.useHttps() ? this.httpsStore.releaseGameWorkerLease(key, workerId) : this.pgStore.releaseGameWorkerLease(key, workerId);
+  }
+
+  public async fetchHealthFailures(limit = 100): Promise<HealthFailureRecord[] | null> {
+    if (this.useHttps()) {
+      return this.httpsStore.fetchHealthFailures(limit);
+    }
+    return this.pgStore.fetchHealthFailures(limit);
+  }
+
+  public async flushAndClose(): Promise<void> {
+    await Promise.all([this.httpsStore.flushAndClose(), this.pgStore.flushAndClose()]);
+  }
+}
+
+export const postgresStore = new UnifiedSupabaseStore();
+
+       ORDER BY round_number DESC
+       LIMIT $1`,
+      [safeLimit]
+    );
+    return result.rows.map((row: any) => ({
+      number: Number(row.winning_number),
+      color: row.color === 'red' || row.color === 'black' || row.color === 'green'
+        ? row.color : (Number(row.winning_number) === 0 ? 'green' : ''),
+      timestamp: new Date(row.updated_at).toISOString(),
+    })).filter((item: any) => item.color !== '');
+  }
+
   public async fetchDurableGameBets(roundId: string): Promise<any[]> {
     if (!this.isReady()) return [];
     const result=await this.getPool().query(
