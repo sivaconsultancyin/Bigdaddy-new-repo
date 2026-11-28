@@ -1490,10 +1490,9 @@ export const postgresStore = new UnifiedSupabaseStore();
     );
     return result.rows.map((row: any) => ({
       number: Number(row.winning_number),
-      color: row.color === 'red' || row.color === 'black' || row.color === 'green'
-        ? row.color : (Number(row.winning_number) === 0 ? 'green' : ''),
+      color: String(row.color) as 'red' | 'black' | 'green',
       timestamp: new Date(row.updated_at).toISOString(),
-    })).filter((item: any) => item.color !== '');
+    }));
   }
 
   public async fetchDurableGameBets(roundId: string): Promise<any[]> {
