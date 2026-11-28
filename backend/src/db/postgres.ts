@@ -1196,17 +1196,32 @@ class SupabasePostgresStore {
               updated_at
        FROM public.game_rounds
        WHERE game_id='game-roulette' AND status='SETTLED'
-         AND state->'round'->>'winningNumber' ~ '^(0|[1-9]|[12][0-9]|3[0-6])
-    if (!this.isReady()) return [];
-    const result=await this.getPool().query(
-      `SELECT * FROM public.game_bets WHERE round_id=$1 ORDER BY created_at ASC,id ASC`,[roundId]
+         AND state->'round'->>'winningNumber' ~ '^(0|[1-9]|[12][0-9]|3[0-6])$'
+         AND state->'round'->>'color' IN ('red','black','green')
+       ORDER BY round_number DESC
+       LIMIT $1`,
+      [safeLimit]
     );
-    return result.rows.map((row:any)=>({
-      id:String(row.id),gameId:String(row.game_id),roundId:String(row.round_id),userId:String(row.user_id),
-      sourceWalletId:String(row.source_wallet_id),escrowWalletId:String(row.escrow_wallet_id),
-      amount:String(row.amount),status:String(row.status),betData:row.bet_data ?? {},
-      payout:String(row.payout ?? '0'),idempotencyKey:String(row.idempotency_key),
-      createdAt:new Date(row.created_at).toISOString(),settledAt:row.settled_at ? new Date(row.settled_at).toISOString() : null,
+    return result.rows.map((row: any) => ({
+      number: Number(row.winning_number),
+      color: String(row.color) as 'red' | 'black' | 'green',
+      timestamp: new Date(row.updated_at).toISOString(),
+    }));
+  }
+
+  public async fetchDurableGameBets(roundId: string): Promise<any[]> {
+    if (!this.isReady()) return [];
+    const result = await this.getPool().query(
+      `SELECT * FROM public.game_bets WHERE round_id=$1 ORDER BY created_at ASC,id ASC`,
+      [roundId]
+    );
+    return result.rows.map((row: any) => ({
+      id: String(row.id), gameId: String(row.game_id), roundId: String(row.round_id), userId: String(row.user_id),
+      sourceWalletId: String(row.source_wallet_id), escrowWalletId: String(row.escrow_wallet_id),
+      amount: String(row.amount), status: String(row.status), betData: row.bet_data ?? {},
+      payout: String(row.payout ?? '0'), idempotencyKey: String(row.idempotency_key),
+      createdAt: new Date(row.created_at).toISOString(),
+      settledAt: row.settled_at ? new Date(row.settled_at).toISOString() : null,
     }));
   }
 
@@ -1447,6 +1462,12 @@ class UnifiedSupabaseStore {
   public async persistGameRound(round: DurableGameRoundRecord, workerId: string, fencingToken: number): Promise<void> {
     if (this.useHttps()) return this.httpsStore.persistGameRound(round,workerId,fencingToken);
     return this.pgStore.persistGameRound(round,workerId,fencingToken);
+  }
+  public async fetchRecentRouletteHistory(limit = 30): Promise<Array<{ number: number; color: 'red' | 'black' | 'green'; timestamp: string }>> {
+    if (this.useHttps()) {
+      throw new Error('ROULETTE_HISTORY_HTTPS_RPC_NOT_CONFIGURED');
+    }
+    return this.pgStore.fetchRecentRouletteHistory(limit);
   }
   public async fetchLatestGameRound(gameId: string): Promise<DurableGameRoundRecord | null> {
     return this.useHttps() ? this.httpsStore.fetchLatestGameRound(gameId) : this.pgStore.fetchLatestGameRound(gameId);
