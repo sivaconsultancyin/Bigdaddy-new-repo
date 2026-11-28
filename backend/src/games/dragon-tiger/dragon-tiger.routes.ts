@@ -4,7 +4,7 @@ import { authenticateJWT, AuthenticatedRequest } from '../../middleware/auth.mid
 import { UserRole } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
 import { backendWalletService } from '../../services/wallet.service';
-import { toPublicBets } from '../../services/public-bet.dto';
+import { toPlayerBets, toPublicBets } from '../../services/public-bet.dto';
 
 export const dragonTigerRouter = Router();
 
