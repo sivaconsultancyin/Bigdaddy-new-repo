@@ -51,11 +51,11 @@ export function parseSupabaseHttpsConfig():
   | { configured: true; valid: true; credentials: SupabaseHttpsCredentials }
   | { configured: true; valid: false; error: string } {
   const rawUrl = String(process.env.SUPABASE_URL || process.env.SUPABASE_HTTPS_URL || '').trim();
+  // This adapter performs privileged reads and writes. Never accept a publishable/anon
+  // key here: it is not a server credential and must not be used to bypass RLS.
   const apiKey = String(
     process.env.SUPABASE_SERVICE_ROLE_KEY ||
       process.env.SUPABASE_SECRET_KEY ||
-      process.env.SUPABASE_KEY ||
-      process.env.SUPABASE_ANON_KEY ||
       ''
   ).trim();
 
@@ -73,7 +73,7 @@ export function parseSupabaseHttpsConfig():
     return {
       configured: true,
       valid: false,
-      error: 'SUPABASE_SERVICE_ROLE_KEY (or SUPABASE_KEY) is missing for Supabase HTTPS access',
+      error: 'SUPABASE_SERVICE_ROLE_KEY (or server-only SUPABASE_SECRET_KEY) is missing for Supabase HTTPS access',
     };
   }
 
