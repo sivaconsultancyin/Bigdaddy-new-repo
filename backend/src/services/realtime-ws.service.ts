@@ -106,7 +106,7 @@ export function attachRealtimeWebSocketServer(
         event,
         serverTime: Date.now(),
         round: aviatorEngine.getPublicRoundState(),
-        bets: aviatorEngine.getCurrentRoundBets(),
+        bets: toPublicBets(aviatorEngine.getCurrentRoundBets()),
         ...(includeHistory ? { history: aviatorEngine.getHistory() } : {}),
       });
     }),
@@ -116,7 +116,7 @@ export function attachRealtimeWebSocketServer(
         event,
         serverTime: Date.now(),
         round: rouletteEngine.getPublicRoundState(),
-        allBets: rouletteEngine.getCurrentRoundBets(),
+        allBets: toPublicBets(rouletteEngine.getCurrentRoundBets()),
         history: rouletteEngine.getHistory(),
       });
     }),
@@ -126,7 +126,7 @@ export function attachRealtimeWebSocketServer(
         event,
         serverTime: Date.now(),
         round: diceEngine.getPublicRoundState(),
-        allBets: diceEngine.getCurrentRoundBets(),
+        allBets: toPublicBets(diceEngine.getCurrentRoundBets()),
         history: diceEngine.getHistory(),
         serverSeedHash: diceEngine.getServerSeedHash(),
       });
@@ -137,7 +137,7 @@ export function attachRealtimeWebSocketServer(
         event,
         serverTime: Date.now(),
         round: dragonTigerEngine.getPublicRoundState(),
-        allBets: dragonTigerEngine.getCurrentRoundBets(),
+        allBets: toPublicBets(dragonTigerEngine.getCurrentRoundBets()),
         history: dragonTigerEngine.getHistory(),
       });
     }),
@@ -147,7 +147,7 @@ export function attachRealtimeWebSocketServer(
         event,
         serverTime: Date.now(),
         round: andarBaharEngine.getPublicRoundState(),
-        allBets: andarBaharEngine.getCurrentRoundBets(),
+        allBets: toPublicBets(andarBaharEngine.getCurrentRoundBets()),
         history: andarBaharEngine.getHistory(),
       });
     }),
