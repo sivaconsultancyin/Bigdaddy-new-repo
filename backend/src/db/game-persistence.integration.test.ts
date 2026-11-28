@@ -23,6 +23,9 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role; END IF;
     END $$;
     DROP TABLE IF EXISTS public.game_settlements CASCADE;
+    DROP TABLE IF EXISTS public.aviator_bets CASCADE;
+    DROP TABLE IF EXISTS public.aviator_rounds CASCADE;
+    DROP TABLE IF EXISTS public.aviator_schema_version CASCADE;
     DROP TABLE IF EXISTS public.game_bets CASCADE;
     DROP TABLE IF EXISTS public.game_rounds CASCADE;
     DROP TABLE IF EXISTS public.game_worker_leases CASCADE;
