@@ -36,6 +36,9 @@ import type {
   StorageSnapshot,
   StoredUserRecord,
   AviatorRoundRecord,
+  DurableGameRoundRecord,
+  DurableGameBetInput,
+  DurableGameSettlementInput,
 } from './postgres';
 
 export interface SupabaseHttpsCredentials {
@@ -618,31 +621,22 @@ export class SupabaseHttpsStore {
     };
   }
 
-  public async persistAviatorRound(round: AviatorRoundRecord): Promise<void> {
-    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY: cannot persist Aviator round');
-    await this.request('POST', 'aviator_rounds?on_conflict=id', {
-      body: {
-        id: round.id, round_number: round.roundNumber, status: round.status,
-        multiplier: round.multiplier, crash_multiplier: round.crashMultiplier,
-        waiting_ends_at_ms: round.waitingEndsAtMs, started_at_ms: round.startedAtMs,
-        crashed_at_ms: round.crashedAtMs, total_bets_count: round.totalBetsCount,
-        total_bet_amount: round.totalBetAmount, tick_sequence: round.tickSequence,
-        server_seed: round.serverSeed, server_seed_hash: round.serverSeedHash,
-        created_at: round.createdAt, updated_at: round.updatedAt,
-      },
-      prefer: 'resolution=merge-duplicates,return=minimal',
+  public async persistAviatorRound(round: AviatorRoundRecord, workerId: string, fencingToken: number): Promise<void> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    await this.request('POST','rpc/persist_aviator_round_fenced',{
+      body:{p_round:round,p_worker_id:workerId,p_fencing_token:fencingToken},
     });
   }
 
   private mapAviatorBetRow(row: any): AviatorBet {
     return {
-      id: String(row.id), roundId: String(row.round_id), userId: String(row.user_id),
-      username: String(row.username), betAmount: String(row.bet_amount),
-      autoCashoutMultiplier: row.auto_cashout_multiplier == null ? null : Number(row.auto_cashout_multiplier),
-      cashedOutMultiplier: row.cashed_out_multiplier == null ? null : Number(row.cashed_out_multiplier),
-      winAmount: row.win_amount == null ? null : String(row.win_amount),
-      status: String(row.status) as AviatorBet['status'],
-      createdAt: new Date(row.created_at).toISOString(),
+      id:String(row.id),roundId:String(row.round_id),userId:String(row.user_id),
+      username:String(row.username),betAmount:String(row.bet_amount),
+      autoCashoutMultiplier:row.auto_cashout_multiplier == null ? null : Number(row.auto_cashout_multiplier),
+      cashedOutMultiplier:row.cashed_out_multiplier == null ? null : Number(row.cashed_out_multiplier),
+      winAmount:row.win_amount == null ? null : String(row.win_amount),
+      status:String(row.status) as AviatorBet['status'],
+      createdAt:new Date(row.created_at).toISOString(),
     };
   }
 
@@ -660,6 +654,96 @@ export class SupabaseHttpsStore {
       `aviator_bets?select=*&idempotency_key=eq.${encodeURIComponent(key)}&limit=1`
     );
     return Array.isArray(rows) && rows[0] ? this.mapAviatorBetRow(rows[0]) : null;
+  }
+
+  public async persistGameRound(round: DurableGameRoundRecord, workerId: string, fencingToken: number): Promise<void> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    await this.request('POST','rpc/persist_game_round_fenced',{
+      body:{p_round:round,p_worker_id:workerId,p_fencing_token:fencingToken},
+    });
+  }
+
+  public async fetchLatestGameRound(gameId: string): Promise<DurableGameRoundRecord | null> {
+    if (!this.isReady()) return null;
+    const rows=await this.request<any[]>('GET',
+      `game_rounds?select=*&game_id=eq.${encodeURIComponent(gameId)}&order=round_number.desc&limit=1`);
+    const row=Array.isArray(rows) ? rows[0] : null;
+    if (!row) return null;
+    return {
+      id:String(row.id),gameId:String(row.game_id),engineKey:String(row.engine_key) as DurableGameRoundRecord['engineKey'],
+      roundNumber:Number(row.round_number),status:String(row.status) as DurableGameRoundRecord['status'],
+      state:row.state && typeof row.state==='object' ? row.state : {},
+      startsAt:row.starts_at ?? null,bettingClosesAt:row.betting_closes_at ?? null,
+      endsAt:row.ends_at ?? null,updatedAt:row.updated_at,
+    };
+  }
+
+  public async fetchDurableGameBets(roundId: string): Promise<any[]> {
+    if (!this.isReady()) return [];
+    const rows=await this.request<any[]>('GET',
+      `game_bets?select=*&round_id=eq.${encodeURIComponent(roundId)}&order=created_at.asc,id.asc`);
+    return (Array.isArray(rows) ? rows : []).map((row:any)=>({
+      id:String(row.id),gameId:String(row.game_id),roundId:String(row.round_id),userId:String(row.user_id),
+      sourceWalletId:String(row.source_wallet_id),escrowWalletId:String(row.escrow_wallet_id),
+      amount:String(row.amount),status:String(row.status),betData:row.bet_data ?? {},
+      payout:String(row.payout ?? '0'),idempotencyKey:String(row.idempotency_key),
+      createdAt:row.created_at,settledAt:row.settled_at ?? null,
+    }));
+  }
+
+  public async placeDurableGameBet(input: DurableGameBetInput): Promise<any> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    return this.request('POST','rpc/place_game_bet_atomic',{
+      body:{
+        p_bet_id:input.id,p_game_id:input.gameId,p_round_id:input.roundId,p_user_id:input.userId,
+        p_source_wallet_id:input.sourceWalletId,p_escrow_wallet_id:input.escrowWalletId,
+        p_amount:input.amount,p_idempotency_key:input.idempotencyKey,p_bet_data:input.betData,
+        p_worker_id:input.workerId,p_fencing_token:input.fencingToken,
+      },
+    });
+  }
+
+  public async placeDurableGameBets(inputs: DurableGameBetInput[]): Promise<any[]> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    if (!Array.isArray(inputs) || inputs.length < 1 || inputs.length > 100) throw new Error('INVALID_GAME_BET_BATCH');
+    const result=await this.request<any>('POST','rpc/place_game_bets_atomic',{
+      body:{p_bets:inputs.map((input)=>({
+        id:input.id,gameId:input.gameId,roundId:input.roundId,userId:input.userId,
+        sourceWalletId:input.sourceWalletId,escrowWalletId:input.escrowWalletId,
+        amount:input.amount,idempotencyKey:input.idempotencyKey,betData:input.betData,
+        workerId:input.workerId,fencingToken:input.fencingToken,
+      }))},
+    });
+    return Array.isArray(result) ? result : [];
+  }
+
+  public async settleDurableGameBet(input: DurableGameSettlementInput): Promise<any> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    return this.request('POST','rpc/settle_game_bet_atomic',{
+      body:{
+        p_settlement_id:input.id,p_bet_id:input.betId,p_idempotency_key:input.idempotencyKey,
+        p_outcome:input.outcome,p_payout:input.payout,p_result_data:input.resultData,
+        p_worker_id:input.workerId,p_fencing_token:input.fencingToken,
+      },
+    });
+  }
+
+  public async acquireGameWorkerLease(key:string,workerId:string,leaseSeconds=15):Promise<number | null> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const result=await this.request<any>('POST','rpc/acquire_game_worker_lease',{
+      body:{p_lease_key:key,p_worker_id:workerId,p_lease_seconds:leaseSeconds},
+    });
+    const token=Array.isArray(result) ? result[0] : result;
+    const numeric=Number(token);
+    return Number.isSafeInteger(numeric) && numeric > 0 ? numeric : null;
+  }
+
+  public async releaseGameWorkerLease(key:string,workerId:string):Promise<boolean> {
+    if (!this.isReady()) return false;
+    const result=await this.request<any>('POST','rpc/release_game_worker_lease',{
+      body:{p_lease_key:key,p_worker_id:workerId},
+    });
+    return result === true;
   }
 
   public async fetchHealthFailures(limit = 100): Promise<HealthFailureRecord[] | null> {

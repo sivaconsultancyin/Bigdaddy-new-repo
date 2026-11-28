@@ -10,6 +10,7 @@ import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
 import { backendWalletService } from '../../services/wallet.service';
 import { settleAviatorLossBet } from './aviator.settlement';
 import { postgresStore, AviatorRoundRecord } from '../../db/postgres';
+import { DurableGameWorker } from '../durable-game-worker';
 
 export type AviatorEventListener = (event: string, data: any) => void;
 
@@ -45,6 +46,15 @@ export class AviatorEngine {
   private tickInterval: NodeJS.Timeout | null = null;
   private roundCount = 1000;
   private initialized = false;
+  private recoveryInProgress = false;
+  private readonly durableWorker = new DurableGameWorker('game-aviator', () => this.initializeAsWorker(), () => {
+    if (this.phaseTimer) clearTimeout(this.phaseTimer);
+    if (this.tickInterval) clearInterval(this.tickInterval);
+    if (this.lossSettlementRetryTimer) clearTimeout(this.lossSettlementRetryTimer);
+    this.phaseTimer = null;
+    this.tickInterval = null;
+    this.lossSettlementRetryTimer = null;
+  });
   private roundPersisted = false;
 
   private readonly WAITING_DURATION_MS = 5000;
@@ -89,7 +99,7 @@ export class AviatorEngine {
       createdAt: now,
       updatedAt: now,
     };
-    await postgresStore.persistAviatorRound(round);
+    await postgresStore.persistAviatorRound(round,this.durableWorker.id,this.durableWorker.token);
     this.roundPersisted = true;
   }
 
@@ -152,81 +162,101 @@ export class AviatorEngine {
   public async initialize(): Promise<void> {
     if (this.initialized) return;
     this.initialized = true;
+    const isProduction =
+      process.env.APP_MODE === 'production' || process.env.NODE_ENV === 'production';
+    if (!postgresStore.isConfigured() && !isProduction) {
+      await this.initializeAsWorker();
+      return;
+    }
+    await this.durableWorker.start();
+  }
 
-    if (!postgresStore.isConfigured()) {
-      const isProduction =
-        process.env.APP_MODE === 'production' || process.env.NODE_ENV === 'production';
-      if (isProduction) {
-        throw new Error('AVIATOR_PERSISTENCE_REQUIRED: production game rounds must use a durable database');
+  private async initializeAsWorker(): Promise<void> {
+    if (this.recoveryInProgress) return;
+    this.recoveryInProgress = true;
+    try {
+  
+      if (!postgresStore.isConfigured()) {
+        const isProduction =
+          process.env.APP_MODE === 'production' || process.env.NODE_ENV === 'production';
+        if (isProduction) {
+          throw new Error('AVIATOR_PERSISTENCE_REQUIRED: production game rounds must use a durable database');
+        }
+        await this.startWaitingPhase();
+        return;
       }
-      await this.startWaitingPhase();
-      return;
-    }
-    if (!postgresStore.isReady()) {
-      throw new Error('AVIATOR_DATABASE_NOT_READY: cannot initialize persistent game engine');
-    }
-    await postgresStore.assertAviatorSchemaVersion();
-
-    const storedRound = await postgresStore.fetchLatestAviatorRound();
-    if (!storedRound) {
-      await this.startWaitingPhase();
-      return;
-    }
-
-    this.currentRound = this.restoreRound(storedRound);
-    this.roundCount = storedRound.roundNumber;
-    const bets = await postgresStore.fetchAviatorBets(storedRound.id);
-    this.hydrateRoundBets(bets);
-    this.roundPersisted = true;
-
-    if (this.currentRound.status === RoundStatus.SETTLED) {
-      this.history.unshift({
-        roundNumber: this.currentRound.roundNumber,
-        crashMultiplier: this.currentRound.crashMultiplier,
-        timestamp: new Date(this.currentRound.crashedAtMs ?? Date.now()).toISOString(),
-      });
-      await this.startWaitingPhase();
-      return;
-    }
-
-    if (this.currentRound.status === RoundStatus.WAITING) {
-      this.emit('aviator:round_state', this.getPublicRoundState());
-      const remaining = Math.max(0, (this.currentRound.waitingEndsAtMs ?? Date.now()) - Date.now());
-      if (remaining === 0) {
-        await this.startRunningPhase();
-      } else {
-        this.phaseTimer = setTimeout(() => { void this.startRunningPhase(); }, remaining);
+      if (!postgresStore.isReady()) {
+        throw new Error('AVIATOR_DATABASE_NOT_READY: cannot initialize persistent game engine');
       }
-      return;
-    }
-
-    if (this.currentRound.status === RoundStatus.RUNNING) {
-      const elapsedSec = this.currentRound.startedAtMs == null
-        ? 0
-        : Math.max(0, (Date.now() - this.currentRound.startedAtMs) / 1000);
-      const elapsedMultiplier = Math.max(1.0, Number(Math.exp(0.06 * elapsedSec).toFixed(2)));
-      await this.settleEligibleAutoCashouts(
-        this.currentRound.id,
-        Math.min(elapsedMultiplier, this.currentRound.crashMultiplier - 0.01),
-      );
-      if (elapsedMultiplier >= this.currentRound.crashMultiplier) {
-        await this.crashCurrentRound(this.currentRound.crashMultiplier);
-      } else {
-        await this.startRunningPhase(true);
+      await postgresStore.assertAviatorSchemaVersion();
+  
+      const storedRound = await postgresStore.fetchLatestAviatorRound();
+      if (!storedRound) {
+        await this.startWaitingPhase();
+        return;
       }
-      return;
+  
+      this.currentRound = this.restoreRound(storedRound);
+      this.roundCount = storedRound.roundNumber;
+      const bets = await postgresStore.fetchAviatorBets(storedRound.id);
+      this.hydrateRoundBets(bets);
+      this.roundPersisted = true;
+  
+      if (this.currentRound.status === RoundStatus.SETTLED) {
+        this.history.unshift({
+          roundNumber: this.currentRound.roundNumber,
+          crashMultiplier: this.currentRound.crashMultiplier,
+          timestamp: new Date(this.currentRound.crashedAtMs ?? Date.now()).toISOString(),
+        });
+        await this.startWaitingPhase();
+        return;
+      }
+  
+      if (this.currentRound.status === RoundStatus.WAITING) {
+        this.emit('aviator:round_state', this.getPublicRoundState());
+        const remaining = Math.max(0, (this.currentRound.waitingEndsAtMs ?? Date.now()) - Date.now());
+        if (remaining === 0) {
+          await this.startRunningPhase();
+        } else {
+          this.phaseTimer = setTimeout(() => { void this.startRunningPhase(); }, remaining);
+        }
+        return;
+      }
+  
+      if (this.currentRound.status === RoundStatus.RUNNING) {
+        const elapsedSec = this.currentRound.startedAtMs == null
+          ? 0
+          : Math.max(0, (Date.now() - this.currentRound.startedAtMs) / 1000);
+        const elapsedMultiplier = Math.max(1.0, Number(Math.exp(0.06 * elapsedSec).toFixed(2)));
+        await this.settleEligibleAutoCashouts(
+          this.currentRound.id,
+          Math.min(elapsedMultiplier, this.currentRound.crashMultiplier - 0.01),
+        );
+        if (elapsedMultiplier >= this.currentRound.crashMultiplier) {
+          await this.crashCurrentRound(this.currentRound.crashMultiplier);
+        } else {
+          await this.startRunningPhase(true);
+        }
+        return;
+      }
+  
+      if (this.currentRound.status === RoundStatus.CRASHED) {
+        await this.settleEligibleAutoCashouts(
+          this.currentRound.id,
+          this.currentRound.crashMultiplier - 0.01,
+        );
+        await this.settleCrashedRoundLosses();
+        return;
+      }
+  
+      throw new Error(`AVIATOR_UNKNOWN_PERSISTED_ROUND_STATUS: ${this.currentRound.status}`);
+    } finally {
+      this.recoveryInProgress = false;
     }
+  }
 
-    if (this.currentRound.status === RoundStatus.CRASHED) {
-      await this.settleEligibleAutoCashouts(
-        this.currentRound.id,
-        this.currentRound.crashMultiplier - 0.01,
-      );
-      await this.settleCrashedRoundLosses();
-      return;
-    }
-
-    throw new Error(`AVIATOR_UNKNOWN_PERSISTED_ROUND_STATUS: ${this.currentRound.status}`);
+  public async shutdown(): Promise<void> {
+    await this.durableWorker.stop();
   }
 
   private generateCrashPoint(serverSeed: string, roundNumber: number): number {
@@ -598,6 +628,7 @@ export class AviatorEngine {
       }
       return { bet: existing };
     }
+    if (postgresStore.isConfigured()) this.durableWorker.token;
     if (params.idempotencyKey && postgresStore.isReady()) {
       const persisted = await postgresStore.findAviatorBetByIdempotencyKey(params.idempotencyKey);
       if (persisted) {
@@ -721,6 +752,7 @@ export class AviatorEngine {
   }
 
   public async cashoutBet(params: { betId: string; userId: string }) {
+    if (postgresStore.isConfigured()) this.durableWorker.token;
     const bet = this.currentBets.get(params.betId);
     if (!bet) {
       throw new Error('Active bet not found in current round');
@@ -758,6 +790,7 @@ export class AviatorEngine {
   }
 
   public async cancelBet(params: { betId: string; userId: string }): Promise<{ bet: AviatorBet }> {
+    if (postgresStore.isConfigured()) this.durableWorker.token;
     const bet = this.currentBets.get(params.betId);
     if (!bet) {
       throw new Error('Active bet not found in current round');

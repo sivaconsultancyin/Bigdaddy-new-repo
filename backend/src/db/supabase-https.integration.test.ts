@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { SupabaseHttpsStore } from './supabase-https';
+
+const originalFetch = globalThis.fetch;
+const originalUrl = process.env.SUPABASE_URL;
+const originalKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+const roundRow = {
+  id: 'round-http-1',
+  game_id: 'game-roulette',
+  engine_key: 'ROULETTE',
+  round_number: 42,
+  status: 'WAITING',
+  state: { betting_open: true },
+  starts_at: null,
+  betting_closes_at: '2026-11-28T10:00:00.000Z',
+  ends_at: null,
+  updated_at: '2026-11-28T09:59:00.000Z',
+};
+
+const betRow = {
+  id: 'bet-http-1',
+  game_id: 'game-roulette',
+  round_id: 'round-http-1',
+  user_id: 'player-http-1',
+  source_wallet_id: 'wallet-player-http-1',
+  escrow_wallet_id: 'wallet-escrow',
+  amount: '25',
+  status: 'PENDING',
+  bet_data: { selection: 'red' },
+  payout: '0',
+  idempotency_key: 'http-bet-key-1',
+  created_at: '2026-11-28T09:59:10.000Z',
+  settled_at: null,
+};
+
+async function withMockedSupabase(
+  handler: (store: SupabaseHttpsStore, requests: Array<{ url: string; method: string; headers: Headers; body: any }>) => Promise<void>,
+  respond?: (url: URL, method: string, body: any) => { status?: number; payload?: unknown }
+): Promise<void> {
+  process.env.SUPABASE_URL = 'https://supabase-test.invalid';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-only-service-role-key';
+  const requests: Array<{ url: string; method: string; headers: Headers; body: any }> = [];
+
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(typeof input === 'string' || input instanceof URL ? input.toString() : input.url);
+    const method = init?.method || 'GET';
+    const headers = new Headers(init?.headers);
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : null;
+    requests.push({ url: url.toString(), method, headers, body });
+
+    const response = respond?.(url, method, body) ?? (() => {
+      if (url.pathname.endsWith('/users')) return { payload: [] };
+      if (url.pathname.endsWith('/game_rounds')) return { payload: [roundRow] };
+      if (url.pathname.endsWith('/game_bets')) return { payload: [betRow] };
+      if (url.pathname.endsWith('/persist_game_round_fenced')) return { payload: null };
+      if (url.pathname.endsWith('/place_game_bet_atomic')) return { payload: { duplicate: false, bet: { id: 'bet-http-1' } } };
+      if (url.pathname.endsWith('/place_game_bets_atomic')) return { payload: [{ duplicate: false, bet: { id: 'bet-http-1' } }] };
+      if (url.pathname.endsWith('/settle_game_bet_atomic')) return { payload: { duplicate: false, settlement: { id: 'settlement-http-1' } } };
+      if (url.pathname.endsWith('/acquire_game_worker_lease')) return { payload: 11 };
+      if (url.pathname.endsWith('/release_game_worker_lease')) return { payload: true };
+      return { status: 404, payload: { code: 'PGRST404', message: 'unexpected test route' } };
+    })();
+
+    return new Response(response.payload === null ? '' : JSON.stringify(response.payload), {
+      status: response.status ?? 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  const store = new SupabaseHttpsStore();
+  try {
+    assert.equal(await store.connectAndVerifySchema(), true, store.getLastError() || 'Supabase adapter failed to initialize');
+    await handler(store, requests);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = originalUrl;
+    if (originalKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = originalKey;
+    await store.flushAndClose();
+  }
+}
+
+test('Supabase HTTPS adapter authenticates and maps durable round and bet reads', async () => {
+  await withMockedSupabase(async (store, requests) => {
+    const round = await store.fetchLatestGameRound('game-roulette');
+    assert.equal(round?.id, 'round-http-1');
+    assert.equal(round?.roundNumber, 42);
+    assert.equal(round?.state.betting_open, true);
+
+    const bets = await store.fetchDurableGameBets('round-http-1');
+    assert.equal(bets.length, 1);
+    assert.equal(bets[0].id, 'bet-http-1');
+    assert.equal(bets[0].amount, '25');
+    assert.equal(bets[0].betData.selection, 'red');
+
+    assert.ok(requests.every((request) => request.headers.get('apikey') === 'test-only-service-role-key'));
+    assert.ok(requests.every((request) => request.headers.get('authorization') === 'Bearer test-only-service-role-key'));
+    assert.ok(requests.every((request) => request.url.startsWith('https://supabase-test.invalid/rest/v1/')));
+  });
+});
+
+test('Supabase HTTPS adapter sends fenced round, atomic bet, batch, settlement and lease RPC payloads', async () => {
+  await withMockedSupabase(async (store, requests) => {
+    const worker = { workerId: 'worker-http', fencingToken: 11 };
+    await store.persistGameRound({
+      id: 'round-http-1', gameId: 'game-roulette', engineKey: 'ROULETTE', roundNumber: 42,
+      status: 'WAITING', state: { betting_open: true },
+    }, worker.workerId, worker.fencingToken);
+
+    const bet = {
+      id: 'bet-http-1', gameId: 'game-roulette', roundId: 'round-http-1', userId: 'player-http-1',
+      sourceWalletId: 'wallet-player-http-1', escrowWalletId: 'wallet-escrow', amount: '25',
+      idempotencyKey: 'http-bet-key-1', betData: { selection: 'red' },
+      workerId: worker.workerId, fencingToken: worker.fencingToken,
+    };
+    await store.placeDurableGameBet(bet);
+    const batch = await store.placeDurableGameBets([bet]);
+    assert.equal(batch.length, 1);
+    await store.settleDurableGameBet({
+      id: 'settlement-http-1', betId: bet.id, idempotencyKey: 'http-settle-key-1',
+      outcome: 'WON', payout: '50', resultData: { winningNumber: 7 },
+      workerId: worker.workerId, fencingToken: worker.fencingToken,
+    });
+    assert.equal(await store.acquireGameWorkerLease('game-roulette', worker.workerId, 15), 11);
+    assert.equal(await store.releaseGameWorkerLease('game-roulette', worker.workerId), true);
+
+    const rpc = requests.filter((request) => request.url.includes('/rpc/'));
+    assert.deepEqual(rpc.map((request) => new URL(request.url).pathname.split('/').pop()), [
+      'persist_game_round_fenced', 'place_game_bet_atomic', 'place_game_bets_atomic',
+      'settle_game_bet_atomic', 'acquire_game_worker_lease', 'release_game_worker_lease',
+    ]);
+    assert.equal(rpc[0].body.p_worker_id, worker.workerId);
+    assert.equal(rpc[0].body.p_fencing_token, 11);
+    assert.equal(rpc[1].body.p_idempotency_key, bet.idempotencyKey);
+    assert.equal(rpc[2].body.p_bets[0].idempotencyKey, bet.idempotencyKey);
+    assert.equal(rpc[3].body.p_payout, '50');
+  });
+});
+
+test('Supabase HTTPS adapter rejects invalid bet batches before making a request', async () => {
+  await withMockedSupabase(async (store, requests) => {
+    const before = requests.length;
+    await assert.rejects(store.placeDurableGameBets([]), /INVALID_GAME_BET_BATCH/);
+    await assert.rejects(store.placeDurableGameBets(Array.from({ length: 101 }, (_, index) => ({
+      id: String(index), gameId: 'game-roulette', roundId: 'round-http-1', userId: 'player-http-1',
+      sourceWalletId: 'wallet-player-http-1', escrowWalletId: 'wallet-escrow', amount: '1',
+      idempotencyKey: String(index), betData: {}, workerId: 'worker-http', fencingToken: 11,
+    }))), /INVALID_GAME_BET_BATCH/);
+    assert.equal(requests.length, before);
+  });
+});
+
+test('Supabase HTTPS adapter surfaces PostgREST RPC errors instead of hiding failed atomic writes', async () => {
+  await withMockedSupabase(async (store) => {
+    await assert.rejects(store.placeDurableGameBet({
+      id: 'bet-fail', gameId: 'game-roulette', roundId: 'round-http-1', userId: 'player-http-1',
+      sourceWalletId: 'wallet-player-http-1', escrowWalletId: 'wallet-escrow', amount: '999',
+      idempotencyKey: 'http-insufficient-funds', betData: {},
+      workerId: 'worker-http', fencingToken: 11,
+    }), /INSUFFICIENT_FUNDS/);
+  }, (url) => {
+    if (url.pathname.endsWith('/place_game_bet_atomic')) {
+      return { status: 400, payload: { code: 'P0001', message: 'INSUFFICIENT_FUNDS' } };
+    }
+    return undefined as any;
+  });
+});

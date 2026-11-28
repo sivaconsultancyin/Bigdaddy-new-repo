@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import {
   TransactionType,
   UserRole,
@@ -8,6 +9,8 @@ import {
 } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
 import { backendWalletService } from '../../services/wallet.service';
+import { postgresStore } from '../../db/postgres';
+import { DurableGameWorker } from '../durable-game-worker';
 import {
   Card,
   createDeck,
@@ -29,6 +32,11 @@ export class DragonTigerEngine {
   private history: DragonTigerHistoryItem[] = [];
   private listeners: Set<DragonTigerEventListener> = new Set();
   private timer: NodeJS.Timeout | null = null;
+  private initialized = false;
+  private readonly durableWorker = new DurableGameWorker('game-dragon-tiger', () => this.initializeDurableRound(), () => {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+  });
   private roundCount = 0;
 
   private BETTING_DURATION_MS = 12000;  // 12 seconds betting phase
@@ -57,8 +65,17 @@ export class DragonTigerEngine {
       tieBetAmount: '0',
     };
 
-    // Boot continuous round loop
-    this.startBettingPhase();
+  }
+
+  // Start timers only after the database has connected and recovery has run.
+  public async initialize(): Promise<void> {
+    if (this.initialized) return;
+    this.initialized = true;
+    await this.durableWorker.start();
+  }
+
+  public async shutdown(): Promise<void> {
+    await this.durableWorker.stop();
   }
 
   public subscribe(listener: DragonTigerEventListener) {
@@ -86,6 +103,66 @@ export class DragonTigerEngine {
 
   public getHistory(): DragonTigerHistoryItem[] {
     return [...this.history];
+  }
+
+  private async persistDurableRound(status:'WAITING'|'RUNNING'|'SETTLING'|'SETTLED',bettingOpen:boolean):Promise<void> {
+    await postgresStore.persistGameRound({
+      id:this.currentRound.id,gameId:'game-dragon-tiger',engineKey:'DRAGON_TIGER',
+      roundNumber:this.currentRound.roundNumber,status,
+      state:{
+        round:this.currentRound,dragonCard:this.dragonCard,tigerCard:this.tigerCard,roundWinner:this.roundWinner,
+        bets:Array.from(this.currentBets.values()).filter((bet)=>!bet.userId.startsWith('sim-')),
+        betting_open:bettingOpen,
+      },
+      bettingClosesAt:new Date(this.currentRound.bettingEndsAt).toISOString(),
+    },this.durableWorker.id,this.durableWorker.token);
+  }
+
+  private async initializeDurableRound():Promise<void> {
+    const latest=await postgresStore.fetchLatestGameRound('game-dragon-tiger');
+    if(!latest){this.startBettingPhase();return;}
+    this.roundCount=latest.roundNumber;
+    const state=latest.state as any;
+    const restoredRound=state?.round as DragonTigerRound | undefined;
+    if(!restoredRound){this.startBettingPhase();return;}
+    this.currentRound=restoredRound;
+    this.dragonCard=state.dragonCard || restoredRound.dragonCard || null;
+    this.tigerCard=state.tigerCard || restoredRound.tigerCard || null;
+    this.roundWinner=state.roundWinner || restoredRound.winner || null;
+    this.currentBets.clear();this.userBetsMap.clear();
+    const storedBets=await postgresStore.fetchDurableGameBets(latest.id);
+    for(const stored of storedBets){
+      if(stored.status!=='PENDING') continue;
+      const data=stored.betData || {};
+      const bet:DragonTigerRoundBet={
+        id:stored.id,roundId:stored.roundId,userId:stored.userId,
+        username:String(data.username || 'Player'),type:String(data.type || 'dragon').toLowerCase() as 'dragon' | 'tie' | 'tiger',
+        amount:stored.amount,createdAt:stored.createdAt,
+      };
+      this.currentBets.set(bet.id,bet);
+      const ids=this.userBetsMap.get(bet.userId)||[];ids.push(bet.id);this.userBetsMap.set(bet.userId,ids);
+    }
+    this.currentRound.totalBetsCount=this.currentBets.size;
+    this.currentRound.totalBetAmount=Array.from(this.currentBets.values()).reduce((sum,bet)=>sum+BigInt(bet.amount),0n).toString();
+    this.currentRound.dragonBetAmount='0';this.currentRound.tigerBetAmount='0';this.currentRound.tieBetAmount='0';
+    for(const bet of this.currentBets.values()){
+      const key: 'dragonBetAmount' | 'tigerBetAmount' | 'tieBetAmount' = bet.type==='dragon'?'dragonBetAmount':bet.type==='tiger'?'tigerBetAmount':'tieBetAmount';
+      this.currentRound[key]=(BigInt(this.currentRound[key])+BigInt(bet.amount)).toString();
+    }
+    if(latest.status==='WAITING'){
+      this.currentRound.status=DragonTigerRoundStatus.BETTING;
+      this.emit('dragon_tiger:round_betting',{round:this.getPublicRoundState(),history:this.getHistory()});
+      const remaining=Math.max(0,this.currentRound.bettingEndsAt-Date.now());
+      if(remaining===0) void this.startRevealingPhase();
+      else this.timer=setTimeout(()=>{void this.startRevealingPhase();},remaining);
+      return;
+    }
+    if(latest.status==='RUNNING'||latest.status==='SETTLING'){
+      if(!this.dragonCard||!this.tigerCard||!this.roundWinner) throw new Error('DRAGON_TIGER_RECOVERY_MISSING_RESULT');
+      await this.startResultPhase();
+      return;
+    }
+    this.startBettingPhase();
   }
 
   // --- 1. BETTING PHASE ---
@@ -131,6 +208,8 @@ export class DragonTigerEngine {
       tieBetAmount: '0',
     };
 
+    void this.persistDurableRound('WAITING',true).catch((error)=>console.error('Dragon Tiger round persistence failed:',error));
+
     this.emit('dragon_tiger:round_betting', {
       round: this.getPublicRoundState(),
       history: this.getHistory(),
@@ -138,17 +217,19 @@ export class DragonTigerEngine {
 
     // Schedule transition to REVEALING
     this.timer = setTimeout(() => {
-      this.startRevealingPhase();
+      void this.startRevealingPhase();
     }, this.BETTING_DURATION_MS);
   }
 
   // --- 2. REVEALING PHASE ---
-  private startRevealingPhase() {
+  private async startRevealingPhase() {
     if (this.timer) clearTimeout(this.timer);
 
     this.currentRound.status = DragonTigerRoundStatus.REVEALING;
     this.currentRound.dragonCard = this.dragonCard;
     this.currentRound.tigerCard = this.tigerCard;
+
+    await this.persistDurableRound('RUNNING',false);
 
     this.emit('dragon_tiger:round_revealing', {
       round: this.getPublicRoundState(),
@@ -168,6 +249,8 @@ export class DragonTigerEngine {
 
     this.currentRound.status = DragonTigerRoundStatus.RESULT;
     this.currentRound.winner = this.roundWinner;
+    await this.persistDurableRound('SETTLING',false);
+    let settlementsComplete = true;
 
     const winners: any[] = [];
     const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.DRAGON_TIGER_POOL).catch(() => null);
@@ -209,30 +292,33 @@ export class DragonTigerEngine {
           payout: bet.payout,
         });
 
-        // Atomic payout from DRAGON_TIGER_POOL to human player wallet
-        if (!bet.userId.startsWith('sim-')) {
-          const userWallet = await backendWalletService.getWalletByUserId(bet.userId, UserRole.PLAYER).catch(() => null);
-          if (userWallet && poolWallet) {
-            try {
-              await backendWalletService.executeTransfer({
-                sourceWalletId: SYSTEM_WALLETS.DRAGON_TIGER_POOL,
-                targetWalletId: userWallet.id,
-                amount: payoutNum.toString(),
-                type: TransactionType.BET_WIN_PAYOUT,
-                idempotencyKey: `dt-win-${this.currentRound.id}-${bet.id}`,
-                description: `Dragon Tiger Win - Round #${this.currentRound.roundNumber} on ${bet.type.toUpperCase()}`,
-                metadata: { roundNumber: this.currentRound.roundNumber, betType: bet.type, multiplier },
-              });
-            } catch (err: any) {
-              console.error('Dragon Tiger win transfer error:', err);
-            }
-          }
-        }
       } else {
         bet.payout = '0';
         bet.profit = `-${bet.amount}`;
       }
+
+      if (!bet.userId.startsWith('sim-')) {
+        try {
+          await postgresStore.settleDurableGameBet({
+            id:`dragon-tiger-settlement-${bet.id}`,betId:bet.id,
+            idempotencyKey:`DRAGON_TIGER_SETTLE:${bet.id}`,
+            outcome:won ? 'WON' : 'LOST',payout:bet.payout || '0',
+            resultData:{winner:this.roundWinner,dragonCard:this.dragonCard,tigerCard:this.tigerCard,roundNumber:this.currentRound.roundNumber},
+            workerId:this.durableWorker.id,fencingToken:this.durableWorker.token,
+          });
+        } catch (err) {
+          settlementsComplete = false;
+          console.error('Dragon Tiger durable bet settlement failed:',err);
+        }
+      }
     }
+
+    if(!settlementsComplete){
+      await this.persistDurableRound('SETTLING',false);
+      this.timer=setTimeout(()=>{void this.startResultPhase();},2000);
+      return;
+    }
+    await this.persistDurableRound('SETTLED',false);
 
     // Add to History
     this.history.unshift({
@@ -270,6 +356,7 @@ export class DragonTigerEngine {
     if (params.idempotencyKey && this.idempotencyResults.has(params.idempotencyKey)) {
       return this.idempotencyResults.get(params.idempotencyKey);
     }
+    const fencingToken = this.durableWorker.token;
 
     if (this.currentRound.status !== DragonTigerRoundStatus.BETTING) {
       throw new Error('Betting is closed for this round. Please wait for the next round.');
@@ -321,22 +408,25 @@ export class DragonTigerEngine {
       throw new Error('Insufficient wallet balance to place bets');
     }
 
-    // Deduct total bet atomically into DRAGON_TIGER_POOL
-    await backendWalletService.executeTransfer({
-      sourceWalletId: userWallet.id,
-      targetWalletId: SYSTEM_WALLETS.DRAGON_TIGER_POOL,
-      amount: totalRequested.toString(),
-      type: TransactionType.BET_ESCROW_LOCK,
-      idempotencyKey: params.idempotencyKey
-        ? `dt-bet-${params.idempotencyKey}`
-        : `dt-bet-${params.userId}-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-      description: `Dragon Tiger Bet - Round #${this.currentRound.roundNumber}`,
-      metadata: { roundNumber: this.currentRound.roundNumber, betsCount: params.bets.length },
+    // Persist round and every selected outcome in the same database transaction as stake locks.
+    const requestKey = params.idempotencyKey || crypto.randomUUID();
+    const requestHash = crypto.createHash('sha256').update(requestKey).digest('hex');
+    await this.persistDurableRound('WAITING',true);
+    const durableInputs = params.bets.map((bet,index)=>{
+      const market=String(bet.type).toLowerCase();
+      const id=`dt-bet-${requestHash.slice(0,32)}-${index}`;
+      return {
+        id,gameId:'game-dragon-tiger',roundId:this.currentRound.id,userId:params.userId,
+        sourceWalletId:userWallet.id,escrowWalletId:SYSTEM_WALLETS.DRAGON_TIGER_POOL,
+        amount:String(bet.amount),idempotencyKey:`DRAGON_TIGER:${requestHash}:${index}`,
+        betData:{type:market,username:params.username},workerId:this.durableWorker.id,fencingToken,
+      };
     });
+    await postgresStore.placeDurableGameBets(durableInputs);
 
     const createdBets: DragonTigerRoundBet[] = [];
     for (const b of params.bets) {
-      const betId = `dt-bet-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+      const betId = durableInputs[createdBets.length].id;
       const roundBet: DragonTigerRoundBet = {
         id: betId,
         roundId: this.currentRound.id,
@@ -373,6 +463,8 @@ export class DragonTigerEngine {
       existing.push(betId);
       this.userBetsMap.set(params.userId, existing);
     }
+
+    await this.persistDurableRound('WAITING',true);
 
     this.emit('dragon_tiger:bet_placed', {
       roundId: this.currentRound.id,

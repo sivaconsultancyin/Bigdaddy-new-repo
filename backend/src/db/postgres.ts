@@ -80,6 +80,44 @@ export interface AviatorRoundRecord {
   updatedAt: string;
 }
 
+export interface DurableGameRoundRecord {
+  id: string;
+  gameId: string;
+  engineKey: 'ROULETTE' | 'DICE' | 'DRAGON_TIGER' | 'ANDAR_BAHAR' | 'AVIATOR';
+  roundNumber: number;
+  status: 'WAITING' | 'RUNNING' | 'SETTLING' | 'SETTLED' | 'CANCELLED';
+  state: Record<string, unknown>;
+  startsAt?: string | null;
+  bettingClosesAt?: string | null;
+  endsAt?: string | null;
+  updatedAt?: string;
+}
+
+export interface DurableGameBetInput {
+  id: string;
+  gameId: string;
+  roundId: string;
+  userId: string;
+  sourceWalletId: string;
+  escrowWalletId: string;
+  amount: string;
+  idempotencyKey: string;
+  betData: Record<string, unknown>;
+  workerId: string;
+  fencingToken: number;
+}
+
+export interface DurableGameSettlementInput {
+  id: string;
+  betId: string;
+  idempotencyKey: string;
+  outcome: 'WON' | 'LOST' | 'CANCELLED';
+  payout: string;
+  resultData: Record<string, unknown>;
+  workerId: string;
+  fencingToken: number;
+}
+
 export interface HealthFailureRecord {
   id: string;
   occurredAt: string;
@@ -1073,30 +1111,11 @@ class SupabasePostgresStore {
     };
   }
 
-  public async persistAviatorRound(round: AviatorRoundRecord): Promise<void> {
-    if (!this.isReady()) return;
+  public async persistAviatorRound(round: AviatorRoundRecord, workerId: string, fencingToken: number): Promise<void> {
+    if (!this.isReady()) throw new Error('AVIATOR_DATABASE_NOT_READY');
     await this.getPool().query(
-      `INSERT INTO aviator_rounds (
-        id, round_number, status, multiplier, crash_multiplier, waiting_ends_at_ms,
-        started_at_ms, crashed_at_ms, total_bets_count, total_bet_amount,
-        tick_sequence, server_seed, server_seed_hash, created_at, updated_at
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
-      ON CONFLICT (id) DO UPDATE SET
-        status = EXCLUDED.status,
-        multiplier = EXCLUDED.multiplier,
-        waiting_ends_at_ms = EXCLUDED.waiting_ends_at_ms,
-        started_at_ms = EXCLUDED.started_at_ms,
-        crashed_at_ms = EXCLUDED.crashed_at_ms,
-        total_bets_count = EXCLUDED.total_bets_count,
-        total_bet_amount = EXCLUDED.total_bet_amount,
-        tick_sequence = EXCLUDED.tick_sequence,
-        updated_at = EXCLUDED.updated_at`,
-      [
-        round.id, round.roundNumber, round.status, round.multiplier, round.crashMultiplier,
-        round.waitingEndsAtMs, round.startedAtMs, round.crashedAtMs, round.totalBetsCount,
-        round.totalBetAmount, round.tickSequence, round.serverSeed, round.serverSeedHash,
-        round.createdAt, round.updatedAt,
-      ]
+      `SELECT public.persist_aviator_round_fenced($1::jsonb,$2,$3)`,
+      [JSON.stringify(round),workerId,fencingToken]
     );
   }
 
@@ -1141,6 +1160,96 @@ class SupabasePostgresStore {
       status: String(row.status) as AviatorBet['status'],
       createdAt: new Date(row.created_at).toISOString(),
     };
+  }
+
+  public async persistGameRound(round: DurableGameRoundRecord, workerId: string, fencingToken: number): Promise<void> {
+    if (!this.isReady()) throw new Error('GAME_DATABASE_NOT_READY');
+    await this.getPool().query(
+      `SELECT public.persist_game_round_fenced($1::jsonb,$2,$3)`,
+      [JSON.stringify(round),workerId,fencingToken]
+    );
+  }
+
+  public async fetchLatestGameRound(gameId: string): Promise<DurableGameRoundRecord | null> {
+    if (!this.isReady()) return null;
+    const result = await this.getPool().query(
+      `SELECT * FROM public.game_rounds WHERE game_id=$1 ORDER BY round_number DESC LIMIT 1`,[gameId]
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      id:String(row.id),gameId:String(row.game_id),engineKey:String(row.engine_key) as DurableGameRoundRecord['engineKey'],
+      roundNumber:Number(row.round_number),status:String(row.status) as DurableGameRoundRecord['status'],
+      state:row.state && typeof row.state==='object' ? row.state : {},
+      startsAt:row.starts_at ? new Date(row.starts_at).toISOString() : null,
+      bettingClosesAt:row.betting_closes_at ? new Date(row.betting_closes_at).toISOString() : null,
+      endsAt:row.ends_at ? new Date(row.ends_at).toISOString() : null,updatedAt:new Date(row.updated_at).toISOString(),
+    };
+  }
+
+  public async fetchDurableGameBets(roundId: string): Promise<any[]> {
+    if (!this.isReady()) return [];
+    const result=await this.getPool().query(
+      `SELECT * FROM public.game_bets WHERE round_id=$1 ORDER BY created_at ASC,id ASC`,[roundId]
+    );
+    return result.rows.map((row:any)=>({
+      id:String(row.id),gameId:String(row.game_id),roundId:String(row.round_id),userId:String(row.user_id),
+      sourceWalletId:String(row.source_wallet_id),escrowWalletId:String(row.escrow_wallet_id),
+      amount:String(row.amount),status:String(row.status),betData:row.bet_data ?? {},
+      payout:String(row.payout ?? '0'),idempotencyKey:String(row.idempotency_key),
+      createdAt:new Date(row.created_at).toISOString(),settledAt:row.settled_at ? new Date(row.settled_at).toISOString() : null,
+    }));
+  }
+
+  public async placeDurableGameBet(input: DurableGameBetInput): Promise<any> {
+    if (!this.isReady()) throw new Error('GAME_DATABASE_NOT_READY');
+    const result=await this.getPool().query(
+      `SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11) AS result`,
+      [input.id,input.gameId,input.roundId,input.userId,input.sourceWalletId,input.escrowWalletId,
+       input.amount,input.idempotencyKey,JSON.stringify(input.betData),input.workerId,input.fencingToken]
+    );
+    return result.rows[0]?.result;
+  }
+
+  public async placeDurableGameBets(inputs: DurableGameBetInput[]): Promise<any[]> {
+    if (!this.isReady()) throw new Error('GAME_DATABASE_NOT_READY');
+    if (!Array.isArray(inputs) || inputs.length < 1 || inputs.length > 100) throw new Error('INVALID_GAME_BET_BATCH');
+    const result=await this.getPool().query(
+      `SELECT public.place_game_bets_atomic($1::jsonb) AS results`,
+      [JSON.stringify(inputs.map((input)=>({
+        id:input.id,gameId:input.gameId,roundId:input.roundId,userId:input.userId,
+        sourceWalletId:input.sourceWalletId,escrowWalletId:input.escrowWalletId,
+        amount:input.amount,idempotencyKey:input.idempotencyKey,betData:input.betData,
+        workerId:input.workerId,fencingToken:input.fencingToken,
+      })))]
+    );
+    return Array.isArray(result.rows[0]?.results) ? result.rows[0].results : [];
+  }
+
+  public async settleDurableGameBet(input: DurableGameSettlementInput): Promise<any> {
+    if (!this.isReady()) throw new Error('GAME_DATABASE_NOT_READY');
+    const result=await this.getPool().query(
+      `SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6::jsonb,$7,$8) AS result`,
+      [input.id,input.betId,input.idempotencyKey,input.outcome,input.payout,JSON.stringify(input.resultData),input.workerId,input.fencingToken]
+    );
+    return result.rows[0]?.result;
+  }
+
+  public async acquireGameWorkerLease(key: string, workerId: string, leaseSeconds = 15): Promise<number | null> {
+    if (!this.isReady()) throw new Error('GAME_DATABASE_NOT_READY');
+    const result=await this.getPool().query(
+      `SELECT public.acquire_game_worker_lease($1,$2,$3) AS fencing_token`,[key,workerId,leaseSeconds]
+    );
+    const token=result.rows[0]?.fencing_token;
+    return token == null ? null : Number(token);
+  }
+
+  public async releaseGameWorkerLease(key: string, workerId: string): Promise<boolean> {
+    if (!this.isReady()) return false;
+    const result=await this.getPool().query(
+      `SELECT public.release_game_worker_lease($1,$2) AS released`,[key,workerId]
+    );
+    return result.rows[0]?.released === true;
   }
 
   public async fetchHealthFailures(limit = 100): Promise<HealthFailureRecord[] | null> {
@@ -1251,9 +1360,9 @@ class UnifiedSupabaseStore {
     return this.useHttps() ? this.httpsStore.fetchLatestAviatorRound() : this.pgStore.fetchLatestAviatorRound();
   }
 
-  public async persistAviatorRound(round: AviatorRoundRecord): Promise<void> {
-    if (this.useHttps()) return this.httpsStore.persistAviatorRound(round);
-    return this.pgStore.persistAviatorRound(round);
+  public async persistAviatorRound(round: AviatorRoundRecord, workerId: string, fencingToken: number): Promise<void> {
+    if (this.useHttps()) return this.httpsStore.persistAviatorRound(round,workerId,fencingToken);
+    return this.pgStore.persistAviatorRound(round,workerId,fencingToken);
   }
 
   public async fetchAviatorBets(roundId?: string): Promise<AviatorBet[]> {
@@ -1324,6 +1433,32 @@ class UnifiedSupabaseStore {
       return this.httpsStore.persistHealthFailure(event);
     }
     return this.pgStore.persistHealthFailure(event);
+  }
+
+  public async persistGameRound(round: DurableGameRoundRecord, workerId: string, fencingToken: number): Promise<void> {
+    if (this.useHttps()) return this.httpsStore.persistGameRound(round,workerId,fencingToken);
+    return this.pgStore.persistGameRound(round,workerId,fencingToken);
+  }
+  public async fetchLatestGameRound(gameId: string): Promise<DurableGameRoundRecord | null> {
+    return this.useHttps() ? this.httpsStore.fetchLatestGameRound(gameId) : this.pgStore.fetchLatestGameRound(gameId);
+  }
+  public async fetchDurableGameBets(roundId: string): Promise<any[]> {
+    return this.useHttps() ? this.httpsStore.fetchDurableGameBets(roundId) : this.pgStore.fetchDurableGameBets(roundId);
+  }
+  public async placeDurableGameBet(input: DurableGameBetInput): Promise<any> {
+    return this.useHttps() ? this.httpsStore.placeDurableGameBet(input) : this.pgStore.placeDurableGameBet(input);
+  }
+  public async placeDurableGameBets(inputs: DurableGameBetInput[]): Promise<any[]> {
+    return this.useHttps() ? this.httpsStore.placeDurableGameBets(inputs) : this.pgStore.placeDurableGameBets(inputs);
+  }
+  public async settleDurableGameBet(input: DurableGameSettlementInput): Promise<any> {
+    return this.useHttps() ? this.httpsStore.settleDurableGameBet(input) : this.pgStore.settleDurableGameBet(input);
+  }
+  public async acquireGameWorkerLease(key: string, workerId: string, leaseSeconds = 15): Promise<number | null> {
+    return this.useHttps() ? this.httpsStore.acquireGameWorkerLease(key, workerId, leaseSeconds) : this.pgStore.acquireGameWorkerLease(key, workerId, leaseSeconds);
+  }
+  public async releaseGameWorkerLease(key: string, workerId: string): Promise<boolean> {
+    return this.useHttps() ? this.httpsStore.releaseGameWorkerLease(key, workerId) : this.pgStore.releaseGameWorkerLease(key, workerId);
   }
 
   public async fetchHealthFailures(limit = 100): Promise<HealthFailureRecord[] | null> {

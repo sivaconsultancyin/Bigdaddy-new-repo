@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { postgresStore } from '../db/postgres';
+import { RouletteEngine } from './roulette/roulette.engine';
+import { DiceEngine } from './dice/dice.engine';
+import { DragonTigerEngine } from './dragon-tiger/dragon-tiger.engine';
+import { AndarBaharEngine } from './andar-bahar/andar-bahar.engine';
+
+function replaceMethods(target: any, replacements: Record<string, (...args: any[]) => any>) {
+  const originals: Record<string, any> = {};
+  for (const [key, value] of Object.entries(replacements)) {
+    originals[key] = target[key];
+    target[key] = value;
+  }
+  return () => {
+    for (const [key, value] of Object.entries(originals)) target[key] = value;
+  };
+}
+
+async function assertRoundRecovery(params: {
+  engine: any;
+  gameId: string;
+  engineKey: string;
+  betData: Record<string, unknown>;
+  stateExtras?: Record<string, unknown>;
+}) {
+  const { engine, gameId, engineKey, betData, stateExtras = {} } = params;
+  const round = {
+    ...engine.currentRound,
+    id: `persisted-${engineKey.toLowerCase()}-round`,
+    roundNumber: 9901,
+    status: 'BETTING',
+    bettingEndsAt: Date.now() + 60_000,
+  };
+  const persistedBet = {
+    id: `persisted-${engineKey.toLowerCase()}-bet`,
+    gameId,
+    roundId: round.id,
+    userId: 'player-recovery-test',
+    sourceWalletId: 'player-wallet-recovery-test',
+    escrowWalletId: 'game-wallet-recovery-test',
+    amount: '25',
+    status: 'PENDING',
+    betData: { username: 'recovery-player', ...betData },
+    payout: '0',
+    idempotencyKey: `recovery:${engineKey.toLowerCase()}:bet`,
+    createdAt: new Date().toISOString(),
+    settledAt: null,
+  };
+  const restore = replaceMethods(postgresStore as any, {
+    acquireGameWorkerLease: async () => 7,
+    releaseGameWorkerLease: async () => true,
+    fetchLatestGameRound: async (requestedGameId: string) => {
+      assert.equal(requestedGameId, gameId);
+      return {
+        id: round.id, gameId, engineKey, roundNumber: round.roundNumber,
+        status: 'WAITING',
+        state: { round, betting_open: true, ...stateExtras },
+        startsAt: null, bettingClosesAt: new Date(round.bettingEndsAt).toISOString(),
+        endsAt: null, updatedAt: new Date().toISOString(),
+      };
+    },
+    fetchDurableGameBets: async (roundId: string) => {
+      assert.equal(roundId, round.id);
+      return [persistedBet];
+    },
+    persistGameRound: async () => undefined,
+  });
+
+  try {
+    await engine.initialize();
+    assert.equal(engine.getPublicRoundState().id, round.id);
+    const restoredBets = engine.getCurrentRoundBets();
+    assert.equal(restoredBets.length, 1);
+    assert.equal(restoredBets[0].id, persistedBet.id);
+    assert.equal(engine.currentBets.get(persistedBet.id)?.userId, persistedBet.userId);
+  } finally {
+    await engine.shutdown();
+    restore();
+  }
+}
+
+test('Roulette restores the durable waiting round and pending bet after restart', async () => {
+  await assertRoundRecovery({
+    engine: new RouletteEngine(),
+    gameId: 'game-roulette',
+    engineKey: 'ROULETTE',
+    betData: { type: 'straight', numbers: [7] },
+  });
+});
+
+test('Dice restores the durable waiting round, seed and pending bet after restart', async () => {
+  await assertRoundRecovery({
+    engine: new DiceEngine(),
+    gameId: 'game-dice',
+    engineKey: 'DICE',
+    betData: { type: 'big' },
+    stateExtras: { serverSeed: 'recovery-seed', serverSeedHash: 'recovery-hash' },
+  });
+});
+
+test('Dragon Tiger restores the durable waiting round and pending bet after restart', async () => {
+  await assertRoundRecovery({
+    engine: new DragonTigerEngine(),
+    gameId: 'game-dragon-tiger',
+    engineKey: 'DRAGON_TIGER',
+    betData: { type: 'dragon' },
+    stateExtras: {
+      dragonCard: { suit: 'H', rank: 10 },
+      tigerCard: { suit: 'S', rank: 8 },
+      roundWinner: 'dragon',
+    },
+  });
+});
+
+test('Andar Bahar restores the durable waiting round, deal queue and pending bet after restart', async () => {
+  await assertRoundRecovery({
+    engine: new AndarBaharEngine(),
+    gameId: 'game-andar-bahar',
+    engineKey: 'ANDAR_BAHAR',
+    betData: { type: 'andar' },
+    stateExtras: { remainingDeck: [], fullDealQueue: [], winningCard: null, winningSide: null },
+  });
+});

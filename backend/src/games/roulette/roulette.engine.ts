@@ -8,6 +8,8 @@ import {
 } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
 import { backendWalletService } from '../../services/wallet.service';
+import { postgresStore } from '../../db/postgres';
+import { DurableGameWorker } from '../durable-game-worker';
 
 export const RED_NUMBERS = new Set([
   1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36,
@@ -47,6 +49,12 @@ export class RouletteEngine {
   private history: Array<{ number: number; color: 'red' | 'black' | 'green'; timestamp: string }> = [];
   private listeners: Set<RouletteEventListener> = new Set();
   private timer: NodeJS.Timeout | null = null;
+  private initialized = false;
+  private readonly durableWorker = new DurableGameWorker('game-roulette', () => this.initializeDurableRound(), () => {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    this.clearSimTimeouts();
+  });
   private simBetTimeouts: NodeJS.Timeout[] = [];
   private roundCount = 420;
   private BETTING_DURATION_MS = 14000; // 14 seconds betting countdown
@@ -76,8 +84,17 @@ export class RouletteEngine {
       totalBetAmount: '0',
     };
 
-    // Start continuous automatic round loop
-    this.startBettingPhase();
+  }
+
+  // Start timers only after the database has connected and recovery has run.
+  public async initialize(): Promise<void> {
+    if (this.initialized) return;
+    this.initialized = true;
+    await this.durableWorker.start();
+  }
+
+  public async shutdown(): Promise<void> {
+    await this.durableWorker.stop();
   }
 
   public subscribe(listener: RouletteEventListener) {
@@ -165,6 +182,71 @@ export class RouletteEngine {
   // CONTINUOUS AUTOMATED ROUND LIFECYCLE
   // ==========================================
 
+  private async persistDurableRound(status: 'WAITING' | 'RUNNING' | 'SETTLING' | 'SETTLED', bettingOpen: boolean): Promise<void> {
+    await postgresStore.persistGameRound({
+      id:this.currentRound.id,gameId:'game-roulette',engineKey:'ROULETTE',
+      roundNumber:this.currentRound.roundNumber,status,
+      state:{
+        round:this.currentRound,
+        bets:Array.from(this.currentBets.values()).filter((bet)=>!bet.userId.startsWith('sim-')),
+        betting_open:bettingOpen,
+      },
+      bettingClosesAt:new Date(this.currentRound.bettingEndsAt).toISOString(),
+      endsAt:this.currentRound.spinEndsAt == null ? null : new Date(this.currentRound.spinEndsAt).toISOString(),
+    },this.durableWorker.id,this.durableWorker.token);
+  }
+
+  private async initializeDurableRound(): Promise<void> {
+    const latest=await postgresStore.fetchLatestGameRound('game-roulette');
+    if (!latest) {
+      this.startBettingPhase();
+      return;
+    }
+    this.roundCount=latest.roundNumber;
+    const restoredRound=(latest.state as any)?.round as RouletteRound | undefined;
+    if (!restoredRound) {
+      this.startBettingPhase();
+      return;
+    }
+    this.currentRound=restoredRound;
+    this.currentBets.clear();
+    this.userBetsMap.clear();
+    const storedBets=await postgresStore.fetchDurableGameBets(latest.id);
+    for (const stored of storedBets) {
+      if (stored.status !== 'PENDING') continue;
+      const data=stored.betData || {};
+      const bet:RouletteRoundBet={
+        id:stored.id,roundId:stored.roundId,userId:stored.userId,
+        username:String(data.username || 'Player'),type:String(data.type || ''),
+        numbers:Array.isArray(data.numbers) ? data.numbers.map(Number) : [],
+        amount:stored.amount,createdAt:stored.createdAt,
+      };
+      this.currentBets.set(bet.id,bet);
+      const ids=this.userBetsMap.get(bet.userId) || [];
+      ids.push(bet.id);this.userBetsMap.set(bet.userId,ids);
+    }
+    this.currentRound.totalBetsCount=this.currentBets.size;
+    this.currentRound.totalBetAmount=Array.from(this.currentBets.values())
+      .reduce((sum,bet)=>sum+BigInt(bet.amount),0n).toString();
+
+    if (latest.status === 'WAITING') {
+      this.currentRound.status=RouletteRoundStatus.BETTING;
+      this.emit('roulette:round_betting',{round:this.getPublicRoundState(),history:this.history.slice(0,15)});
+      const remaining=Math.max(0,this.currentRound.bettingEndsAt-Date.now());
+      if (remaining===0) void this.startSpinningPhase();
+      else this.timer=setTimeout(()=>{void this.startSpinningPhase();},remaining);
+      return;
+    }
+    if (latest.status === 'RUNNING' || latest.status === 'SETTLING') {
+      if (this.currentRound.winningNumber == null) {
+        throw new Error('ROULETTE_RECOVERY_MISSING_AUTHORITATIVE_RESULT');
+      }
+      await this.handleResultPhase();
+      return;
+    }
+    this.startBettingPhase();
+  }
+
   private startBettingPhase() {
     this.roundCount++;
     this.currentBets.clear();
@@ -184,6 +266,8 @@ export class RouletteEngine {
       totalBetAmount: '0',
     };
 
+    void this.persistDurableRound('WAITING',true).catch((error)=>console.error('Roulette round persistence failed:',error));
+
     this.emit('roulette:round_betting', {
       round: this.getPublicRoundState(),
       history: this.history.slice(0, 15),
@@ -194,7 +278,7 @@ export class RouletteEngine {
 
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
-      this.startSpinningPhase();
+      void this.startSpinningPhase();
     }, this.BETTING_DURATION_MS);
   }
 
@@ -254,7 +338,7 @@ export class RouletteEngine {
     });
   }
 
-  private startSpinningPhase() {
+  private async startSpinningPhase() {
     this.clearSimTimeouts();
 
     // Generate provably-fair winning number (0 - 36)
@@ -266,6 +350,8 @@ export class RouletteEngine {
     this.currentRound.winningNumber = winningNumber;
     this.currentRound.color = color;
     this.currentRound.spinEndsAt = now + this.SPIN_DURATION_MS;
+
+    await this.persistDurableRound('RUNNING',false);
 
     this.emit('roulette:round_spinning', {
       round: this.getPublicRoundState(),
@@ -285,6 +371,8 @@ export class RouletteEngine {
 
   private async handleResultPhase() {
     this.currentRound.status = RouletteRoundStatus.RESULT;
+    await this.persistDurableRound('SETTLING',false);
+    let settlementsComplete = true;
     const winningNumber = this.currentRound.winningNumber ?? 0;
     const color = this.currentRound.color ?? this.getNumberColor(winningNumber);
 
@@ -301,9 +389,6 @@ export class RouletteEngine {
     // Authoritative settlement for each user
     for (const [userId, bets] of userBetsGroup.entries()) {
       const isSimulated = userId.startsWith('sim-');
-      const playerWallet = isSimulated
-        ? null
-        : await backendWalletService.getWalletByUserId(userId, UserRole.PLAYER).catch(() => null);
       const username = bets[0]?.username || 'Player';
 
       let totalBetBigInt = 0n;
@@ -338,58 +423,24 @@ export class RouletteEngine {
         }
       }
 
-      // Execute atomic ledger movements for real players
-      if (!isSimulated && playerWallet) {
-        const spinId = `${this.currentRound.id}-${userId}`;
-
-        // 1. Refund winning stakes from Escrow
-        if (winningEscrowRefundBigInt > 0n) {
+      // Every real bet has exactly one durable terminal transition. PostgreSQL
+      // splits winning stake refunds and pool profit, or sweeps losing stakes.
+      if (!isSimulated) {
+        for (const bet of bets) {
           try {
-            await backendWalletService.executeTransfer({
-              sourceWalletId: SYSTEM_WALLETS.BET_ESCROW,
-              targetWalletId: playerWallet.id,
-              amount: winningEscrowRefundBigInt.toString(),
-              type: TransactionType.BET_ESCROW_REFUND,
-              idempotencyKey: `ROULETTE_REFUND_${spinId}`,
-              description: `Roulette Round #${this.currentRound.roundNumber} Winning Stakes Refund`,
-              metadata: { roundId: this.currentRound.id, winningNumber },
+            await postgresStore.settleDurableGameBet({
+              id:`roulette-settlement-${bet.id}`,
+              betId:bet.id,
+              idempotencyKey:`ROULETTE_SETTLE:${bet.id}`,
+              outcome:bet.won ? 'WON' : 'LOST',
+              payout:bet.payout || '0',
+              resultData:{winningNumber,color,roundNumber:this.currentRound.roundNumber},
+              workerId:this.durableWorker.id,
+              fencingToken:this.durableWorker.token,
             });
           } catch (err) {
-            console.error('Roulette stake refund transfer failed:', err);
-          }
-        }
-
-        // 2. Pay net winnings from Roulette Game Pool
-        if (winningPoolNetWinBigInt > 0n) {
-          try {
-            await backendWalletService.executeTransfer({
-              sourceWalletId: SYSTEM_WALLETS.ROULETTE_POOL,
-              targetWalletId: playerWallet.id,
-              amount: winningPoolNetWinBigInt.toString(),
-              type: TransactionType.BET_WIN_PAYOUT,
-              idempotencyKey: `ROULETTE_WIN_${spinId}`,
-              description: `Roulette Round #${this.currentRound.roundNumber} Payout (Number ${winningNumber})`,
-              metadata: { roundId: this.currentRound.id, winningNumber },
-            });
-          } catch (err) {
-            console.error('Roulette win payout transfer failed:', err);
-          }
-        }
-
-        // 3. Transfer losing bets from Escrow to Roulette Game Pool
-        if (losingEscrowBigInt > 0n) {
-          try {
-            await backendWalletService.executeTransfer({
-              sourceWalletId: SYSTEM_WALLETS.BET_ESCROW,
-              targetWalletId: SYSTEM_WALLETS.ROULETTE_POOL,
-              amount: losingEscrowBigInt.toString(),
-              type: TransactionType.BET_LOSS_TREASURY,
-              idempotencyKey: `ROULETTE_LOSS_${spinId}`,
-              description: `Roulette Round #${this.currentRound.roundNumber} Loss to Roulette Pool`,
-              metadata: { roundId: this.currentRound.id, winningNumber },
-            });
-          } catch (err) {
-            console.error('Roulette loss transfer failed:', err);
+            settlementsComplete = false;
+            console.error('Roulette durable bet settlement failed:',err);
           }
         }
       }
@@ -404,6 +455,13 @@ export class RouletteEngine {
         });
       }
     }
+
+    if (!settlementsComplete) {
+      await this.persistDurableRound('SETTLING',false);
+      this.timer=setTimeout(()=>{void this.handleResultPhase();},2000);
+      return;
+    }
+    await this.persistDurableRound('SETTLED',false);
 
     // Push winning number to history
     this.history.unshift({
@@ -461,6 +519,7 @@ export class RouletteEngine {
     if (params.idempotencyKey && this.idempotencyResults.has(params.idempotencyKey)) {
       return this.idempotencyResults.get(params.idempotencyKey);
     }
+    const fencingToken = this.durableWorker.token;
 
     // 2. Round phase validation
     if (this.currentRound.status !== RouletteRoundStatus.BETTING) {
@@ -566,24 +625,28 @@ export class RouletteEngine {
       throw new Error(`Insufficient balance: available ${playerBalance}, required ${totalBetBigInt}`);
     }
 
-    // 6. Escrow atomic lock of total bet
-    const lockId = `${this.currentRound.id}-${params.userId}-${Date.now()}`;
-    await backendWalletService.executeTransfer({
-      sourceWalletId: playerWallet.id,
-      targetWalletId: SYSTEM_WALLETS.BET_ESCROW,
-      amount: totalBetBigInt.toString(),
-      type: TransactionType.BET_ESCROW_LOCK,
-      idempotencyKey: params.idempotencyKey ? `ROULETTE_LOCK_${params.idempotencyKey}` : `ROULETTE_LOCK_${lockId}`,
-      description: `European Roulette Round #${this.currentRound.roundNumber} Stake Escrowed`,
-      metadata: { roundId: this.currentRound.id, betCount: normalizedBets.length },
+    // 6. Persist the round and atomically place every selection with its wallet debit.
+    const requestKey = params.idempotencyKey || crypto.randomUUID();
+    const requestHash = crypto.createHash('sha256').update(requestKey).digest('hex');
+    await this.persistDurableRound('WAITING',true);
+    const durableInputs = normalizedBets.map((bet, index) => {
+      const id = `roulette-bet-${requestHash.slice(0, 32)}-${index}`;
+      return {
+        id, gameId: 'game-roulette', roundId: this.currentRound.id, userId: params.userId,
+        sourceWalletId: playerWallet.id, escrowWalletId: SYSTEM_WALLETS.BET_ESCROW,
+        amount: bet.amount, idempotencyKey: `ROULETTE:${requestHash}:${index}`,
+        betData: { type: bet.type, numbers: bet.numbers, username: params.username },
+        workerId: this.durableWorker.id, fencingToken,
+      };
     });
+    await postgresStore.placeDurableGameBets(durableInputs);
 
     // 7. Store placed bets in current round
     const userBetIds: string[] = this.userBetsMap.get(params.userId) || [];
     const addedBets: RouletteRoundBet[] = [];
 
     for (const b of normalizedBets) {
-      const betId = b.id || `bet-${params.userId}-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+      const betId = durableInputs[addedBets.length].id;
       const roundBet: RouletteRoundBet = {
         id: betId,
         roundId: this.currentRound.id,
@@ -604,6 +667,7 @@ export class RouletteEngine {
     const currentRoundTotal = BigInt(this.currentRound.totalBetAmount) + totalBetBigInt;
     this.currentRound.totalBetAmount = currentRoundTotal.toString();
     this.currentRound.totalBetsCount = this.currentBets.size;
+    await this.persistDurableRound('WAITING',true);
 
     // Broadcast bet placement to all connected multiplayer clients
     this.emit('roulette:bet_placed', {
