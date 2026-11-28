@@ -58,7 +58,7 @@ test('Supabase private game tables: RLS enabled and grants restricted to service
       assert.equal(row.service_role_select, true, `${row.relname} must be accessible to backend service_role`);
     }
 
-    const role = await pool.query(\"SELECT rolbypassrls FROM pg_roles WHERE rolname='service_role'\");
+    const role = await pool.query('SELECT rolbypassrls FROM pg_roles WHERE rolname=\'service_role\'');
     assert.equal(role.rows[0].rolbypassrls, true, 'backend service_role must retain its Supabase BYPASSRLS capability');
 
     const fn = await pool.query(`
