@@ -60,7 +60,7 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
   await pool.query(aviatorMigration);
   const migration = await readFile(resolve(process.cwd(), 'supabase/migrations/202611270003_durable_game_persistence.sql'), 'utf8');
   await pool.query(migration);
-  const rouletteLimitsMigration = await readFile(resolve(process.cwd(), 'supabase/migrations/202611280001_roulette_atomic_limits.sql'), 'utf8');
+  const rouletteLimitsMigration = await readFile(resolve(process.cwd(), 'supabase/migrations/20261128175930_roulette_atomic_limits.sql'), 'utf8');
   await pool.query(rouletteLimitsMigration);
 
   await pool.query(`
