@@ -105,10 +105,16 @@ BEGIN
      OR p_bet_id IS NULL OR p_amount IS NULL OR p_amount <= 0 OR p_amount <> trunc(p_amount) OR p_amount >= 1e30 THEN
     RAISE EXCEPTION 'INVALID_GAME_BET_REQUEST' USING ERRCODE = 'P0001';
   END IF;
-  IF p_worker_id IS NULL OR p_fencing_token IS NULL OR NOT EXISTS (
-    SELECT 1 FROM public.game_worker_leases
-    WHERE lease_key=p_game_id AND worker_id=p_worker_id AND fencing_token=p_fencing_token AND lease_until>NOW()
-  ) THEN
+  -- Lock the lease row for the entire financial transaction. A competing worker
+  -- cannot take over this lease between validation and commit.
+  IF p_worker_id IS NULL OR p_fencing_token IS NULL THEN
+    RAISE EXCEPTION 'GAME_WORKER_FENCE_REJECTED' USING ERRCODE = 'P0001';
+  END IF;
+  PERFORM 1 FROM public.game_worker_leases
+    WHERE lease_key=p_game_id AND worker_id=p_worker_id
+      AND fencing_token=p_fencing_token AND lease_until>clock_timestamp()
+    FOR UPDATE;
+  IF NOT FOUND THEN
     RAISE EXCEPTION 'GAME_WORKER_FENCE_REJECTED' USING ERRCODE = 'P0001';
   END IF;
   v_amount := p_amount::NUMERIC(30,0);
@@ -244,11 +250,17 @@ BEGIN
      OR (p_outcome = 'LOST' AND p_payout <> 0) THEN
     RAISE EXCEPTION 'INVALID_GAME_SETTLEMENT_REQUEST' USING ERRCODE = 'P0001';
   END IF;
-  IF p_worker_id IS NULL OR p_fencing_token IS NULL OR NOT EXISTS (
-    SELECT 1 FROM public.game_worker_leases
+  -- Serialize lease ownership with settlement so an expired/stale worker cannot
+  -- pass validation and then settle after another worker takes over.
+  IF p_worker_id IS NULL OR p_fencing_token IS NULL THEN
+    RAISE EXCEPTION 'GAME_WORKER_FENCE_REJECTED' USING ERRCODE = 'P0001';
+  END IF;
+  PERFORM 1 FROM public.game_worker_leases
     WHERE lease_key=(SELECT game_id FROM public.game_bets WHERE id=p_bet_id)
-      AND worker_id=p_worker_id AND fencing_token=p_fencing_token AND lease_until>NOW()
-  ) THEN
+      AND worker_id=p_worker_id AND fencing_token=p_fencing_token
+      AND lease_until>clock_timestamp()
+    FOR UPDATE;
+  IF NOT FOUND THEN
     RAISE EXCEPTION 'GAME_WORKER_FENCE_REJECTED' USING ERRCODE = 'P0001';
   END IF;
   v_payout := p_payout::NUMERIC(30,0);
@@ -430,11 +442,14 @@ DECLARE v_game_id TEXT;
 BEGIN
   v_game_id := p_round->>'gameId';
   IF p_round IS NULL OR v_game_id IS NULL OR p_round->>'id' IS NULL
-     OR p_worker_id IS NULL OR p_fencing_token IS NULL OR NOT EXISTS (
-       SELECT 1 FROM public.game_worker_leases
-       WHERE lease_key=v_game_id AND worker_id=p_worker_id
-         AND fencing_token=p_fencing_token AND lease_until>NOW()
-     ) THEN
+     OR p_worker_id IS NULL OR p_fencing_token IS NULL THEN
+    RAISE EXCEPTION 'GAME_WORKER_FENCE_REJECTED' USING ERRCODE = 'P0001';
+  END IF;
+  PERFORM 1 FROM public.game_worker_leases
+    WHERE lease_key=v_game_id AND worker_id=p_worker_id
+      AND fencing_token=p_fencing_token AND lease_until>clock_timestamp()
+    FOR UPDATE;
+  IF NOT FOUND THEN
     RAISE EXCEPTION 'GAME_WORKER_FENCE_REJECTED' USING ERRCODE = 'P0001';
   END IF;
   INSERT INTO public.game_rounds
@@ -468,11 +483,14 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
 AS $function$
 BEGIN
   IF p_round IS NULL OR p_round->>'id' IS NULL OR p_worker_id IS NULL OR p_fencing_token IS NULL
-     OR NOT EXISTS (
-       SELECT 1 FROM public.game_worker_leases
-       WHERE lease_key='game-aviator' AND worker_id=p_worker_id
-         AND fencing_token=p_fencing_token AND lease_until>NOW()
-     ) THEN
+     THEN
+    RAISE EXCEPTION 'GAME_WORKER_FENCE_REJECTED' USING ERRCODE = 'P0001';
+  END IF;
+  PERFORM 1 FROM public.game_worker_leases
+    WHERE lease_key='game-aviator' AND worker_id=p_worker_id
+      AND fencing_token=p_fencing_token AND lease_until>clock_timestamp()
+    FOR UPDATE;
+  IF NOT FOUND THEN
     RAISE EXCEPTION 'GAME_WORKER_FENCE_REJECTED' USING ERRCODE = 'P0001';
   END IF;
   INSERT INTO public.aviator_rounds(
