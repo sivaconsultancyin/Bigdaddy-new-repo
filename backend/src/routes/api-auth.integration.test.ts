@@ -99,3 +99,97 @@ test('wallet transfer does not accept a missing recipient', async () => {
     assert.equal(payload.error, 'Recipient user not found');
   });
 });
+
+
+test('user creation and listing enforce the OWNER > SUPER_ADMIN > ADMIN > PLAYER hierarchy', async () => {
+  const owner = fixtureUser(UserRole.OWNER);
+  const suffix = `hierarchy_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const created: Record<string, User> = {};
+
+  await withApiServer(async (baseUrl) => {
+    async function create(parent: User, role: UserRole, label: string): Promise<User> {
+      const response = await fetch(`${baseUrl}/api/auth/create-user`, {
+        method: 'POST',
+        headers: { authorization: bearer(parent), 'content-type': 'application/json' },
+        body: JSON.stringify({
+          username: `${suffix}_${label}`,
+          email: `${suffix}_${label}@example.test`,
+          password: 'test-password-123',
+          role,
+          initialTokens: '0',
+        }),
+      });
+      assert.equal(response.status, 201, `expected ${parent.role} to create ${role}`);
+      const payload = await response.json() as { user: User };
+      assert.equal(payload.user.role, role);
+      assert.equal(payload.user.parentId, parent.id);
+      assert.equal(Object.hasOwn(payload.user, 'passwordHash'), false);
+      return payload.user;
+    }
+
+    async function list(requester: User): Promise<User[]> {
+      const response = await fetch(`${baseUrl}/api/auth/users`, {
+        headers: { authorization: bearer(requester) },
+      });
+      assert.equal(response.status, 200);
+      const payload = await response.json() as { users: User[] };
+      assert.ok(payload.users.every((user) => !Object.hasOwn(user, 'passwordHash')));
+      return payload.users;
+    }
+
+    const superAdmin = await create(owner, UserRole.SUPER_ADMIN, 'sa');
+    const admin = await create(superAdmin, UserRole.ADMIN, 'admin');
+    const player = await create(admin, UserRole.PLAYER, 'player');
+
+    // Each role is restricted to creating exactly its immediate child role.
+    for (const [actor, forbiddenRole] of [
+      [owner, UserRole.ADMIN],
+      [superAdmin, UserRole.PLAYER],
+      [admin, UserRole.ADMIN],
+      [player, UserRole.PLAYER],
+    ] as const) {
+      const response = await fetch(`${baseUrl}/api/auth/create-user`, {
+        method: 'POST',
+        headers: { authorization: bearer(actor), 'content-type': 'application/json' },
+        body: JSON.stringify({
+          username: `${suffix}_denied_${actor.role.toLowerCase()}`,
+          email: `${suffix}_denied_${actor.role.toLowerCase()}@example.test`,
+          password: 'test-password-123',
+          role: forbiddenRole,
+          initialTokens: '0',
+        }),
+      });
+      assert.equal(response.status, 403);
+    }
+
+    const ownerUsers = await list(owner);
+    const superAdminUsers = await list(superAdmin);
+    const adminUsers = await list(admin);
+    const playerUsers = await list(player);
+
+    assert.ok(ownerUsers.some((user) => user.id === superAdmin.id));
+    assert.ok(ownerUsers.some((user) => user.id === admin.id));
+    assert.ok(ownerUsers.some((user) => user.id === player.id));
+
+    assert.deepEqual(new Set(superAdminUsers.map((user) => user.id)), new Set([admin.id, player.id]));
+    assert.deepEqual(new Set(adminUsers.map((user) => user.id)), new Set([player.id]));
+    assert.deepEqual(new Set(playerUsers.map((user) => user.id)), new Set([player.id]));
+
+    // A separate branch of the hierarchy must not leak into another Super Admin's scope.
+    const otherSuperAdmin = await create(owner, UserRole.SUPER_ADMIN, 'other_sa');
+    const otherAdmin = await create(otherSuperAdmin, UserRole.ADMIN, 'other_admin');
+    const otherPlayer = await create(otherAdmin, UserRole.PLAYER, 'other_player');
+
+    const firstSuperAdminIds = new Set((await list(superAdmin)).map((user) => user.id));
+    assert.equal(firstSuperAdminIds.has(otherAdmin.id), false);
+    assert.equal(firstSuperAdminIds.has(otherPlayer.id), false);
+
+    const otherAdminIds = new Set((await list(otherAdmin)).map((user) => user.id));
+    assert.deepEqual(otherAdminIds, new Set([otherPlayer.id]));
+
+    const allOwnerIds = new Set((await list(owner)).map((user) => user.id));
+    assert.ok(allOwnerIds.has(otherSuperAdmin.id));
+    assert.ok(allOwnerIds.has(otherAdmin.id));
+    assert.ok(allOwnerIds.has(otherPlayer.id));
+  });
+});
