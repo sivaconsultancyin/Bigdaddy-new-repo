@@ -238,6 +238,9 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
 
 
   await t.test('roulette losing stakes move from shared escrow into its game pool atomically', async () => {
+    // This losing bet is still accepted only when the pool could cover its
+    // worst-case straight-up payout if it had won.
+    await pool.query("UPDATE wallets SET balance=400 WHERE id='wallet-pool-roulette'");
     await pool.query(
       `SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
       ['bet-roulette-loss','game-roulette','round-1','user-1','player-1','wallet-system-escrow',10,'bet-roulette-loss-key',JSON.stringify({type:'straight',numbers:[4]}),'worker-a',workerToken]
@@ -249,7 +252,7 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
     assert.equal(settled.rows[0].result.duplicate, false);
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-1'")).rows[0].balance, '150');
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='wallet-system-escrow'")).rows[0].balance, '0');
-    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='wallet-pool-roulette'")).rows[0].balance, '35');
+    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='wallet-pool-roulette'")).rows[0].balance, '410');
     assert.equal((await pool.query("SELECT count(*)::int AS n FROM wallet_transactions WHERE idempotency_key='game-settlement:settle-roulette-loss-key:loss'")).rows[0].n, 1);
   });
 
