@@ -32,7 +32,9 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
     DROP TABLE IF EXISTS public.games CASCADE;
     DROP TABLE IF EXISTS public.users CASCADE;
     CREATE TABLE public.users(id TEXT PRIMARY KEY);
-    CREATE TABLE public.games(id TEXT PRIMARY KEY);
+    CREATE TABLE public.games(
+      id TEXT PRIMARY KEY, pool_wallet_id TEXT, pool_balance NUMERIC(30,0) NOT NULL DEFAULT 0
+    );
     CREATE TABLE public.wallets(
       id TEXT PRIMARY KEY, user_id TEXT, wallet_type TEXT NOT NULL, game_id TEXT,
       balance NUMERIC(30,0) NOT NULL DEFAULT 0, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -47,28 +49,36 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
       direction TEXT NOT NULL, amount NUMERIC(30,0) NOT NULL, balance_after NUMERIC(30,0) NOT NULL,
       description TEXT NOT NULL, timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-    CREATE TABLE public.aviator_rounds(
-      id TEXT PRIMARY KEY, round_number BIGINT NOT NULL UNIQUE,
-      status TEXT NOT NULL CHECK (status IN ('WAITING','RUNNING','CRASHED','SETTLED')),
-      multiplier NUMERIC(10,2) NOT NULL DEFAULT 1.0, crash_multiplier NUMERIC(10,2) NOT NULL,
-      waiting_ends_at_ms BIGINT, started_at_ms BIGINT, crashed_at_ms BIGINT,
-      total_bets_count INTEGER NOT NULL DEFAULT 0, total_bet_amount NUMERIC(30,0) NOT NULL DEFAULT 0,
-      tick_sequence BIGINT NOT NULL DEFAULT 0, server_seed TEXT NOT NULL, server_seed_hash TEXT NOT NULL,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
+
   `);
 
+  // Apply the complete ordered game persistence migration chain on a clean disposable database.
+  const aviatorMigration = await readFile(resolve(process.cwd(), 'supabase/migrations/202611270002_aviator_durable_recovery.sql'), 'utf8');
+  await pool.query(aviatorMigration);
   const migration = await readFile(resolve(process.cwd(), 'supabase/migrations/202611270003_durable_game_persistence.sql'), 'utf8');
   await pool.query(migration);
 
   await pool.query(`
     INSERT INTO users(id) VALUES ('user-1'),('user-2');
-    INSERT INTO games(id) VALUES ('game-roulette');
+    INSERT INTO games(id,pool_wallet_id,pool_balance) VALUES
+      ('game-roulette','wallet-pool-roulette',100),
+      ('game-dice','wallet-pool-dice',100),
+      ('game-dragon-tiger','wallet-pool-dragon-tiger',100),
+      ('game-andar-bahar','wallet-pool-andar-bahar',100),
+      ('game-aviator','wallet-pool-aviator',100);
     INSERT INTO wallets(id,user_id,wallet_type,game_id,balance) VALUES
       ('player-1','user-1','PLAYER',NULL,100),
       ('player-2','user-2','PLAYER',NULL,100),
       ('wallet-system-escrow',NULL,'ESCROW',NULL,0),
-      ('wallet-pool-roulette',NULL,'GAME_POOL','game-roulette',100);
+      ('wallet-pool-roulette',NULL,'GAME_POOL','game-roulette',100),
+      ('player-dice','user-1','PLAYER',NULL,100),
+      ('wallet-pool-dice',NULL,'GAME_POOL','game-dice',100),
+      ('player-dragon-tiger','user-1','PLAYER',NULL,100),
+      ('wallet-pool-dragon-tiger',NULL,'GAME_POOL','game-dragon-tiger',100),
+      ('player-andar-bahar','user-1','PLAYER',NULL,100),
+      ('wallet-pool-andar-bahar',NULL,'GAME_POOL','game-andar-bahar',100),
+      ('player-aviator','user-1','PLAYER',NULL,100),
+      ('wallet-pool-aviator',NULL,'GAME_POOL','game-aviator',100);
     INSERT INTO game_rounds(id,game_id,engine_key,round_number,status,state)
     VALUES ('round-1','game-roulette','ROULETTE',1,'WAITING','{"betting_open":true}');
   `);
@@ -222,6 +232,145 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
     ]);
     assert.equal(attempts.filter(x => x.status === 'fulfilled').length, 1);
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-2'")).rows[0].balance, '35');
+  });
+
+  await t.test('Dice, Dragon Tiger and Andar Bahar recover durable bets and settlement from PostgreSQL', async () => {
+    const engines = [
+      { key:'DICE', gameId:'game-dice', playerWallet:'player-dice', poolWallet:'wallet-pool-dice', betData:{type:'big'} },
+      { key:'DRAGON_TIGER', gameId:'game-dragon-tiger', playerWallet:'player-dragon-tiger', poolWallet:'wallet-pool-dragon-tiger', betData:{type:'dragon'} },
+      { key:'ANDAR_BAHAR', gameId:'game-andar-bahar', playerWallet:'player-andar-bahar', poolWallet:'wallet-pool-andar-bahar', betData:{type:'andar'} },
+    ] as const;
+
+    for (const [index, engine] of engines.entries()) {
+      const worker = `worker-${engine.key.toLowerCase()}`;
+      const lease = await pool.query('SELECT acquire_game_worker_lease($1,$2,30) AS token',[engine.gameId,worker]);
+      const token = Number(lease.rows[0].token);
+      assert.ok(Number.isSafeInteger(token) && token > 0);
+
+      const roundId = `recovery-${engine.key.toLowerCase()}-round`;
+      const betId = `recovery-${engine.key.toLowerCase()}-bet`;
+      const round = {
+        id:roundId,gameId:engine.gameId,engineKey:engine.key,roundNumber:100+index,
+        status:'WAITING',state:{betting_open:true,engine_snapshot:{round:100+index}},
+        startsAt:null,bettingClosesAt:null,endsAt:null,
+      };
+      await pool.query('SELECT public.persist_game_round_fenced($1::jsonb,$2,$3)',[
+        JSON.stringify(round),worker,token,
+      ]);
+      const placed = await pool.query(
+        'SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11) AS result',
+        [betId,engine.gameId,roundId,'user-1',engine.playerWallet,engine.poolWallet,10,
+          `idem:${engine.key.toLowerCase()}`,JSON.stringify(engine.betData),worker,token],
+      );
+      assert.equal(placed.rows[0].result.duplicate,false);
+
+      const settled = await pool.query(
+        'SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6::jsonb,$7,$8) AS result',
+        [`settle-${engine.key.toLowerCase()}`,betId,`settle-idem:${engine.key.toLowerCase()}`,
+          'WON',15,JSON.stringify({engine:engine.key,verified:true}),worker,token],
+      );
+      assert.equal(settled.rows[0].result.duplicate,false);
+    }
+
+    // A second, independent pool simulates a fresh process loading committed DB state.
+    const restartedPool = new Pool({ connectionString: databaseUrl, max: 2 });
+    try {
+      for (const engine of engines) {
+        const round = await restartedPool.query(
+          'SELECT engine_key,status,state FROM public.game_rounds WHERE id=$1',
+          [`recovery-${engine.key.toLowerCase()}-round`],
+        );
+        assert.equal(round.rows[0].engine_key,engine.key);
+        assert.equal(round.rows[0].status,'WAITING');
+        assert.equal(round.rows[0].state.engine_snapshot.round > 0,true);
+        const bet = await restartedPool.query(
+          'SELECT status,payout::text,settled_at,lock_transaction_id FROM public.game_bets WHERE id=$1',
+          [`recovery-${engine.key.toLowerCase()}-bet`],
+        );
+        assert.equal(bet.rows[0].status,'WON');
+        assert.equal(bet.rows[0].payout,'15');
+        assert.ok(bet.rows[0].settled_at);
+        assert.ok(bet.rows[0].lock_transaction_id);
+        const settlement = await restartedPool.query(
+          'SELECT count(*)::int AS count FROM public.game_settlements WHERE game_bet_id=$1',
+          [`recovery-${engine.key.toLowerCase()}-bet`],
+        );
+        assert.equal(settlement.rows[0].count,1);
+        const wallet = await restartedPool.query(
+          'SELECT balance::text FROM public.wallets WHERE id=$1',
+          [engine.playerWallet],
+        );
+        assert.equal(wallet.rows[0].balance,'105');
+      }
+    } finally {
+      await restartedPool.end();
+    }
+  });
+
+  await t.test('Aviator round, bet journal and loss settlement survive a fresh database connection', async () => {
+    const worker = 'worker-aviator-integration';
+    const lease = await pool.query("SELECT acquire_game_worker_lease('game-aviator',$1,30) AS token",[worker]);
+    const token = Number(lease.rows[0].token);
+    const now = new Date().toISOString();
+    const round = {
+      id:'aviator-db-recovery-round',roundNumber:8001,status:'RUNNING',multiplier:1.75,
+      crashMultiplier:2.5,waitingEndsAtMs:1000,startedAtMs:2000,crashedAtMs:null,
+      totalBetsCount:1,totalBetAmount:'10',tickSequence:7,serverSeed:'integration-seed',
+      serverSeedHash:'integration-hash',createdAt:now,updatedAt:now,
+    };
+    await pool.query('SELECT public.persist_aviator_round_fenced($1::jsonb,$2,$3)',[
+      JSON.stringify(round),worker,token,
+    ]);
+    const lockMetadata = {
+      aviator_bet:{
+        id:'aviator-db-recovery-bet',round_id:round.id,round_number:round.roundNumber,
+        user_id:'user-1',username:'integration-player',bet_amount:'10',
+        auto_cashout_multiplier:null,status:'PENDING',idempotency_key:'aviator-db-bet-key',
+        created_at:now,
+      },
+    };
+    await pool.query(
+      'SELECT public.execute_wallet_transfer($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11,$12)',
+      ['aviator-lock-tx','aviator-db-bet-key','BET_ESCROW_LOCK',10,'player-aviator',
+        'wallet-system-escrow',JSON.stringify(lockMetadata),now,'aviator-lock-debit',
+        'Aviator stake debit','aviator-lock-credit','Aviator escrow credit'],
+    );
+    await pool.query(
+      'SELECT public.execute_wallet_transfer($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11,$12)',
+      ['aviator-loss-tx','aviator-db-loss-key','BET_LOSS_TREASURY',10,'wallet-system-escrow',
+        'wallet-pool-aviator',JSON.stringify({aviator_bet_update:{
+          id:'aviator-db-recovery-bet',status:'LOST',cashed_out_multiplier:null,win_amount:'0',
+        }}),now,'aviator-loss-debit','Aviator loss debit','aviator-loss-credit','Aviator pool credit'],
+    );
+
+    const restartedPool = new Pool({ connectionString: databaseUrl, max: 2 });
+    try {
+      const savedRound = await restartedPool.query(
+        'SELECT status,multiplier::text,server_seed FROM public.aviator_rounds WHERE id=$1',[round.id],
+      );
+      assert.equal(savedRound.rows[0].status,'RUNNING');
+      assert.equal(savedRound.rows[0].multiplier,'1.75');
+      assert.equal(savedRound.rows[0].server_seed,'integration-seed');
+      const savedBet = await restartedPool.query(
+        'SELECT status,bet_amount::text,win_amount::text FROM public.aviator_bets WHERE id=$1',
+        ['aviator-db-recovery-bet'],
+      );
+      assert.equal(savedBet.rows[0].status,'LOST');
+      assert.equal(savedBet.rows[0].bet_amount,'10');
+      assert.equal(savedBet.rows[0].win_amount,'0');
+      const balances = await restartedPool.query(
+        "SELECT id,balance::text FROM public.wallets WHERE id IN ('player-aviator','wallet-system-escrow','wallet-pool-aviator') ORDER BY id",
+      );
+      assert.deepEqual(balances.rows.map((row:any)=>[row.id,row.balance]),[
+        ['player-aviator','90'],['wallet-pool-aviator','110'],['wallet-system-escrow','0'],
+      ]);
+      const ledger = await restartedPool.query(
+        "SELECT count(*)::int AS count FROM public.wallet_transactions WHERE idempotency_key IN ('aviator-db-bet-key','aviator-db-loss-key')",
+      );
+      assert.equal(ledger.rows[0].count,2);
+    } finally {
+      await restartedPool.end();
+    }
   });
 
   await t.test('worker lease is exclusive until expiry/release', async () => {
