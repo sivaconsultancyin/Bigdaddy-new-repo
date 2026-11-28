@@ -311,7 +311,8 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
   });
 
   await t.test('Aviator round, bet journal and loss settlement survive a fresh database connection', async () => {
-    const worker = 'worker-aviator-integration';
+    // Reuse the already-held game lease owner from the earlier Aviator monotonicity test.
+    const worker = 'worker-a';
     const lease = await pool.query("SELECT acquire_game_worker_lease('game-aviator',$1,30) AS token",[worker]);
     const token = Number(lease.rows[0].token);
     const now = new Date().toISOString();
