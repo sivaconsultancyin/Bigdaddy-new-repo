@@ -1464,10 +1464,9 @@ class UnifiedSupabaseStore {
     return this.pgStore.persistGameRound(round,workerId,fencingToken);
   }
   public async fetchRecentRouletteHistory(limit = 30): Promise<Array<{ number: number; color: 'red' | 'black' | 'green'; timestamp: string }>> {
-    if (this.useHttps()) {
-      throw new Error('ROULETTE_HISTORY_HTTPS_RPC_NOT_CONFIGURED');
-    }
-    return this.pgStore.fetchRecentRouletteHistory(limit);
+    return this.useHttps()
+      ? this.httpsStore.fetchRecentRouletteHistory(limit)
+      : this.pgStore.fetchRecentRouletteHistory(limit);
   }
   public async fetchLatestGameRound(gameId: string): Promise<DurableGameRoundRecord | null> {
     return this.useHttps() ? this.httpsStore.fetchLatestGameRound(gameId) : this.pgStore.fetchLatestGameRound(gameId);
