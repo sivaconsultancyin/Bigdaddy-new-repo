@@ -17,7 +17,7 @@ test('Supabase private game tables: RLS enabled and grants restricted to service
       DO $$ BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon; END IF;
         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated; END IF;
-        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role; END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role BYPASSRLS; END IF;
       END $$;
       CREATE TABLE public.users(id TEXT PRIMARY KEY);
       CREATE TABLE public.wallets(
@@ -57,6 +57,9 @@ test('Supabase private game tables: RLS enabled and grants restricted to service
       assert.equal(row.authenticated_select, false, `${row.relname} must not be readable by authenticated`);
       assert.equal(row.service_role_select, true, `${row.relname} must be accessible to backend service_role`);
     }
+
+    const role = await pool.query(\"SELECT rolbypassrls FROM pg_roles WHERE rolname='service_role'\");
+    assert.equal(role.rows[0].rolbypassrls, true, 'backend service_role must retain its Supabase BYPASSRLS capability');
 
     const fn = await pool.query(`
       SELECT
