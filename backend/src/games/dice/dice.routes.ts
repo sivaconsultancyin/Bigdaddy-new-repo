@@ -17,7 +17,7 @@ diceRouter.get('/state', async (req, res: Response) => {
   if (authHeader?.startsWith('Bearer ')) {
     const payload = await backendWalletService.verifySessionToken(authHeader.slice(7));
     if (payload?.id) {
-      myBets = toPlayerBets(diceEngine.getCurrentRoundBets(), payload.id);;
+      myBets = toPlayerBets(diceEngine.getCurrentRoundBets(), payload.id);
     }
   }
 
