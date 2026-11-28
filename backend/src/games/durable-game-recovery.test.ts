@@ -71,7 +71,20 @@ async function assertRoundRecovery(params: {
 
   try {
     if (expectedRecoveryError) {
-      await assert.rejects(engine.initialize(), expectedRecoveryError);
+      const originalError = console.error;
+      const recoveryErrors: string[] = [];
+      console.error = (...args: unknown[]) => recoveryErrors.push(args.map(String).join(' '));
+      try {
+        // DurableGameWorker deliberately catches acquisition/recovery errors,
+        // releases its lease and logs the failure instead of rejecting start().
+        await engine.initialize();
+      } finally {
+        console.error = originalError;
+      }
+      assert.ok(
+        recoveryErrors.some((message) => expectedRecoveryError.test(message)),
+        `Expected recovery failure ${expectedRecoveryError}, received: ${recoveryErrors.join(' | ')}`,
+      );
       return;
     }
     await engine.initialize();
