@@ -45,7 +45,7 @@ export class RouletteEngine {
   private currentRound: RouletteRound;
   private currentBets: Map<string, RouletteRoundBet> = new Map();
   private userBetsMap: Map<string, string[]> = new Map(); // userId -> betId[]
-  private idempotencyResults: Map<string, any> = new Map();
+  private idempotencyResults: Map<string, { fingerprint: string; response: any }> = new Map();
   private history: Array<{ number: number; color: 'red' | 'black' | 'green'; timestamp: string }> = [];
   private listeners: Set<RouletteEventListener> = new Set();
   private timer: NodeJS.Timeout | null = null;
@@ -525,9 +525,6 @@ export class RouletteEngine {
     if (!params.idempotencyKey || params.idempotencyKey.trim().length < 8 || params.idempotencyKey.length > 200) {
       throw new Error('A valid Idempotency-Key header is required for roulette bets');
     }
-    if (this.idempotencyResults.has(params.idempotencyKey)) {
-      return this.idempotencyResults.get(params.idempotencyKey);
-    }
     const fencingToken = this.durableWorker.token;
 
     // 2. Round phase validation
@@ -580,6 +577,18 @@ export class RouletteEngine {
         amount: String(bet.amount),
       });
       totalBetBigInt += amt;
+    }
+
+    const requestKey = params.idempotencyKey;
+    const requestFingerprint = crypto.createHash('sha256').update(JSON.stringify(normalizedBets.map((bet) => ({
+      type: bet.type, numbers: bet.numbers, amount: bet.amount,
+    })))).digest('hex');
+    const cachedRequest = this.idempotencyResults.get(requestKey);
+    if (cachedRequest) {
+      if (cachedRequest.fingerprint !== requestFingerprint) {
+        throw new Error('ROULETTE_IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD');
+      }
+      return cachedRequest.response;
     }
 
     const minBet = 10n;
@@ -635,7 +644,6 @@ export class RouletteEngine {
     }
 
     // 6. Persist the round and atomically place every selection with its wallet debit.
-    const requestKey = params.idempotencyKey;
     const requestHash = crypto.createHash('sha256').update(requestKey).digest('hex');
     await this.persistDurableRound('WAITING',true);
     const durableInputs = normalizedBets.map((bet, index) => {
@@ -644,7 +652,7 @@ export class RouletteEngine {
         id, gameId: 'game-roulette', roundId: this.currentRound.id, userId: params.userId,
         sourceWalletId: playerWallet.id, escrowWalletId: SYSTEM_WALLETS.BET_ESCROW,
         amount: bet.amount, idempotencyKey: `ROULETTE:${requestHash}:${index}`,
-        betData: { type: bet.type, numbers: bet.numbers, username: params.username },
+        betData: { type: bet.type, numbers: bet.numbers, username: params.username, requestFingerprint, requestBetCount: normalizedBets.length },
         workerId: this.durableWorker.id, fencingToken,
       };
     });
@@ -701,7 +709,7 @@ export class RouletteEngine {
     };
 
     {
-      this.idempotencyResults.set(params.idempotencyKey, response);
+      this.idempotencyResults.set(params.idempotencyKey, { fingerprint: requestFingerprint, response });
       if (this.idempotencyResults.size > 500) {
         const oldest = this.idempotencyResults.keys().next().value;
         if (oldest) this.idempotencyResults.delete(oldest);
