@@ -15,7 +15,7 @@ import { auditRouter } from './backend/src/routes/audit.routes';
 import { healthMonitorRouter } from './backend/src/routes/health-monitor.routes';
 import { mountBackendGameModules, getBackendGameRouters, BACKEND_GAME_MODULES, initializeBackendGameEngines, shutdownBackendGameEngines } from './backend/src/games';
 import { recordHealthFailure } from './backend/src/services/health-monitor.service';
-import { isExpectedValidationProbe } from './backend/src/services/request-monitoring';
+import { isExpectedValidationProbe, isLoginPath } from './backend/src/services/request-monitoring';
 import { postgresStore } from './backend/src/db/postgres';
 import { attachRealtimeWebSocketServer } from './backend/src/services/realtime-ws.service';
 
@@ -161,7 +161,7 @@ async function startServer() {
       const expectedValidationProbe = isExpectedValidationProbe(pathName, statusCode);
       const healthPanelProbe = pathName === '/monitoring/failures';
       const shouldRecord = !healthPanelProbe && !expectedValidationProbe &&
-        (statusCode >= 500 || durationMs >= 5000 || (statusCode === 401 && pathName === '/auth/login') || (statusCode >= 400 && statusCode < 500 && ![401, 403].includes(statusCode)));
+        (statusCode >= 500 || durationMs >= 5000 || (statusCode === 401 && isLoginPath(pathName)) || (statusCode >= 400 && statusCode < 500 && ![401, 403].includes(statusCode)));
       if (shouldRecord) {
         recordHealthFailure({
           requestId,

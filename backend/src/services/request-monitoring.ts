@@ -13,3 +13,8 @@ const VALIDATION_ONLY_PROBE_PATHS = new Set([
 export function isExpectedValidationProbe(path: string, statusCode: number): boolean {
   return (statusCode === 400 || statusCode === 422) && VALIDATION_ONLY_PROBE_PATHS.has(path);
 }
+
+/** Match the login endpoint regardless of whether the /api/auth mount is stripped. */
+export function isLoginPath(path: string): boolean {
+  return path === '/login' || path === '/auth/login';
+}
