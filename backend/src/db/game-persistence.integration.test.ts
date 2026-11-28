@@ -60,6 +60,8 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
   await pool.query(aviatorMigration);
   const migration = await readFile(resolve(process.cwd(), 'supabase/migrations/202611270003_durable_game_persistence.sql'), 'utf8');
   await pool.query(migration);
+  const rouletteLimitsMigration = await readFile(resolve(process.cwd(), 'supabase/migrations/202611280001_roulette_atomic_limits.sql'), 'utf8');
+  await pool.query(rouletteLimitsMigration);
 
   await pool.query(`
     INSERT INTO users(id) VALUES ('user-1'),('user-2');
@@ -139,6 +141,31 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='wallet-system-escrow'")).rows[0].balance, '30');
     assert.equal((await pool.query("SELECT count(*)::int AS n FROM game_bets WHERE id='bet-1'")).rows[0].n, 1);
     assert.equal((await pool.query("SELECT count(*)::int AS n FROM ledger_entries WHERE transaction_id=(SELECT lock_transaction_id FROM game_bets WHERE id='bet-1')")).rows[0].n, 2);
+  });
+
+  await t.test('Roulette per-player round limit is enforced inside the database transaction', async () => {
+    await assert.rejects(
+      pool.query(
+        `SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        ['roulette-limit-bet','game-roulette','round-1','user-1','player-1','wallet-system-escrow',250001,
+         'roulette-limit-key',JSON.stringify({type:'straight',numbers:[1]}),'worker-a',workerToken]
+      ),
+      /ROULETTE_PLAYER_ROUND_LIMIT_EXCEEDED/
+    );
+    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-1'")).rows[0].balance,'70');
+  });
+
+  await t.test('Roulette worst-case pool liability is checked atomically', async () => {
+    await assert.rejects(
+      pool.query(
+        `SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        ['roulette-liability-bet','game-roulette','round-1','user-2','player-2','wallet-system-escrow',10,
+         'roulette-liability-key',JSON.stringify({type:'straight',numbers:[7]}),'worker-a',workerToken]
+      ),
+      /ROULETTE_POOL_LIABILITY_EXCEEDED/
+    );
+    assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-2'")).rows[0].balance,'100');
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM game_bets WHERE id='roulette-liability-bet'")).rows[0].n,0);
   });
 
   await t.test('same bet retry is idempotent and mismatched reuse is rejected', async () => {
