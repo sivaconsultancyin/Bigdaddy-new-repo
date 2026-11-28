@@ -64,14 +64,6 @@ export class RouletteEngine {
   private lastSettledWinners: RouletteWinner[] = [];
 
   constructor() {
-    // Seed initial realistic casino history
-    const seedNumbers = [17, 32, 0, 7, 23, 14, 2, 35, 9, 26, 18, 29];
-    this.history = seedNumbers.map((n) => ({
-      number: n,
-      color: this.getNumberColor(n),
-      timestamp: new Date().toISOString(),
-    }));
-
     // Initialize first round
     this.currentRound = {
       id: `round-roulette-${this.roundCount}`,
@@ -198,6 +190,7 @@ export class RouletteEngine {
   }
 
   private async initializeDurableRound(): Promise<void> {
+    this.history = await postgresStore.fetchRecentRouletteHistory(30);
     const latest=await postgresStore.fetchLatestGameRound('game-roulette');
     if (!latest) {
       await this.startBettingPhase();
