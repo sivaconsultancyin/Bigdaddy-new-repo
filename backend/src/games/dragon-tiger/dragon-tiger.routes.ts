@@ -17,8 +17,7 @@ dragonTigerRouter.get('/state', async (req, res: Response) => {
     const payload = await backendWalletService.verifySessionToken(authHeader.slice(7));
     if (payload?.id) {
       myBets = dragonTigerEngine
-        .getCurrentRoundBets()
-        .filter((b) => b.userId === payload.id)
+        toPlayerBets(dragonTigerEngine.getCurrentRoundBets(), payload.id)
         .map((b) => ({
           id: b.id,
           roundId: b.roundId,
