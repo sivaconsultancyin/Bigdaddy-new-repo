@@ -23,8 +23,10 @@ async function assertRoundRecovery(params: {
   engineKey: string;
   betData: Record<string, unknown>;
   stateExtras?: Record<string, unknown>;
+  persistedStatus?: string;
+  expectedRecoveryError?: RegExp;
 }) {
-  const { engine, gameId, engineKey, betData, stateExtras = {} } = params;
+  const { engine, gameId, engineKey, betData, stateExtras = {}, persistedStatus = 'WAITING', expectedRecoveryError } = params;
   const round = {
     ...engine.currentRound,
     id: `persisted-${engineKey.toLowerCase()}-round`,
@@ -54,7 +56,7 @@ async function assertRoundRecovery(params: {
       assert.equal(requestedGameId, gameId);
       return {
         id: round.id, gameId, engineKey, roundNumber: round.roundNumber,
-        status: 'WAITING',
+        status: persistedStatus,
         state: { round, betting_open: true, ...stateExtras },
         startsAt: null, bettingClosesAt: new Date(round.bettingEndsAt).toISOString(),
         endsAt: null, updatedAt: new Date().toISOString(),
@@ -68,6 +70,23 @@ async function assertRoundRecovery(params: {
   });
 
   try {
+    if (expectedRecoveryError) {
+      const originalError = console.error;
+      const recoveryErrors: string[] = [];
+      console.error = (...args: unknown[]) => recoveryErrors.push(args.map(String).join(' '));
+      try {
+        // DurableGameWorker deliberately catches acquisition/recovery errors,
+        // releases its lease and logs the failure instead of rejecting start().
+        await engine.initialize();
+      } finally {
+        console.error = originalError;
+      }
+      assert.ok(
+        recoveryErrors.some((message) => expectedRecoveryError.test(message)),
+        `Expected recovery failure ${expectedRecoveryError}, received: ${recoveryErrors.join(' | ')}`,
+      );
+      return;
+    }
     await engine.initialize();
     assert.equal(engine.getPublicRoundState().id, round.id);
     const restoredBets = engine.getCurrentRoundBets();
@@ -120,5 +139,52 @@ test('Andar Bahar restores the durable waiting round, deal queue and pending bet
     engineKey: 'ANDAR_BAHAR',
     betData: { type: 'andar' },
     stateExtras: { remainingDeck: [], fullDealQueue: [], winningCard: null, winningSide: null },
+  });
+});
+
+
+test('Roulette refuses RUNNING recovery without a persisted winning number', async () => {
+  await assertRoundRecovery({
+    engine: new RouletteEngine(),
+    gameId: 'game-roulette',
+    engineKey: 'ROULETTE',
+    betData: { type: 'straight', numbers: [7] },
+    persistedStatus: 'RUNNING',
+    expectedRecoveryError: /ROULETTE_RECOVERY_MISSING_AUTHORITATIVE_RESULT/,
+  });
+});
+
+test('Dice refuses SETTLING recovery without its authoritative server seed', async () => {
+  await assertRoundRecovery({
+    engine: new DiceEngine(),
+    gameId: 'game-dice',
+    engineKey: 'DICE',
+    betData: { type: 'big' },
+    persistedStatus: 'SETTLING',
+    expectedRecoveryError: /DICE_RECOVERY_MISSING_SERVER_SEED/,
+  });
+});
+
+test('Dragon Tiger refuses SETTLING recovery without persisted cards and winner', async () => {
+  await assertRoundRecovery({
+    engine: new DragonTigerEngine(),
+    gameId: 'game-dragon-tiger',
+    engineKey: 'DRAGON_TIGER',
+    betData: { type: 'dragon' },
+    persistedStatus: 'SETTLING',
+    stateExtras: { dragonCard: null, tigerCard: null, roundWinner: null },
+    expectedRecoveryError: /DRAGON_TIGER_RECOVERY_MISSING_RESULT/,
+  });
+});
+
+test('Andar Bahar refuses SETTLING recovery without its authoritative winning card and side', async () => {
+  await assertRoundRecovery({
+    engine: new AndarBaharEngine(),
+    gameId: 'game-andar-bahar',
+    engineKey: 'ANDAR_BAHAR',
+    betData: { type: 'andar' },
+    persistedStatus: 'SETTLING',
+    stateExtras: { remainingDeck: [], fullDealQueue: [], winningCard: null, winningSide: null },
+    expectedRecoveryError: /ANDAR_BAHAR_RECOVERY_MISSING_RESULT/,
   });
 });
