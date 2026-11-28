@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SupabaseHttpsStore } from './supabase-https';
+import { parseSupabaseHttpsConfig, SupabaseHttpsStore } from './supabase-https';
 
 const originalFetch = globalThis.fetch;
 const originalUrl = process.env.SUPABASE_URL;
@@ -167,4 +167,39 @@ test('Supabase HTTPS adapter surfaces PostgREST RPC errors instead of hiding fai
     }
     return undefined as any;
   });
+});
+
+
+test('Supabase HTTPS credentials reject anon and generic keys for privileged server access', () => {
+  const names = ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SECRET_KEY', 'SUPABASE_KEY', 'SUPABASE_ANON_KEY'] as const;
+  const saved = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  try {
+    process.env.SUPABASE_URL = 'https://supabase-test.invalid';
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    delete process.env.SUPABASE_SECRET_KEY;
+    process.env.SUPABASE_KEY = 'publishable-looking-generic-key';
+    process.env.SUPABASE_ANON_KEY = 'anon-looking-key';
+    const rejected = parseSupabaseHttpsConfig();
+    assert.equal(rejected.configured, true);
+    assert.equal(rejected.valid, false);
+    if (rejected.valid || !rejected.configured) assert.fail('anon/generic keys must not configure privileged HTTPS access');
+    assert.match(rejected.error, /server-only SUPABASE_SECRET_KEY/);
+
+    delete process.env.SUPABASE_KEY;
+    delete process.env.SUPABASE_ANON_KEY;
+    process.env.SUPABASE_SECRET_KEY = 'server-only-secret-key';
+    const secretAccepted = parseSupabaseHttpsConfig();
+    assert.equal(secretAccepted.configured && secretAccepted.valid, true);
+
+    delete process.env.SUPABASE_SECRET_KEY;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-key';
+    const serviceRoleAccepted = parseSupabaseHttpsConfig();
+    assert.equal(serviceRoleAccepted.configured && serviceRoleAccepted.valid, true);
+  } finally {
+    for (const name of names) {
+      const value = saved[name];
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
 });

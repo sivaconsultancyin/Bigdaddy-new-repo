@@ -141,16 +141,24 @@ function resolveDatabaseUrl(): string {
   ).trim();
 }
 
-function shouldUseSsl(connectionString: string): boolean | { rejectUnauthorized: false } {
-  if (process.env.PGSSLMODE === 'disable') return false;
+function shouldUseSsl(connectionString: string): boolean | { rejectUnauthorized: true } {
+  let hostname = '';
+  try {
+    hostname = new URL(connectionString).hostname.toLowerCase();
+  } catch {
+    // Invalid connection strings are rejected by pg; do not weaken TLS on parse failure.
+  }
+
+  const isLocalhost = ['localhost', '127.0.0.1', '::1'].includes(hostname);
   if (
-    connectionString.includes('localhost') ||
-    connectionString.includes('127.0.0.1') ||
-    connectionString.includes('sslmode=disable')
+    isLocalhost &&
+    (process.env.PGSSLMODE === 'disable' || /[?&]sslmode=disable(?:&|$)/i.test(connectionString))
   ) {
     return false;
   }
-  return { rejectUnauthorized: false };
+
+  // Verify the server certificate for every remote PostgreSQL connection.
+  return { rejectUnauthorized: true };
 }
 
 const SCHEMA_STATEMENTS = [
