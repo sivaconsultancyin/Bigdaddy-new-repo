@@ -23,7 +23,7 @@ rouletteRouter.get('/state', async (req, res: Response) => {
   return res.json({
     game: 'roulette',
     name: 'European Roulette',
-    status: 'ACTIVE',
+    status: rouletteEngine.isAvailable() ? 'ACTIVE' : 'UNAVAILABLE',
     minBet: '10',
     maxBet: '250000',
     poolBalance: poolWallet ? poolWallet.balance : '0',
