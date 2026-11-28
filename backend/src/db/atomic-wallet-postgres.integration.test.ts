@@ -46,8 +46,10 @@ test('atomic wallet transfer migration: concurrent debits, idempotency and rollb
 
     const source = `${prefix}:source`;
     const target = `${prefix}:target`;
-    await pool.query('INSERT INTO wallets(id,user_id,wallet_type,balance) VALUES ($1,$2,$3,1000),($4,$5,$6,0)',
-      [source, `${prefix}:user`, 'PLAYER', target, null, 'ESCROW']);
+    const retrySource = `${prefix}:retry-source`;
+    const retryTarget = `${prefix}:retry-target`;
+    await pool.query('INSERT INTO wallets(id,user_id,wallet_type,balance) VALUES ($1,$2,$3,1000),($4,$5,$6,0),($7,$8,$9,100),($10,$11,$12,0)',
+      [source, `${prefix}:user`, 'PLAYER', target, null, 'ESCROW', retrySource, `${prefix}:retry-user`, 'PLAYER', retryTarget, null, 'ESCROW']);
 
     const transfer = (index: number, key = `${prefix}:parallel:${index}`, amount = 100) =>
       pool.query('SELECT public.execute_wallet_transfer($1,$2,$3,$4,$5,$6,$7::jsonb,NOW(),$8,$9,$10,$11) AS result', [
@@ -60,7 +62,9 @@ test('atomic wallet transfer migration: concurrent debits, idempotency and rollb
     assert.equal(concurrent.filter((result) => result.status === 'fulfilled').length, 10,
       'only ten concurrent 100-token transfers may spend a 1000-token balance');
     const balances = await pool.query('SELECT id,balance::text FROM wallets WHERE id = ANY($1::text[]) ORDER BY id', [[source, target]]);
-    assert.deepEqual(balances.rows.map((row) => row.balance), ['1000', '0'].sort((a, b) => Number(a) - Number(b)));
+    const balanceById = Object.fromEntries(balances.rows.map((row) => [row.id, row.balance]));
+    assert.equal(balanceById[source], '0');
+    assert.equal(balanceById[target], '1000');
     const entries = await pool.query('SELECT count(*)::int AS count FROM ledger_entries WHERE transaction_id IN (SELECT id FROM wallet_transactions WHERE idempotency_key LIKE $1)',
       [`${prefix}:parallel:%`]);
     assert.equal(entries.rows[0].count, 20);
@@ -68,11 +72,11 @@ test('atomic wallet transfer migration: concurrent debits, idempotency and rollb
     const retryKey = `${prefix}:same-key`;
     const retries = await Promise.all([
       pool.query('SELECT public.execute_wallet_transfer($1,$2,$3,$4,$5,$6,$7::jsonb,NOW(),$8,$9,$10,$11) AS result', [
-        `${prefix}:retry-1`, retryKey, 'CI_TEST_RETRY', 1, null, target, JSON.stringify({ run: prefix }),
+        `${prefix}:retry-1`, retryKey, 'CI_TEST_RETRY', 1, retrySource, retryTarget, JSON.stringify({ run: prefix }),
         `${prefix}:retry-debit-1`, 'retry debit', `${prefix}:retry-credit-1`, 'retry credit',
       ]),
       pool.query('SELECT public.execute_wallet_transfer($1,$2,$3,$4,$5,$6,$7::jsonb,NOW(),$8,$9,$10,$11) AS result', [
-        `${prefix}:retry-2`, retryKey, 'CI_TEST_RETRY', 1, null, target, JSON.stringify({ run: prefix }),
+        `${prefix}:retry-2`, retryKey, 'CI_TEST_RETRY', 1, retrySource, retryTarget, JSON.stringify({ run: prefix }),
         `${prefix}:retry-debit-2`, 'retry debit', `${prefix}:retry-credit-2`, 'retry credit',
       ]),
     ]);
