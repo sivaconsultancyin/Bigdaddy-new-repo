@@ -51,6 +51,9 @@ async function assertRoundRecovery(params: {
   };
   const restore = replaceMethods(postgresStore as any, {
     acquireGameWorkerLease: async () => 7,
+    // Roulette loads settled history before fetching the active round. Keep this
+    // unit test isolated from a real database while exercising restart recovery.
+    fetchRecentRouletteHistory: async () => [],
     releaseGameWorkerLease: async () => true,
     fetchLatestGameRound: async (requestedGameId: string) => {
       assert.equal(requestedGameId, gameId);
