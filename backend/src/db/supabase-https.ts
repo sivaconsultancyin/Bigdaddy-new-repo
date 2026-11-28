@@ -678,6 +678,21 @@ export class SupabaseHttpsStore {
     };
   }
 
+  public async fetchRecentRouletteHistory(limit = 30): Promise<Array<{ number: number; color: 'red' | 'black' | 'green'; timestamp: string }>> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const safeLimit = Math.min(30, Math.max(1, Math.floor(limit)));
+    const rows = await this.request<any[]>('GET',
+      `game_rounds?select=state,updated_at&game_id=eq.game-roulette&status=eq.SETTLED&order=round_number.desc&limit=${safeLimit}`);
+    return (Array.isArray(rows) ? rows : []).flatMap((row: any) => {
+      const round = row.state?.round ?? {};
+      const number = Number(round.winningNumber);
+      const color = round.color;
+      if (!Number.isInteger(number) || number < 0 || number > 36 ||
+          !['red', 'black', 'green'].includes(color)) return [];
+      return [{ number, color, timestamp: new Date(row.updated_at).toISOString() }];
+    });
+  }
+
   public async fetchDurableGameBets(roundId: string): Promise<any[]> {
     if (!this.isReady()) return [];
     const rows=await this.request<any[]>('GET',

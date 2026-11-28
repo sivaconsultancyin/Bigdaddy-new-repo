@@ -51,6 +51,9 @@ async function assertRoundRecovery(params: {
   };
   const restore = replaceMethods(postgresStore as any, {
     acquireGameWorkerLease: async () => 7,
+    // Roulette loads settled history before fetching the active round. Keep this
+    // unit test isolated from a real database while exercising restart recovery.
+    fetchRecentRouletteHistory: async () => [],
     releaseGameWorkerLease: async () => true,
     fetchLatestGameRound: async (requestedGameId: string) => {
       assert.equal(requestedGameId, gameId);
@@ -187,4 +190,25 @@ test('Andar Bahar refuses SETTLING recovery without its authoritative winning ca
     stateExtras: { remainingDeck: [], fullDealQueue: [], winningCard: null, winningSide: null },
     expectedRecoveryError: /ANDAR_BAHAR_RECOVERY_MISSING_RESULT/,
   });
+});
+
+
+test('Roulette does not publish or accept a round when durable round creation fails', async () => {
+  const engine: any = new RouletteEngine();
+  const events: string[] = [];
+  engine.subscribe((event: string) => events.push(event));
+  const originalPersist = engine.persistDurableRound;
+  engine.persistDurableRound = async () => {
+    throw new Error('simulated database write failure');
+  };
+
+  try {
+    await assert.rejects(engine.startBettingPhase(), /simulated database write failure/);
+    assert.equal(engine.roundReady, false);
+    assert.deepEqual(events, []);
+    assert.equal(engine.getCurrentRoundBets().length, 0);
+  } finally {
+    engine.persistDurableRound = originalPersist;
+    await engine.shutdown();
+  }
 });

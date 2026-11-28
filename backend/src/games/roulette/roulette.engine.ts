@@ -45,11 +45,12 @@ export class RouletteEngine {
   private currentRound: RouletteRound;
   private currentBets: Map<string, RouletteRoundBet> = new Map();
   private userBetsMap: Map<string, string[]> = new Map(); // userId -> betId[]
-  private idempotencyResults: Map<string, any> = new Map();
+  private idempotencyResults: Map<string, { fingerprint: string; response: any }> = new Map();
   private history: Array<{ number: number; color: 'red' | 'black' | 'green'; timestamp: string }> = [];
   private listeners: Set<RouletteEventListener> = new Set();
   private timer: NodeJS.Timeout | null = null;
   private initialized = false;
+  private roundReady = false;
   private readonly durableWorker = new DurableGameWorker('game-roulette', () => this.initializeDurableRound(), () => {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
@@ -63,14 +64,6 @@ export class RouletteEngine {
   private lastSettledWinners: RouletteWinner[] = [];
 
   constructor() {
-    // Seed initial realistic casino history
-    const seedNumbers = [17, 32, 0, 7, 23, 14, 2, 35, 9, 26, 18, 29];
-    this.history = seedNumbers.map((n) => ({
-      number: n,
-      color: this.getNumberColor(n),
-      timestamp: new Date().toISOString(),
-    }));
-
     // Initialize first round
     this.currentRound = {
       id: `round-roulette-${this.roundCount}`,
@@ -197,16 +190,16 @@ export class RouletteEngine {
   }
 
   private async initializeDurableRound(): Promise<void> {
+    this.history = await postgresStore.fetchRecentRouletteHistory(30);
     const latest=await postgresStore.fetchLatestGameRound('game-roulette');
     if (!latest) {
-      this.startBettingPhase();
+      await this.startBettingPhase();
       return;
     }
     this.roundCount=latest.roundNumber;
     const restoredRound=(latest.state as any)?.round as RouletteRound | undefined;
     if (!restoredRound) {
-      this.startBettingPhase();
-      return;
+      throw new Error('ROULETTE_RECOVERY_MISSING_ROUND_STATE');
     }
     this.currentRound=restoredRound;
     this.currentBets.clear();
@@ -228,6 +221,7 @@ export class RouletteEngine {
     this.currentRound.totalBetsCount=this.currentBets.size;
     this.currentRound.totalBetAmount=Array.from(this.currentBets.values())
       .reduce((sum,bet)=>sum+BigInt(bet.amount),0n).toString();
+    this.roundReady = true;
 
     if (latest.status === 'WAITING') {
       this.currentRound.status=RouletteRoundStatus.BETTING;
@@ -244,14 +238,15 @@ export class RouletteEngine {
       await this.handleResultPhase();
       return;
     }
-    this.startBettingPhase();
+    await this.startBettingPhase();
   }
 
-  private startBettingPhase() {
+  private async startBettingPhase(): Promise<void> {
     this.roundCount++;
     this.currentBets.clear();
     this.userBetsMap.clear();
     this.clearSimTimeouts();
+    this.roundReady = false;
 
     const now = Date.now();
     this.currentRound = {
@@ -266,15 +261,16 @@ export class RouletteEngine {
       totalBetAmount: '0',
     };
 
-    void this.persistDurableRound('WAITING',true).catch((error)=>console.error('Roulette round persistence failed:',error));
+    // Do not expose or accept bets until the durable round transaction commits.
+    await this.persistDurableRound('WAITING',true);
+    this.roundReady = true;
 
     this.emit('roulette:round_betting', {
       round: this.getPublicRoundState(),
       history: this.history.slice(0, 15),
     });
 
-    // Schedule live simulated community player bets to create realistic casino atmosphere
-    this.scheduleSimulatedBets();
+    // Only funded player bets are included in live round totals and public feeds.
 
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
@@ -496,7 +492,10 @@ export class RouletteEngine {
 
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
-      this.startBettingPhase();
+      void this.startBettingPhase().catch((error) => {
+        this.roundReady = false;
+        console.error('Roulette next-round persistence failed:', error);
+      });
     }, this.RESULT_DURATION_MS);
   }
 
@@ -516,13 +515,13 @@ export class RouletteEngine {
       throw new Error('Only Player accounts can place bets on casino games');
     }
 
-    if (params.idempotencyKey && this.idempotencyResults.has(params.idempotencyKey)) {
-      return this.idempotencyResults.get(params.idempotencyKey);
+    if (!params.idempotencyKey || params.idempotencyKey.trim().length < 8 || params.idempotencyKey.length > 200) {
+      throw new Error('A valid Idempotency-Key header is required for roulette bets');
     }
     const fencingToken = this.durableWorker.token;
 
     // 2. Round phase validation
-    if (this.currentRound.status !== RouletteRoundStatus.BETTING) {
+    if (!this.roundReady || this.currentRound.status !== RouletteRoundStatus.BETTING) {
       const remainingSec = this.currentRound.spinEndsAt
         ? Math.max(1, Math.ceil((this.currentRound.spinEndsAt - Date.now()) / 1000))
         : 5;
@@ -571,6 +570,18 @@ export class RouletteEngine {
         amount: String(bet.amount),
       });
       totalBetBigInt += amt;
+    }
+
+    const requestKey = params.idempotencyKey;
+    const requestFingerprint = crypto.createHash('sha256').update(JSON.stringify(normalizedBets.map((bet) => ({
+      type: bet.type, numbers: bet.numbers, amount: bet.amount,
+    })))).digest('hex');
+    const cachedRequest = this.idempotencyResults.get(requestKey);
+    if (cachedRequest) {
+      if (cachedRequest.fingerprint !== requestFingerprint) {
+        throw new Error('ROULETTE_IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD');
+      }
+      return cachedRequest.response;
     }
 
     const minBet = 10n;
@@ -626,7 +637,6 @@ export class RouletteEngine {
     }
 
     // 6. Persist the round and atomically place every selection with its wallet debit.
-    const requestKey = params.idempotencyKey || crypto.randomUUID();
     const requestHash = crypto.createHash('sha256').update(requestKey).digest('hex');
     await this.persistDurableRound('WAITING',true);
     const durableInputs = normalizedBets.map((bet, index) => {
@@ -635,7 +645,7 @@ export class RouletteEngine {
         id, gameId: 'game-roulette', roundId: this.currentRound.id, userId: params.userId,
         sourceWalletId: playerWallet.id, escrowWalletId: SYSTEM_WALLETS.BET_ESCROW,
         amount: bet.amount, idempotencyKey: `ROULETTE:${requestHash}:${index}`,
-        betData: { type: bet.type, numbers: bet.numbers, username: params.username },
+        betData: { type: bet.type, numbers: bet.numbers, username: params.username, requestFingerprint, requestBetCount: normalizedBets.length },
         workerId: this.durableWorker.id, fencingToken,
       };
     });
@@ -691,8 +701,8 @@ export class RouletteEngine {
       bets: addedBets,
     };
 
-    if (params.idempotencyKey) {
-      this.idempotencyResults.set(params.idempotencyKey, response);
+    {
+      this.idempotencyResults.set(params.idempotencyKey, { fingerprint: requestFingerprint, response });
       if (this.idempotencyResults.size > 500) {
         const oldest = this.idempotencyResults.keys().next().value;
         if (oldest) this.idempotencyResults.delete(oldest);
@@ -705,6 +715,10 @@ export class RouletteEngine {
   // ==========================================
   // PUBLIC STATE RETRIEVAL
   // ==========================================
+
+  public isAvailable(): boolean {
+    return this.roundReady;
+  }
 
   public getPublicRoundState() {
     return {

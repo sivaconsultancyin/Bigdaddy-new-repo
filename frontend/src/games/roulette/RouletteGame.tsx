@@ -81,10 +81,13 @@ export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackTo
   // Sync Roulette availability, myBets, and history on mount, round transitions, and as a safety check
   useEffect(() => {
     let mounted = true;
+    let latestRequestId = 0;
     const refreshAvailability = async () => {
+      const requestId = ++latestRequestId;
       try {
         const data: any = await RouletteApi.getState();
-        if (!mounted) return;
+        // A slow older poll must never overwrite a newer round snapshot.
+        if (!mounted || requestId !== latestRequestId) return;
         const ready = data?.status === 'ACTIVE' && Boolean(data?.round) && data?.gameStateUnavailable !== true;
         if (ready) {
           setAuthoritativeRound(data.round);
@@ -111,7 +114,7 @@ export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackTo
         }
         setGameAvailability(ready ? 'active' : 'unavailable');
       } catch {
-        if (mounted) setGameAvailability('unavailable');
+        if (mounted && requestId === latestRequestId) setGameAvailability('unavailable');
       }
     };
 

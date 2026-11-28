@@ -23,7 +23,7 @@ rouletteRouter.get('/state', async (req, res: Response) => {
   return res.json({
     game: 'roulette',
     name: 'European Roulette',
-    status: 'ACTIVE',
+    status: rouletteEngine.isAvailable() ? 'ACTIVE' : 'UNAVAILABLE',
     minBet: '10',
     maxBet: '250000',
     poolBalance: poolWallet ? poolWallet.balance : '0',
@@ -48,7 +48,10 @@ rouletteRouter.post('/bet', authenticateJWT, async (req: AuthenticatedRequest, r
   }
 
   try {
-    const idempotencyKey = req.header('Idempotency-Key')?.trim() || undefined;
+    const idempotencyKey = req.header('Idempotency-Key')?.trim();
+    if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 200) {
+      return res.status(400).json({ error: 'A valid Idempotency-Key header is required' });
+    }
     const result = await rouletteEngine.placeBet({
       userId: user.id,
       username: user.username,
@@ -82,7 +85,10 @@ rouletteRouter.post('/spin', authenticateJWT, async (req: AuthenticatedRequest, 
   }
 
   try {
-    const idempotencyKey = req.header('Idempotency-Key')?.trim() || undefined;
+    const idempotencyKey = req.header('Idempotency-Key')?.trim();
+    if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 200) {
+      return res.status(400).json({ error: 'A valid Idempotency-Key header is required' });
+    }
     const result = await rouletteEngine.placeBet({
       userId: user.id,
       username: user.username,
