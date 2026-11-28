@@ -311,6 +311,8 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
   });
 
   await t.test('Aviator round, bet journal and loss settlement survive a fresh database connection', async () => {
+    // Isolate this engine's shared escrow fixture from the earlier Roulette settlement cases.
+    await pool.query("UPDATE public.wallets SET balance=0 WHERE id='wallet-system-escrow'");
     // Reuse the already-held game lease owner from the earlier Aviator monotonicity test.
     const worker = 'worker-a';
     const lease = await pool.query("SELECT acquire_game_worker_lease('game-aviator',$1,30) AS token",[worker]);
