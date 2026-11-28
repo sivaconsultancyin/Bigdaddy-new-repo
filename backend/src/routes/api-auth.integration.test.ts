@@ -103,8 +103,8 @@ test('wallet transfer does not accept a missing recipient', async () => {
 
 test('user creation and listing enforce the OWNER > SUPER_ADMIN > ADMIN > PLAYER hierarchy', async () => {
   const owner = fixtureUser(UserRole.OWNER);
-  const suffix = `hierarchy_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  const created: Record<string, User> = {};
+  // Keep every generated username within createUserSchema's 30-character limit.
+  const suffix = `h${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
   await withApiServer(async (baseUrl) => {
     async function create(parent: User, role: UserRole, label: string): Promise<User> {
@@ -152,8 +152,8 @@ test('user creation and listing enforce the OWNER > SUPER_ADMIN > ADMIN > PLAYER
         method: 'POST',
         headers: { authorization: bearer(actor), 'content-type': 'application/json' },
         body: JSON.stringify({
-          username: `${suffix}_denied_${actor.role.toLowerCase()}`,
-          email: `${suffix}_denied_${actor.role.toLowerCase()}@example.test`,
+          username: `${suffix}_no_${({ OWNER: 'o', SUPER_ADMIN: 'sa', ADMIN: 'a', PLAYER: 'p' } as const)[actor.role]}`,
+          email: `${suffix}_no_${actor.role.toLowerCase()}@example.test`,
           password: 'test-password-123',
           role: forbiddenRole,
           initialTokens: '0',
