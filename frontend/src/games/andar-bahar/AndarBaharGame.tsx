@@ -1,3 +1,4 @@
+import { formatINR } from '../../../../shared/src/utils/money';
 import React, { useState, useEffect, useRef } from 'react';
 import confetti from 'canvas-confetti';
 import {
@@ -279,7 +280,7 @@ export const AndarBaharGame: React.FC<{ onBackToLobby: () => void }> = ({ onBack
         joker_red: 'JOKER RED',
         joker_black: 'JOKER BLACK',
       };
-      showNotification(`₹${selectedChip} placed on ${labelMap[side] || side.toUpperCase()}`);
+      showNotification(`${formatINR(selectedChip)} placed on ${labelMap[side] || side.toUpperCase()}`);
       refreshWallet();
     } catch (err: any) {
       setErrorMessage(err.message || 'Error placing bet');
@@ -477,7 +478,7 @@ export const AndarBaharGame: React.FC<{ onBackToLobby: () => void }> = ({ onBack
           </div>
           {myBets.joker_red ? (
             <div className="mt-1 text-[11px] font-mono font-semibold text-amber-300 tabular-nums">
-              Bet ₹{myBets.joker_red.toLocaleString()}
+              Bet {formatINR(myBets.joker_red)}
             </div>
           ) : (
             <div className="mt-1 text-[11px] text-zinc-500">Trump color wager</div>
@@ -500,7 +501,7 @@ export const AndarBaharGame: React.FC<{ onBackToLobby: () => void }> = ({ onBack
           </div>
           {myBets.joker_black ? (
             <div className="mt-1 text-[11px] font-mono font-semibold text-amber-300 tabular-nums">
-              Bet ₹{myBets.joker_black.toLocaleString()}
+              Bet {formatINR(myBets.joker_black)}
             </div>
           ) : (
             <div className="mt-1 text-[11px] text-zinc-500">Trump color wager</div>
