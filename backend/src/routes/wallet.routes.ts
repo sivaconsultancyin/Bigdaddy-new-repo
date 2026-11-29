@@ -3,22 +3,25 @@ import { db } from '../db/storage';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { directTransferSchema } from '../../../shared/src/schemas';
 import { UserRole, TransactionType } from '../../../shared/src/types';
+import { backendWalletService } from '../services/wallet.service';
 
 export const walletRouter = Router();
 
 // GET /api/wallet/my-wallet
-walletRouter.get('/my-wallet', authenticateJWT, (req: AuthenticatedRequest, res: Response) => {
+walletRouter.get('/my-wallet', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  if (user.role === UserRole.OWNER) {
-    const treasury = db.getTreasuryWallet();
-    return res.json({ wallet: treasury });
+  try {
+    // Always read the latest balance from Supabase/PostgreSQL. Game bet and
+    // settlement RPCs do not update the in-memory wallet cache.
+    const wallet = await backendWalletService.getWalletByUserId(user.id, user.role);
+    if (!wallet) {
+      return res.status(404).json({ error: 'Wallet not found' });
+    }
+    return res.json({ wallet });
+  } catch (err: any) {
+    console.error('[wallet] Failed to load authoritative wallet balance:', err);
+    return res.status(503).json({ error: 'Wallet balance temporarily unavailable' });
   }
-
-  const wallet = db.getWalletByUserId(user.id);
-  if (!wallet) {
-    return res.status(404).json({ error: 'Wallet not found' });
-  }
-  return res.json({ wallet });
 });
 
 // GET /api/wallet/summary (OWNER only)
