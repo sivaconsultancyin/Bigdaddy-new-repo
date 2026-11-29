@@ -24,3 +24,17 @@ test('invalid precision and malformed values are rejected', () => {
   assert.throws(() => toPaise('1.001'), /INVALID_RUPEE_AMOUNT/);
   assert.throws(() => toPaise('₹10'), /INVALID_RUPEE_AMOUNT/);
 });
+
+
+test('game payout regression vectors preserve paise for Dice and Dragon Tiger', () => {
+  assert.equal(multiplyRupees('10.25', 2), '20.50');
+  assert.equal(multiplyRupees('10.25', 9), '92.25');
+  assert.equal(multiplyRupees('0.01', 9), '0.09');
+});
+
+test('Andar Bahar fractional multipliers round half-up to paise', () => {
+  assert.equal(multiplyRupeesByBps('10.25', 19000), '19.48');
+  assert.equal(multiplyRupeesByBps('10.25', 19500), '19.99');
+  assert.equal(multiplyRupeesByBps('10.25', 20000), '20.50');
+  assert.equal(multiplyRupeesByBps('0.01', 19500), '0.02');
+});
