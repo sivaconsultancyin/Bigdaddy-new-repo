@@ -11,6 +11,7 @@ import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
 import { backendWalletService } from '../../services/wallet.service';
 import { postgresStore } from '../../db/postgres';
 import { DurableGameWorker } from '../durable-game-worker';
+import { toPaise, fromPaise, multiplyRupees, subtractRupees } from '../../../../shared/src/utils/money';
 import {
   Card,
   createDeck,
@@ -143,11 +144,11 @@ export class DragonTigerEngine {
       const ids=this.userBetsMap.get(bet.userId)||[];ids.push(bet.id);this.userBetsMap.set(bet.userId,ids);
     }
     this.currentRound.totalBetsCount=this.currentBets.size;
-    this.currentRound.totalBetAmount=Array.from(this.currentBets.values()).reduce((sum,bet)=>sum+BigInt(bet.amount),0n).toString();
+    this.currentRound.totalBetAmount=fromPaise(Array.from(this.currentBets.values()).reduce((sum,bet)=>sum+toPaise(bet.amount),0n));
     this.currentRound.dragonBetAmount='0';this.currentRound.tigerBetAmount='0';this.currentRound.tieBetAmount='0';
     for(const bet of this.currentBets.values()){
       const key: 'dragonBetAmount' | 'tigerBetAmount' | 'tieBetAmount' = bet.type==='dragon'?'dragonBetAmount':bet.type==='tiger'?'tigerBetAmount':'tieBetAmount';
-      this.currentRound[key]=(BigInt(this.currentRound[key])+BigInt(bet.amount)).toString();
+      this.currentRound[key]=fromPaise(toPaise(this.currentRound[key])+toPaise(bet.amount));
     }
     if(latest.status==='WAITING'){
       this.currentRound.status=DragonTigerRoundStatus.BETTING;
@@ -278,11 +279,8 @@ export class DragonTigerEngine {
       bet.won = won;
 
       if (won) {
-        const betAmountNum = parseInt(bet.amount, 10);
-        const payoutNum = Math.floor(betAmountNum * multiplier);
-        const profitNum = payoutNum - betAmountNum;
-        bet.payout = payoutNum.toString();
-        bet.profit = profitNum.toString();
+        bet.payout = multiplyRupees(bet.amount, BigInt(Math.round(multiplier)));
+        bet.profit = subtractRupees(bet.payout, bet.amount);
 
         winners.push({
           username: bet.username,
@@ -370,9 +368,9 @@ export class DragonTigerEngine {
     if (!Array.isArray(params.bets) || params.bets.length < 1 || params.bets.length > 20) throw new Error('INVALID_BET_COUNT');
     for (const b of params.bets) {
       if (!['dragon', 'tiger', 'tie'].includes(String(b.type).toLowerCase())) throw new Error('UNSUPPORTED_DRAGON_TIGER_MARKET');
-      if (!/^\d+$/.test(b.amount)) throw new Error('INVALID_BET_AMOUNT');
-      const amt = BigInt(b.amount);
-      if (amt < 10n || amt > 100000n) throw new Error('BET_OUT_OF_RANGE');
+      let amt: bigint;
+      try { amt = toPaise(String(b.amount)); } catch { throw new Error('INVALID_BET_AMOUNT'); }
+      if (amt < 1000n || amt > 10000000n) throw new Error('BET_OUT_OF_RANGE');
       totalRequested += amt;
     }
 
@@ -386,9 +384,9 @@ export class DragonTigerEngine {
     const payoutByOutcome: Record<'dragon' | 'tiger' | 'tie', bigint> = { dragon: 0n, tiger: 0n, tie: 0n };
     for (const b of existingRealBets) {
       const t = String(b.type).toLowerCase() as 'dragon' | 'tiger' | 'tie';
-      if (t === 'dragon') payoutByOutcome.dragon += BigInt(b.amount) * 2n;
-      else if (t === 'tiger') payoutByOutcome.tiger += BigInt(b.amount) * 2n;
-      else if (t === 'tie') payoutByOutcome.tie += BigInt(b.amount) * 9n;
+      if (t === 'dragon') payoutByOutcome.dragon += toPaise(b.amount) * 2n;
+      else if (t === 'tiger') payoutByOutcome.tiger += toPaise(b.amount) * 2n;
+      else if (t === 'tie') payoutByOutcome.tie += toPaise(b.amount) * 9n;
     }
     for (const b of params.bets) {
       const t = String(b.type).toLowerCase() as 'dragon' | 'tiger' | 'tie';
@@ -400,11 +398,11 @@ export class DragonTigerEngine {
       (max, v) => (v > max ? v : max),
       0n
     );
-    if (BigInt(poolWallet.balance) + totalRequested < maxPayout) {
+    if (toPaise(poolWallet.balance) + totalRequested < maxPayout) {
       throw new Error('Dragon Tiger Game Pool liquidity is currently low. Please contact Admin.');
     }
 
-    if (BigInt(userWallet.balance) < totalRequested) {
+    if (toPaise(userWallet.balance) < totalRequested) {
       throw new Error('Insufficient wallet balance to place bets');
     }
 
@@ -418,7 +416,7 @@ export class DragonTigerEngine {
       return {
         id,gameId:'game-dragon-tiger',roundId:this.currentRound.id,userId:params.userId,
         sourceWalletId:userWallet.id,escrowWalletId:SYSTEM_WALLETS.DRAGON_TIGER_POOL,
-        amount:String(bet.amount),idempotencyKey:`DRAGON_TIGER:${requestHash}:${index}`,
+        amount:fromPaise(toPaise(String(bet.amount))),idempotencyKey:`DRAGON_TIGER:${requestHash}:${index}`,
         betData:{type:market,username:params.username},workerId:this.durableWorker.id,fencingToken,
       };
     });
@@ -433,7 +431,7 @@ export class DragonTigerEngine {
         userId: params.userId,
         username: params.username,
         type: b.type,
-        amount: b.amount,
+        amount: fromPaise(toPaise(String(b.amount))),
         createdAt: new Date().toISOString(),
       };
 
@@ -441,22 +439,22 @@ export class DragonTigerEngine {
       createdBets.push(roundBet);
 
       this.currentRound.totalBetsCount++;
-      this.currentRound.totalBetAmount = (
-        BigInt(this.currentRound.totalBetAmount) + BigInt(b.amount)
-      ).toString();
+      this.currentRound.totalBetAmount = fromPaise(
+        toPaise(this.currentRound.totalBetAmount) + toPaise(String(b.amount))
+      );
 
       if (b.type === 'dragon') {
-        this.currentRound.dragonBetAmount = (
-          BigInt(this.currentRound.dragonBetAmount) + BigInt(b.amount)
-        ).toString();
+        this.currentRound.dragonBetAmount = fromPaise(
+          toPaise(this.currentRound.dragonBetAmount) + toPaise(String(b.amount))
+        );
       } else if (b.type === 'tiger') {
-        this.currentRound.tigerBetAmount = (
-          BigInt(this.currentRound.tigerBetAmount) + BigInt(b.amount)
-        ).toString();
+        this.currentRound.tigerBetAmount = fromPaise(
+          toPaise(this.currentRound.tigerBetAmount) + toPaise(String(b.amount))
+        );
       } else if (b.type === 'tie') {
-        this.currentRound.tieBetAmount = (
-          BigInt(this.currentRound.tieBetAmount) + BigInt(b.amount)
-        ).toString();
+        this.currentRound.tieBetAmount = fromPaise(
+          toPaise(this.currentRound.tieBetAmount) + toPaise(String(b.amount))
+        );
       }
 
       const existing = this.userBetsMap.get(params.userId) || [];
