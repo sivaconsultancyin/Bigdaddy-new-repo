@@ -62,6 +62,10 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
   await pool.query(migration);
   const rouletteLimitsMigration = await readFile(resolve(process.cwd(), 'supabase/migrations/20261128175930_roulette_atomic_limits.sql'), 'utf8');
   await pool.query(rouletteLimitsMigration);
+  const rupeePaiseMigration = await readFile(resolve(process.cwd(), 'supabase/migrations/202611290001_rupee_paise_precision.sql'), 'utf8');
+  await pool.query(rupeePaiseMigration);
+  const roulettePaiseMigration = await readFile(resolve(process.cwd(), 'supabase/migrations/202611290002_roulette_paise_precision.sql'), 'utf8');
+  await pool.query(roulettePaiseMigration);
 
   await pool.query(`
     INSERT INTO users(id) VALUES ('user-1'),('user-2');
@@ -486,5 +490,35 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
         /GAME_WORKER_FENCE_REJECTED/
       );
     }
+  });
+
+  await t.test('Roulette accepts, records and settles fractional rupee bets without losing paise', async () => {
+    await pool.query("INSERT INTO public.users(id) VALUES ('user-3')");
+    await pool.query("INSERT INTO public.wallets(id,user_id,wallet_type,game_id,balance) VALUES ('player-3','user-3','PLAYER',NULL,100)");
+    await pool.query(
+      "INSERT INTO public.game_rounds(id,game_id,engine_key,round_number,status,state) VALUES ('roulette-paise-round','game-roulette','ROULETTE',9001,'WAITING','{\"betting_open\":true}')"
+    );
+    const placed = await pool.query(
+      'SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11) AS result',
+      ['roulette-paise-bet','game-roulette','roulette-paise-round','user-3','player-3','wallet-system-escrow',
+        '10.25','roulette-paise-bet-key',JSON.stringify({type:'straight',numbers:[7]}),'worker-b',workerToken+1],
+    );
+    assert.equal(placed.rows[0].result.duplicate,false);
+    assert.equal((await pool.query("SELECT balance::text FROM public.wallets WHERE id='player-3'")).rows[0].balance,'89.75');
+    assert.equal((await pool.query("SELECT balance::text FROM public.wallets WHERE id='wallet-system-escrow'")).rows[0].balance,'10.25');
+    assert.equal((await pool.query("SELECT amount::text FROM public.game_bets WHERE id='roulette-paise-bet'")).rows[0].amount,'10.25');
+    assert.equal((await pool.query("SELECT amount::text FROM public.ledger_entries WHERE transaction_id=(SELECT lock_transaction_id FROM public.game_bets WHERE id='roulette-paise-bet') AND direction='DEBIT'")).rows[0].amount,'10.25');
+
+    const settled = await pool.query(
+      'SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6::jsonb,$7,$8) AS result',
+      ['roulette-paise-settlement','roulette-paise-bet','roulette-paise-settlement-key','WON',
+        '20.50',JSON.stringify({winningNumber:7}), 'worker-b',workerToken+1],
+    );
+    assert.equal(settled.rows[0].result.duplicate,false);
+    assert.equal((await pool.query("SELECT balance::text FROM public.wallets WHERE id='player-3'")).rows[0].balance,'110.25');
+    assert.equal((await pool.query("SELECT balance::text FROM public.wallets WHERE id='wallet-system-escrow'")).rows[0].balance,'0.00');
+    assert.equal((await pool.query("SELECT balance::text FROM public.wallets WHERE id='wallet-pool-roulette'")).rows[0].balance,'399.75');
+    assert.equal((await pool.query("SELECT payout::text FROM public.game_bets WHERE id='roulette-paise-bet'")).rows[0].payout,'20.50');
+    assert.equal((await pool.query("SELECT payout::text FROM public.game_settlements WHERE game_bet_id='roulette-paise-bet'")).rows[0].payout,'20.50');
   });
 });
