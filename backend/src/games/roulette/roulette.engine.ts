@@ -7,6 +7,7 @@ import {
   RouletteRoundBet,
 } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
+import { toPaise, fromPaise } from '../../../../shared/src/utils/money';
 import { backendWalletService } from '../../services/wallet.service';
 import { postgresStore } from '../../db/postgres';
 import { db } from '../../db/storage';
@@ -221,8 +222,8 @@ export class RouletteEngine {
       ids.push(bet.id);this.userBetsMap.set(bet.userId,ids);
     }
     this.currentRound.totalBetsCount=this.currentBets.size;
-    this.currentRound.totalBetAmount=Array.from(this.currentBets.values())
-      .reduce((sum,bet)=>sum+BigInt(bet.amount),0n).toString();
+    this.currentRound.totalBetAmount=fromPaise(Array.from(this.currentBets.values())
+      .reduce((sum,bet)=>sum+toPaise(bet.amount),0n));
     this.roundReady = true;
 
     if (latest.status === 'WAITING') {
@@ -314,8 +315,8 @@ export class RouletteEngine {
             createdAt: new Date().toISOString(),
           };
           this.currentBets.set(betId, roundBet);
-          const currentTotal = BigInt(this.currentRound.totalBetAmount) + BigInt(b.amount);
-          this.currentRound.totalBetAmount = currentTotal.toString();
+          const currentTotal = toPaise(this.currentRound.totalBetAmount) + toPaise(b.amount);
+          this.currentRound.totalBetAmount = fromPaise(currentTotal);
           this.currentRound.totalBetsCount = this.currentBets.size;
 
           this.emit('roulette:bet_placed', {
@@ -396,7 +397,7 @@ export class RouletteEngine {
       let losingEscrowBigInt = 0n;
 
       for (const bet of bets) {
-        const stakeBigInt = BigInt(bet.amount);
+        const stakeBigInt = toPaise(bet.amount);
         totalBetBigInt += stakeBigInt;
         const won = this.checkBetWin(bet, winningNumber);
         const mult = this.getMultiplier(bet.type);
@@ -411,13 +412,13 @@ export class RouletteEngine {
           winningPoolNetWinBigInt += profitBigInt;
 
           bet.won = true;
-          bet.payout = payoutBigInt.toString();
-          bet.profit = profitBigInt.toString();
+          bet.payout = fromPaise(payoutBigInt);
+          bet.profit = fromPaise(profitBigInt);
         } else {
           losingEscrowBigInt += stakeBigInt;
           bet.won = false;
           bet.payout = '0';
-          bet.profit = `-${bet.amount}`;
+          bet.profit = fromPaise(-stakeBigInt);
         }
       }
 
@@ -447,9 +448,9 @@ export class RouletteEngine {
         winnersSummary.push({
           username,
           userId,
-          totalBet: totalBetBigInt.toString(),
-          totalPayout: totalPayoutBigInt.toString(),
-          netProfit: (totalPayoutBigInt - totalBetBigInt).toString(),
+          totalBet: fromPaise(totalBetBigInt),
+          totalPayout: fromPaise(totalPayoutBigInt),
+          netProfit: fromPaise(totalPayoutBigInt - totalBetBigInt),
         });
       }
     }
@@ -541,10 +542,12 @@ export class RouletteEngine {
       if (this.getMultiplier(bet.type) <= 0) {
         throw new Error(`Unsupported roulette bet type: ${bet.type}`);
       }
-      if (!/^\d+$/.test(String(bet.amount))) {
-        throw new Error('Bet amount must be a positive integer');
+      let amt: bigint;
+      try {
+        amt = toPaise(bet.amount);
+      } catch {
+        throw new Error('Bet amount must have at most two decimal places');
       }
-      const amt = BigInt(bet.amount);
       if (amt <= 0n) {
         throw new Error('Each bet amount must be greater than zero');
       }
@@ -569,7 +572,7 @@ export class RouletteEngine {
         id: bet.id,
         type: bet.type,
         numbers: validatedNumbers,
-        amount: String(bet.amount),
+        amount: fromPaise(amt),
       });
       totalBetBigInt += amt;
     }
@@ -586,18 +589,18 @@ export class RouletteEngine {
       return cachedRequest.response;
     }
 
-    const minBet = 10n;
-    const maxBet = 250000n;
+    const minBet = 1000n;
+    const maxBet = 25000000n;
     if (totalBetBigInt < minBet) {
-      throw new Error(`Minimum total bet is ${minBet} tokens`);
+      throw new Error(`Minimum total bet is ${fromPaise(minBet)} tokens`);
     }
     const existingUserIds = this.userBetsMap.get(params.userId) || [];
     const existingUserTotal = existingUserIds.reduce((sum, id) => {
       const existing = this.currentBets.get(id);
-      return existing ? sum + BigInt(existing.amount) : sum;
+      return existing ? sum + toPaise(existing.amount) : sum;
     }, 0n);
     if (existingUserTotal + totalBetBigInt > maxBet) {
-      throw new Error(`Maximum total bet per round is ${maxBet} tokens`);
+      throw new Error(`Maximum total bet per round is ${fromPaise(maxBet)} tokens`);
     }
 
     // 4. Pool solvency check (worst-case net profit across all 37 pockets for real player bets)
@@ -605,14 +608,14 @@ export class RouletteEngine {
     if (!poolWallet) {
       throw new Error('European Roulette Game Pool is unavailable');
     }
-    const poolBalanceBigInt = BigInt(poolWallet.balance);
+    const poolBalanceBigInt = toPaise(poolWallet.balance);
     const existingRealBets = Array.from(this.currentBets.values()).filter((b) => !b.userId.startsWith('sim-'));
     let maxNetLiability = 0n;
     for (let n = 0; n <= 36; n++) {
       let outcomeNetProfit = 0n;
       for (const b of existingRealBets) {
         if (this.checkBetWin(b, n)) {
-          outcomeNetProfit += BigInt(b.amount) * BigInt(this.getMultiplier(b.type) - 1);
+          outcomeNetProfit += toPaise(b.amount) * BigInt(this.getMultiplier(b.type) - 1);
         }
       }
       for (const b of normalizedBets) {
@@ -633,9 +636,9 @@ export class RouletteEngine {
     if (!playerWallet) {
       throw new Error('Player wallet not found');
     }
-    const playerBalance = BigInt(playerWallet.balance);
+    const playerBalance = toPaise(playerWallet.balance);
     if (playerBalance < totalBetBigInt) {
-      throw new Error(`Insufficient balance: available ${playerBalance}, required ${totalBetBigInt}`);
+      throw new Error(`Insufficient balance: available ${fromPaise(playerBalance)}, required ${fromPaise(totalBetBigInt)}`);
     }
 
     // 6. Persist the round and atomically place every selection with its wallet debit.
@@ -690,8 +693,8 @@ export class RouletteEngine {
     this.userBetsMap.set(params.userId, userBetIds);
 
     // Update round totals
-    const currentRoundTotal = BigInt(this.currentRound.totalBetAmount) + totalBetBigInt;
-    this.currentRound.totalBetAmount = currentRoundTotal.toString();
+    const currentRoundTotal = toPaise(this.currentRound.totalBetAmount) + totalBetBigInt;
+    this.currentRound.totalBetAmount = fromPaise(currentRoundTotal);
     this.currentRound.totalBetsCount = this.currentBets.size;
     await this.persistDurableRound('WAITING',true);
 
@@ -699,7 +702,7 @@ export class RouletteEngine {
     this.emit('roulette:bet_placed', {
       roundId: this.currentRound.id,
       username: params.username,
-      totalAmount: totalBetBigInt.toString(),
+      totalAmount: fromPaise(totalBetBigInt),
       betCount: params.bets.length,
       totalBetsCount: this.currentBets.size,
       totalBetAmount: this.currentRound.totalBetAmount,
@@ -712,8 +715,8 @@ export class RouletteEngine {
       roundId: this.currentRound.id,
       roundNumber: this.currentRound.roundNumber,
       betCount: addedBets.length,
-      totalBet: totalBetBigInt.toString(),
-      remainingBalance: updatedWallet ? updatedWallet.balance : (playerBalance - totalBetBigInt).toString(),
+      totalBet: fromPaise(totalBetBigInt),
+      remainingBalance: updatedWallet ? updatedWallet.balance : fromPaise(playerBalance - totalBetBigInt),
       bets: addedBets,
     };
 
