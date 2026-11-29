@@ -27,10 +27,16 @@ export function toIso(value: unknown): string {
 
 export function toBigIntString(value: unknown): string {
   if (typeof value === 'bigint') return value.toString();
-  if (typeof value === 'number') return Math.trunc(value).toString();
+  // PostgreSQL NUMERIC is returned as a string by pg. Preserve fractional
+  // digits exactly; truncating here silently discarded paise from every read.
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return '0';
+    return value.toFixed(2);
+  }
   const str = String(value ?? '0').trim();
-  const dotIndex = str.indexOf('.');
-  return dotIndex >= 0 ? str.slice(0, dotIndex) || '0' : str || '0';
+  if (!str) return '0';
+  if (!/^-?\d+(?:\.\d+)?$/.test(str)) return '0';
+  return str;
 }
 
 export function mapUserRow(r: any): StoredUserRecord {
