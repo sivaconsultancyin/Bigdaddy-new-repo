@@ -26,7 +26,7 @@ BEGIN
         r.table_name,r.column_name,r.column_name);
     END IF;
   END LOOP;
-END $$;
+END $body$;
 
 -- Update the installed atomic transfer function without changing its locking,
 -- idempotency, ledger, escrow or settlement behavior.
