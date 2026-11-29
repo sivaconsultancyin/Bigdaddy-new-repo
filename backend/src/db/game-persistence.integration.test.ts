@@ -402,7 +402,7 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
         "SELECT id,balance::text FROM public.wallets WHERE id IN ('player-aviator','wallet-system-escrow','wallet-pool-aviator') ORDER BY id",
       );
       assert.deepEqual(balances.rows.map((row:any)=>[row.id,row.balance]),[
-        ['player-aviator','90'],['wallet-pool-aviator','110'],['wallet-system-escrow','0'],
+        ['player-aviator','90.00'],['wallet-pool-aviator','110.00'],['wallet-system-escrow','0.00'],
       ]);
       const ledger = await restartedPool.query(
         "SELECT count(*)::int AS count FROM public.wallet_transactions WHERE idempotency_key IN ('aviator-db-bet-key','aviator-db-loss-key')",
