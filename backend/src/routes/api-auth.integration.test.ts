@@ -1,0 +1,195 @@
+import assert from 'node:assert/strict';
+import express from 'express';
+import http from 'node:http';
+import test from 'node:test';
+import { authRouter } from './auth.routes';
+import { walletRouter } from './wallet.routes';
+import { db } from '../db/storage';
+import { AuthService } from '../services/auth.service';
+import { UserRole, type User } from '../../../shared/src/types';
+
+async function withApiServer(run: (baseUrl: string) => Promise<void>) {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/auth', authRouter);
+  app.use('/api/wallet', walletRouter);
+  const server = http.createServer(app);
+
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  try {
+    await run(`http://127.0.0.1:${address.port}`);
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve());
+    });
+  }
+}
+
+function fixtureUser(role: UserRole): User {
+  const user = db.getAllUsers().find((candidate) => candidate.role === role);
+  assert.ok(user, `development fixture must include a ${role} user`);
+  return user;
+}
+
+function bearer(user: User): string {
+  return `Bearer ${AuthService.generateToken(user)}`;
+}
+
+test('auth API rejects missing and invalid bearer tokens', async () => {
+  await withApiServer(async (baseUrl) => {
+    const missing = await fetch(`${baseUrl}/api/auth/me`);
+    assert.equal(missing.status, 401);
+
+    const invalid = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { authorization: 'Bearer not-a-valid-jwt' },
+    });
+    assert.equal(invalid.status, 401);
+  });
+});
+
+test('authenticated /auth/me returns safe user data without password hashes', async () => {
+  const owner = fixtureUser(UserRole.OWNER);
+  await withApiServer(async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { authorization: bearer(owner) },
+    });
+    assert.equal(response.status, 200);
+    const payload = await response.json() as { user: Record<string, unknown>; wallet: unknown };
+    assert.equal(payload.user.id, owner.id);
+    assert.equal(payload.user.role, UserRole.OWNER);
+    assert.equal(Object.hasOwn(payload.user, 'passwordHash'), false);
+    assert.ok(payload.wallet);
+  });
+});
+
+test('PLAYER cannot access OWNER wallet summary or make outbound transfers', async () => {
+  const player = fixtureUser(UserRole.PLAYER);
+  await withApiServer(async (baseUrl) => {
+    const headers = { authorization: bearer(player), 'content-type': 'application/json' };
+    const summary = await fetch(`${baseUrl}/api/wallet/summary`, { headers });
+    assert.equal(summary.status, 403);
+
+    const transfer = await fetch(`${baseUrl}/api/wallet/transfer`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ recipientId: 'any-user', amount: '1' }),
+    });
+    assert.equal(transfer.status, 403);
+    const payload = await transfer.json() as { error: string };
+    assert.match(payload.error, /Players cannot execute direct outbound transfers/);
+  });
+});
+
+test('wallet transfer does not accept a missing recipient', async () => {
+  const owner = fixtureUser(UserRole.OWNER);
+  await withApiServer(async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/wallet/transfer`, {
+      method: 'POST',
+      headers: { authorization: bearer(owner), 'content-type': 'application/json' },
+      body: JSON.stringify({ recipientId: 'missing-recipient', amount: '1' }),
+    });
+    assert.equal(response.status, 404);
+    const payload = await response.json() as { error: string };
+    assert.equal(payload.error, 'Recipient user not found');
+  });
+});
+
+
+test('user creation and listing enforce the OWNER > SUPER_ADMIN > ADMIN > PLAYER hierarchy', async () => {
+  const owner = fixtureUser(UserRole.OWNER);
+  // Keep every generated username within createUserSchema's 30-character limit.
+  const suffix = `h${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+  await withApiServer(async (baseUrl) => {
+    async function create(parent: User, role: UserRole, label: string): Promise<User> {
+      const response = await fetch(`${baseUrl}/api/auth/create-user`, {
+        method: 'POST',
+        headers: { authorization: bearer(parent), 'content-type': 'application/json' },
+        body: JSON.stringify({
+          username: `${suffix}_${label}`,
+          email: `${suffix}_${label}@example.test`,
+          password: 'test-password-123',
+          role,
+          initialTokens: '0',
+        }),
+      });
+      assert.equal(response.status, 201, `expected ${parent.role} to create ${role}`);
+      const payload = await response.json() as { user: User };
+      assert.equal(payload.user.role, role);
+      assert.equal(payload.user.parentId, parent.id);
+      assert.equal(Object.hasOwn(payload.user, 'passwordHash'), false);
+      return payload.user;
+    }
+
+    async function list(requester: User): Promise<User[]> {
+      const response = await fetch(`${baseUrl}/api/auth/users`, {
+        headers: { authorization: bearer(requester) },
+      });
+      assert.equal(response.status, 200);
+      const payload = await response.json() as { users: User[] };
+      assert.ok(payload.users.every((user) => !Object.hasOwn(user, 'passwordHash')));
+      return payload.users;
+    }
+
+    const superAdmin = await create(owner, UserRole.SUPER_ADMIN, 'sa');
+    const admin = await create(superAdmin, UserRole.ADMIN, 'admin');
+    const player = await create(admin, UserRole.PLAYER, 'player');
+
+    // Each role is restricted to creating exactly its immediate child role.
+    for (const [actor, forbiddenRole] of [
+      [owner, UserRole.ADMIN],
+      [superAdmin, UserRole.PLAYER],
+      [admin, UserRole.ADMIN],
+      [player, UserRole.PLAYER],
+    ] as const) {
+      const response = await fetch(`${baseUrl}/api/auth/create-user`, {
+        method: 'POST',
+        headers: { authorization: bearer(actor), 'content-type': 'application/json' },
+        body: JSON.stringify({
+          username: `${suffix}_no_${({ OWNER: 'o', SUPER_ADMIN: 'sa', ADMIN: 'a', PLAYER: 'p' } as const)[actor.role]}`,
+          email: `${suffix}_no_${actor.role.toLowerCase()}@example.test`,
+          password: 'test-password-123',
+          role: forbiddenRole,
+          initialTokens: '0',
+        }),
+      });
+      assert.equal(response.status, 403);
+    }
+
+    const ownerUsers = await list(owner);
+    const superAdminUsers = await list(superAdmin);
+    const adminUsers = await list(admin);
+    const playerUsers = await list(player);
+
+    assert.ok(ownerUsers.some((user) => user.id === superAdmin.id));
+    assert.ok(ownerUsers.some((user) => user.id === admin.id));
+    assert.ok(ownerUsers.some((user) => user.id === player.id));
+
+    assert.deepEqual(new Set(superAdminUsers.map((user) => user.id)), new Set([admin.id, player.id]));
+    assert.deepEqual(new Set(adminUsers.map((user) => user.id)), new Set([player.id]));
+    assert.deepEqual(new Set(playerUsers.map((user) => user.id)), new Set([player.id]));
+
+    // A separate branch of the hierarchy must not leak into another Super Admin's scope.
+    const otherSuperAdmin = await create(owner, UserRole.SUPER_ADMIN, 'other_sa');
+    const otherAdmin = await create(otherSuperAdmin, UserRole.ADMIN, 'other_admin');
+    const otherPlayer = await create(otherAdmin, UserRole.PLAYER, 'other_player');
+
+    const firstSuperAdminIds = new Set((await list(superAdmin)).map((user) => user.id));
+    assert.equal(firstSuperAdminIds.has(otherAdmin.id), false);
+    assert.equal(firstSuperAdminIds.has(otherPlayer.id), false);
+
+    const otherAdminIds = new Set((await list(otherAdmin)).map((user) => user.id));
+    assert.deepEqual(otherAdminIds, new Set([otherPlayer.id]));
+
+    const allOwnerIds = new Set((await list(owner)).map((user) => user.id));
+    assert.ok(allOwnerIds.has(otherSuperAdmin.id));
+    assert.ok(allOwnerIds.has(otherAdmin.id));
+    assert.ok(allOwnerIds.has(otherPlayer.id));
+  });
+});
