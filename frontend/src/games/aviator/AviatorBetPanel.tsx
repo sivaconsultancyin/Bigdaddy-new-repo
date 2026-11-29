@@ -4,6 +4,7 @@ import { AviatorApi } from './aviator.api';
 import { AviatorBet, BetStatus } from '../../../../shared/src/types';
 import confetti from 'canvas-confetti';
 import { Sparkles, AlertCircle, Zap } from 'lucide-react';
+import { formatINR, fromPaise, multiplyRupeesByBps, toPaise } from '../../../../shared/src/utils/money';
 
 interface AviatorBetPanelProps {
   panelIndex: number;
@@ -41,8 +42,15 @@ export const AviatorBetPanel: React.FC<AviatorBetPanelProps> = ({
   const pendingBetRequest = useRef<{ signature: string; key: string } | null>(null);
   const autoPlacedRoundRef = useRef<string | null>(null);
 
-  const parsedAmountNum = Number.parseInt(betAmount || '0', 10);
-  const isAmountValid = Number.isFinite(parsedAmountNum) && parsedAmountNum >= 10 && parsedAmountNum <= 100000;
+  let parsedAmountPaise = 0n;
+  try {
+    parsedAmountPaise = toPaise(betAmount || '0');
+  } catch {
+    parsedAmountPaise = 0n;
+  }
+  const isAmountValid = parsedAmountPaise >= 1000n && parsedAmountPaise <= 10000000n;
+  const normalizedBetAmount = isAmountValid ? fromPaise(parsedAmountPaise) : '0.00';
+  const parsedAmountNum = Number(normalizedBetAmount);
 
   const parsedAutoCashout = Number.parseFloat(autoCashoutInput || '0');
   const isAutoCashoutValid =
@@ -68,7 +76,7 @@ export const AviatorBetPanel: React.FC<AviatorBetPanelProps> = ({
       return;
     }
     if (hasInsufficientBalance) {
-      setError(`Insufficient balance (available ${Number(wallet?.balance || 0).toLocaleString()} chips)`);
+      setError(`Insufficient balance (available ${formatINR(wallet?.balance || '0')})`);
       return;
     }
 
@@ -78,7 +86,7 @@ export const AviatorBetPanel: React.FC<AviatorBetPanelProps> = ({
     try {
       const autoCashoutMultiplier =
         mode === 'auto' ? Number(parsedAutoCashout.toFixed(2)) : null;
-      const signature = `${roundId ?? 'cur'}:${parsedAmountNum}:${autoCashoutMultiplier ?? 'bet'}`;
+      const signature = `${roundId ?? 'cur'}:${normalizedBetAmount}:${autoCashoutMultiplier ?? 'bet'}`;
 
       if (!pendingBetRequest.current || pendingBetRequest.current.signature !== signature) {
         pendingBetRequest.current = { signature, key: 'aviator-bet-' + crypto.randomUUID() };
@@ -86,7 +94,7 @@ export const AviatorBetPanel: React.FC<AviatorBetPanelProps> = ({
       const requestKey = pendingBetRequest.current.key;
       const res = await AviatorApi.placeBet(
         {
-          amount: String(parsedAmountNum),
+          amount: normalizedBetAmount,
           autoCashoutMultiplier,
         },
         requestKey,
@@ -199,12 +207,13 @@ export const AviatorBetPanel: React.FC<AviatorBetPanelProps> = ({
   };
 
   const liveWinnings = activeBet
-    ? Math.floor(parseInt(activeBet.betAmount, 10) * currentMultiplier).toLocaleString()
-    : '0';
+    ? formatINR(multiplyRupeesByBps(activeBet.betAmount, BigInt(Math.max(0, Math.round(currentMultiplier * 100)))))
+    : formatINR('0');
 
   const adjustBet = (delta: number) => {
-    const val = Math.min(100000, Math.max(10, (parseInt(betAmount || '0', 10) || 0) + delta));
-    setBetAmount(val.toString());
+    const nextPaise = parsedAmountPaise + BigInt(delta) * 100n;
+    const clampedPaise = nextPaise < 1000n ? 1000n : nextPaise > 10000000n ? 10000000n : nextPaise;
+    setBetAmount(fromPaise(clampedPaise));
     setError(null);
   };
 
@@ -267,6 +276,7 @@ export const AviatorBetPanel: React.FC<AviatorBetPanelProps> = ({
               type="number"
               min="10"
               max="100000"
+              step="0.01"
               disabled={isPending}
               value={betAmount}
               onChange={(e) => {
@@ -299,7 +309,7 @@ export const AviatorBetPanel: React.FC<AviatorBetPanelProps> = ({
                   setError(null);
                 }}
                 className={`h-7 rounded-full text-[11px] font-mono tabular-nums font-bold border transition-all duration-150 active:scale-95 disabled:opacity-40 ${
-                  parsedAmountNum === amt
+                  parsedAmountPaise === BigInt(amt) * 100n
                     ? 'bg-zinc-700 border-zinc-500 text-white'
                     : 'bg-zinc-950 border-zinc-800 text-zinc-300 hover:bg-zinc-800'
                 }`}
@@ -342,7 +352,7 @@ export const AviatorBetPanel: React.FC<AviatorBetPanelProps> = ({
                 {loading ? 'CANCELLING...' : 'CANCEL'}
               </span>
               <span className="text-xs font-mono tabular-nums text-emerald-200/85 mt-0.5 whitespace-nowrap">
-                {parseInt(activeBet.betAmount, 10).toLocaleString()}
+                {formatINR(activeBet.betAmount)}
               </span>
             </button>
           )}
@@ -352,7 +362,7 @@ export const AviatorBetPanel: React.FC<AviatorBetPanelProps> = ({
             <div className="w-full min-h-[68px] rounded-[12px] flex flex-col items-center justify-center bg-rose-950/55 border border-rose-500/45 shadow-[0_0_14px_rgba(244,63,94,0.22)] text-rose-200 font-bold text-xs px-3 text-center transition-all duration-200">
               <span className="uppercase tracking-wide font-black">CRASHED</span>
               <span className="text-xs font-mono tabular-nums opacity-85 mt-0.5">
-                -{parseInt(activeBet.betAmount, 10).toLocaleString()}
+                -{formatINR(activeBet.betAmount)}
               </span>
             </div>
           )}
@@ -365,7 +375,7 @@ export const AviatorBetPanel: React.FC<AviatorBetPanelProps> = ({
                 WON
               </span>
               <span className="text-xs font-mono tabular-nums font-bold text-emerald-200 mt-0.5">
-                +{parseInt(activeBet.winAmount || '0', 10).toLocaleString()} ({activeBet.cashedOutMultiplier?.toFixed(2)}x)
+                +{formatINR(activeBet.winAmount || '0')} ({activeBet.cashedOutMultiplier?.toFixed(2)}x)
               </span>
             </div>
           )}
@@ -398,7 +408,7 @@ export const AviatorBetPanel: React.FC<AviatorBetPanelProps> = ({
                   : 'BET'}
               </span>
               <span className="text-xs font-mono tabular-nums font-bold opacity-95 mt-0.5 whitespace-nowrap">
-                {isAmountValid ? parsedAmountNum.toLocaleString() : '0'}
+                {isAmountValid ? formatINR(normalizedBetAmount) : formatINR('0')}
               </span>
             </button>
           )}
