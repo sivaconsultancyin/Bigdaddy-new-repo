@@ -174,6 +174,11 @@ export function attachRealtimeWebSocketServer(
     close: () => {
       clearInterval(heartbeat);
       for (const unsub of unsubscribers) unsub();
+      // Force-close upgraded sockets so HTTP server shutdown cannot wait for
+      // clients that are still in the WebSocket closing handshake.
+      for (const client of wss.clients) {
+        client.terminate();
+      }
       wss.close();
     },
   };
