@@ -390,9 +390,9 @@ export class DragonTigerEngine {
     }
     for (const b of params.bets) {
       const t = String(b.type).toLowerCase() as 'dragon' | 'tiger' | 'tie';
-      if (t === 'dragon') payoutByOutcome.dragon += BigInt(b.amount) * 2n;
-      else if (t === 'tiger') payoutByOutcome.tiger += BigInt(b.amount) * 2n;
-      else if (t === 'tie') payoutByOutcome.tie += BigInt(b.amount) * 9n;
+      if (t === 'dragon') payoutByOutcome.dragon += toPaise(String(b.amount)) * 2n;
+      else if (t === 'tiger') payoutByOutcome.tiger += toPaise(String(b.amount)) * 2n;
+      else if (t === 'tie') payoutByOutcome.tie += toPaise(String(b.amount)) * 9n;
     }
     const maxPayout = [payoutByOutcome.dragon, payoutByOutcome.tiger, payoutByOutcome.tie].reduce(
       (max, v) => (v > max ? v : max),
