@@ -72,8 +72,10 @@ export const AviatorGame: React.FC<AviatorGameProps> = ({ onBackToLobby }) => {
 
     const syncLocalBet = (prev: AviatorBet | null): AviatorBet | null => {
       if (!prev) return null;
+      // The public WebSocket feed intentionally redacts bet IDs and private fields.
+      // Never clear the authenticated player's local bet when it is absent from that feed.
       const latest = incomingBets.find((b) => b.id === prev.id);
-      if (!latest) return null;
+      if (!latest) return prev;
 
       if (
         prev.status === BetStatus.PENDING &&
