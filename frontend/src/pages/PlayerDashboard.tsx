@@ -5,6 +5,7 @@ import { GameInfo, LedgerEntry, TokenRequest, TokenRequestStatus } from '../../.
 import { TokenRequestModal } from '../components/common/TokenRequestModal';
 import { getFrontendGameModule } from '../games';
 import { PlayerAdminPaymentCard } from '../components/common/PlayerAdminPaymentCard';
+import { formatINR } from '../../../shared/src/utils/money';
 import {
   Coins,
   Gamepad2,
@@ -199,7 +200,7 @@ export const PlayerDashboard: React.FC = () => {
                       {g.name}
                     </span>
                     <div className="flex items-center justify-between mt-1 pt-1 border-t border-zinc-800/60 text-[9px] text-zinc-500 font-mono">
-                      <span>Pool: ₹{parseInt(g.poolBalance || '0').toLocaleString()}</span>
+                      <span>Pool: {formatINR(g.poolBalance || '0')}</span>
                       <span className="text-amber-400 font-bold group-hover:translate-x-0.5 transition-transform flex items-center">
                         Play &gt;
                       </span>
@@ -240,15 +241,15 @@ export const PlayerDashboard: React.FC = () => {
             <div className="flex items-center justify-between text-[10px] text-zinc-400 uppercase font-semibold mb-1">
               <span>Available Chips</span>
               <span className="text-[8px] font-mono font-bold text-amber-400 bg-amber-500/10 px-1.5 py-0.2 rounded border border-amber-500/20">
-                SIMULATED TOKENS
+                INR WALLET
               </span>
             </div>
             <div className="text-2xl font-black font-mono text-amber-300 tracking-tight flex items-center gap-1.5 mb-1">
               <Coins className="w-5 h-5 text-amber-400" />
-              <span>{wallet ? parseInt(wallet.balance).toLocaleString() : '0'}</span>
+              <span>{formatINR(wallet?.balance ?? '0')}</span>
             </div>
             <span className="text-[10px] text-zinc-500 block leading-tight">
-              Isolated in-memory balance. No real-money deposit needed.
+              Your latest available wallet balance.
             </span>
           </div>
 
@@ -304,7 +305,7 @@ export const PlayerDashboard: React.FC = () => {
                       }`}
                     >
                       {e.direction === 'CREDIT' ? '+' : '-'}
-                      {parseInt(e.amount).toLocaleString()}
+                      {formatINR(e.amount)}
                     </span>
                   </div>
                 ))
