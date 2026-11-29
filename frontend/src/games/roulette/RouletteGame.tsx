@@ -243,7 +243,7 @@ export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackTo
     }
 
     const currentBalance = wallet ? toPaise(wallet.balance) : 0n;
-    if (stagedBetTotal + selectedChip > currentBalance) {
+    if (toPaise(stagedBetTotal + selectedChip) > currentBalance) {
       setErrorMessage(`Insufficient token balance! (Available: ${formatINR(wallet?.balance ?? '0')})`);
       setTimeout(() => setErrorMessage(null), 3000);
       return;
@@ -294,7 +294,7 @@ export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackTo
   // Double current staged bets (2x)
   const doubleBets = () => {
     if (rouletteRound.status !== 'BETTING' || currentBets.length === 0) return;
-    const currentBalance = wallet ? parseInt(wallet.balance, 10) : 0;
+    const currentBalance = wallet ? toPaise(wallet.balance) : 0n;
     if (toPaise(stagedBetTotal * 2) > currentBalance) {
       setErrorMessage('Insufficient balance to double bets');
       setTimeout(() => setErrorMessage(null), 3000);
@@ -313,7 +313,7 @@ export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackTo
   const rebetPrevious = () => {
     if (rouletteRound.status !== 'BETTING' || previousBets.length === 0) return;
     const prevTotal = previousBets.reduce((a, b) => a + b.amount, 0);
-    const currentBalance = wallet ? parseInt(wallet.balance, 10) : 0;
+    const currentBalance = wallet ? toPaise(wallet.balance) : 0n;
     if (toPaise(prevTotal) > currentBalance) {
       setErrorMessage('Insufficient balance to rebet previous stake');
       setTimeout(() => setErrorMessage(null), 3000);
