@@ -11,6 +11,7 @@ import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
 import { backendWalletService } from '../../services/wallet.service';
 import { postgresStore } from '../../db/postgres';
 import { DurableGameWorker } from '../durable-game-worker';
+import { toPaise, fromPaise, multiplyRupeesByBps, subtractRupees } from '../../../../shared/src/utils/money';
 import {
   Card,
   createDeck,
@@ -174,11 +175,11 @@ export class AndarBaharEngine {
       const ids=this.userBetsMap.get(bet.userId)||[];ids.push(bet.id);this.userBetsMap.set(bet.userId,ids);
     }
     this.currentRound.totalBetsCount=this.currentBets.size;
-    this.currentRound.totalBetAmount=Array.from(this.currentBets.values()).reduce((sum,bet)=>sum+BigInt(bet.amount),0n).toString();
+    this.currentRound.totalBetAmount=fromPaise(Array.from(this.currentBets.values()).reduce((sum,bet)=>sum+toPaise(bet.amount),0n));
     this.currentRound.andarBetAmount='0';this.currentRound.baharBetAmount='0';
     for(const bet of this.currentBets.values()){
       const key=bet.type==='andar'?'andarBetAmount':bet.type==='bahar'?'baharBetAmount':null;
-      if(key) this.currentRound[key]=(BigInt(this.currentRound[key])+BigInt(bet.amount)).toString();
+      if(key) this.currentRound[key]=fromPaise(toPaise(this.currentRound[key])+toPaise(bet.amount));
     }
     if(latest.status==='WAITING'){
       this.currentRound.status=AndarBaharRoundStatus.BETTING;
@@ -385,11 +386,8 @@ export class AndarBaharEngine {
       bet.won = won;
 
       if (won) {
-        const betAmountNum = parseInt(bet.amount, 10);
-        const payoutNum = Math.floor(betAmountNum * multiplier);
-        const profitNum = payoutNum - betAmountNum;
-        bet.payout = payoutNum.toString();
-        bet.profit = profitNum.toString();
+        bet.payout = multiplyRupeesByBps(bet.amount, BigInt(Math.round(multiplier * 10000)));
+        bet.profit = subtractRupees(bet.payout, bet.amount);
 
         winners.push({
           username: bet.username,
@@ -515,11 +513,9 @@ export class AndarBaharEngine {
       if (maxMult <= 0) {
         throw new Error(`Unsupported Andar Bahar bet market: ${b.type}`);
       }
-      if (!/^\d+$/.test(String(b.amount))) {
-        throw new Error('Bet amount must be a positive integer');
-      }
-      const amt = BigInt(b.amount);
-      if (amt < 10n || amt > 200000n) {
+      let amt: bigint;
+      try { amt = toPaise(String(b.amount)); } catch { throw new Error('INVALID_BET_AMOUNT'); }
+      if (amt < 1000n || amt > 20000000n) {
         throw new Error('Each Andar Bahar bet must be between 10 and 200,000 tokens');
       }
       totalRequested += amt;
@@ -533,13 +529,13 @@ export class AndarBaharEngine {
 
     const existingRealExposure = Array.from(this.currentBets.values())
       .filter((b) => !b.userId.startsWith('sim-'))
-      .reduce((sum, b) => sum + BigInt(b.amount) * BigInt(Math.max(1, this.getMaxMultiplierForMarket(b.type))), 0n);
+      .reduce((sum, b) => sum + toPaise(b.amount) * BigInt(Math.max(1, this.getMaxMultiplierForMarket(b.type))), 0n);
 
-    if (BigInt(poolWallet.balance) + totalRequested < existingRealExposure + incomingMaxPayout) {
+    if (toPaise(poolWallet.balance) + totalRequested < existingRealExposure + incomingMaxPayout) {
       throw new Error('Andar Bahar Game Pool liquidity is currently low. Please contact Admin.');
     }
 
-    if (BigInt(userWallet.balance) < totalRequested) {
+    if (toPaise(userWallet.balance) < totalRequested) {
       throw new Error('Insufficient wallet balance to place bets');
     }
 
@@ -553,7 +549,7 @@ export class AndarBaharEngine {
       return {
         id,gameId:'game-andar-bahar',roundId:this.currentRound.id,userId:params.userId,
         sourceWalletId:userWallet.id,escrowWalletId:SYSTEM_WALLETS.ANDAR_BAHAR_POOL,
-        amount:String(bet.amount),idempotencyKey:`ANDAR_BAHAR:${requestHash}:${index}`,
+        amount:fromPaise(toPaise(String(bet.amount))),idempotencyKey:`ANDAR_BAHAR:${requestHash}:${index}`,
         betData:{type:market,username:params.username},workerId:this.durableWorker.id,fencingToken,
       };
     });
@@ -570,7 +566,7 @@ export class AndarBaharEngine {
         userId: params.userId,
         username: params.username,
         type: market,
-        amount: String(b.amount),
+        amount: fromPaise(toPaise(String(b.amount))),
         createdAt: new Date().toISOString(),
       };
 
@@ -579,18 +575,12 @@ export class AndarBaharEngine {
 
       // Update round counters
       this.currentRound.totalBetsCount++;
-      this.currentRound.totalBetAmount = (
-        BigInt(this.currentRound.totalBetAmount) + BigInt(b.amount)
-      ).toString();
+      this.currentRound.totalBetAmount = fromPaise(toPaise(this.currentRound.totalBetAmount) + toPaise(String(b.amount)));
 
       if (market === 'andar') {
-        this.currentRound.andarBetAmount = (
-          BigInt(this.currentRound.andarBetAmount) + BigInt(b.amount)
-        ).toString();
+        this.currentRound.andarBetAmount = fromPaise(toPaise(this.currentRound.andarBetAmount) + toPaise(String(b.amount)));
       } else if (market === 'bahar') {
-        this.currentRound.baharBetAmount = (
-          BigInt(this.currentRound.baharBetAmount) + BigInt(b.amount)
-        ).toString();
+        this.currentRound.baharBetAmount = fromPaise(toPaise(this.currentRound.baharBetAmount) + toPaise(String(b.amount)));
       }
 
       // Track by user
@@ -652,18 +642,12 @@ export class AndarBaharEngine {
 
         this.currentBets.set(simBetId, roundBet);
         this.currentRound.totalBetsCount++;
-        this.currentRound.totalBetAmount = (
-          BigInt(this.currentRound.totalBetAmount) + BigInt(amount)
-        ).toString();
+        this.currentRound.totalBetAmount = fromPaise(toPaise(this.currentRound.totalBetAmount) + toPaise(amount));
 
         if (side === 'andar') {
-          this.currentRound.andarBetAmount = (
-            BigInt(this.currentRound.andarBetAmount) + BigInt(amount)
-          ).toString();
+          this.currentRound.andarBetAmount = fromPaise(toPaise(this.currentRound.andarBetAmount) + toPaise(amount));
         } else {
-          this.currentRound.baharBetAmount = (
-            BigInt(this.currentRound.baharBetAmount) + BigInt(amount)
-          ).toString();
+          this.currentRound.baharBetAmount = fromPaise(toPaise(this.currentRound.baharBetAmount) + toPaise(amount));
         }
 
         this.emit('andar_bahar:bet_placed', {
