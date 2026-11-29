@@ -566,15 +566,33 @@ export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackTo
         </div>
       </div>
 
-      {/* 3. CELEBRATION WIN BANNER FOR RESULT PHASE */}
-      {rouletteRound.status === 'RESULT' && myWinResult && myWinResult.totalPayout > 0 && (
-        <div className="p-2.5 rounded-xl bg-gradient-to-r from-amber-600/30 via-yellow-500/25 to-emerald-600/30 border border-yellow-500/50 text-center animate-bounce shadow-lg">
-          <div className="flex items-center justify-center gap-1.5 text-yellow-300 font-black text-sm">
-            <Sparkles className="w-4 h-4 text-yellow-400" />
-            <span>YOU WON ₹{myWinResult.totalPayout.toLocaleString()}!</span>
+      {/* 3. COMPACT PERSONAL WIN / LOSS RESULT POPUP */}
+      {rouletteRound.status === 'RESULT' && myWinResult && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-24 left-1/2 z-50 w-[min(88vw,320px)] -translate-x-1/2 rounded-xl border px-3 py-2 text-center shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 ${
+            myWinResult.totalPayout > 0
+              ? 'border-emerald-400/60 bg-emerald-950/95'
+              : 'border-red-400/60 bg-red-950/95'
+          }`}
+        >
+          <div className={`flex items-center justify-center gap-1.5 text-xs font-black tracking-wide ${
+            myWinResult.totalPayout > 0 ? 'text-emerald-300' : 'text-red-300'
+          }`}>
+            {myWinResult.totalPayout > 0
+              ? <Sparkles className="h-4 w-4 text-yellow-300" />
+              : <AlertCircle className="h-4 w-4 text-red-300" />}
+            <span>
+              {myWinResult.totalPayout > 0
+                ? `YOU WON ₹${myWinResult.totalPayout.toLocaleString()}!`
+                : `YOU LOST ₹${Math.max(0, -myWinResult.netProfit).toLocaleString()}`}
+            </span>
           </div>
-          <div className="text-[10px] text-emerald-400 font-mono font-bold mt-0.5">
-            +₹{myWinResult.netProfit.toLocaleString()} Net Profit credited to your wallet!
+          <div className="mt-0.5 text-[10px] font-medium text-zinc-200">
+            {myWinResult.totalPayout > 0
+              ? `+₹${myWinResult.netProfit.toLocaleString()} net profit`
+              : 'Better luck next round'}
           </div>
         </div>
       )}
