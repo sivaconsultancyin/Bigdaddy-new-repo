@@ -38,9 +38,15 @@ BEGIN
   );
   fn := replace(fn, 'v_amount numeric(30,0);', 'v_amount numeric(30,2);');
   fn := replace(fn, 'v_amount numeric(30, 0);', 'v_amount numeric(30, 2);');
-  fn := replace(fn, 'OR p_amount <> trunc(p_amount)', '');
+  fn := replace(fn, 'p_amount <= 0 OR p_amount <> trunc(p_amount) OR p_amount >= 1e30',
+                   'p_amount <= 0 OR p_amount <> round(p_amount, 2) OR p_amount >= 1e28');
   fn := replace(fn, 'p_amount::numeric(30,0)', 'p_amount::numeric(30,2)');
   fn := replace(fn, 'p_amount::numeric(30, 0)', 'p_amount::numeric(30, 2)');
   fn := replace(fn, 'p_amount >= 1e30', 'p_amount >= 1e28');
+  IF position('v_amount numeric(30,2)' IN fn) = 0
+     OR position('p_amount <> round(p_amount, 2)' IN fn) = 0
+     OR position('p_amount::numeric(30,2)' IN fn) = 0 THEN
+    RAISE EXCEPTION 'execute_wallet_transfer precision patch did not match the installed function definition';
+  END IF;
   EXECUTE fn;
-END $$;
+END $;
