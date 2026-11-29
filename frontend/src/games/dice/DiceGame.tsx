@@ -269,7 +269,7 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
   const handleSelectAll = async () => {
     if (roundState.status !== 'BETTING') return;
     const totalCost = selectedChip * 10;
-    const currentBalance = parseInt(wallet?.balance || '0', 10);
+    const currentBalance = toPaise(wallet?.balance || '0');
     if (currentBalance < toPaise(totalCost)) {
       setErrorMessage(`All 1-10 బెట్ కోసం ${formatINR(totalCost)} బ్యాలెన్స్ అవసరం!`);
       setTimeout(() => setErrorMessage(null), 2500);
@@ -422,7 +422,7 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
           <div className="bg-zinc-900/90 border border-zinc-800 rounded-xl px-2.5 py-1 flex items-center gap-1.5 shadow-inner">
             <Coins className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             <span className="text-xs font-mono font-bold text-amber-300">
-              ₹{parseInt(wallet?.balance || '0').toLocaleString()}
+              {formatINR(wallet?.balance || '0')}
             </span>
           </div>
 
