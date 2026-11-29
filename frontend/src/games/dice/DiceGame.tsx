@@ -22,6 +22,7 @@ import { useGameState } from '../../context/GameStateContext';
 import { DiceApi } from './dice.api';
 import { diceAudio } from './DiceAudio';
 import { CssDiceArena, LUCKY_NUMBER_PALETTES } from './CssDiceArena';
+import { toPaise, formatINR } from '../../../../shared/src/utils/money';
 
 const CHIP_DENOMINATIONS = [10, 50, 100, 500, 1000, 5000];
 const NUMBERS_1_TO_10 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -235,8 +236,8 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
       return;
     }
 
-    const currentBalance = parseInt(wallet?.balance || '0', 10);
-    if (currentBalance < selectedChip) {
+    const currentBalance = toPaise(wallet?.balance || '0');
+    if (currentBalance < toPaise(selectedChip)) {
       setErrorMessage('వాలెట్‌లో సరిపడా బ్యాలెన్స్ లేదు (Insufficient wallet balance)!');
       setTimeout(() => setErrorMessage(null), 2500);
       return;
@@ -254,7 +255,7 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
         [type]: (prev[type] || 0) + selectedChip,
       }));
 
-      showNotification(`₹${selectedChip} placed on #${type.toUpperCase()}!`);
+      showNotification(`${formatINR(selectedChip)} placed on #${type.toUpperCase()}!`);
       refreshWallet();
     } catch (err: any) {
       setErrorMessage(err.message || 'Error placing bet');
@@ -269,8 +270,8 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
     if (roundState.status !== 'BETTING') return;
     const totalCost = selectedChip * 10;
     const currentBalance = parseInt(wallet?.balance || '0', 10);
-    if (currentBalance < totalCost) {
-      setErrorMessage(`All 1-10 బెట్ కోసం ₹${totalCost} బ్యాలెన్స్ అవసరం!`);
+    if (currentBalance < toPaise(totalCost)) {
+      setErrorMessage(`All 1-10 బెట్ కోసం ${formatINR(totalCost)} బ్యాలెన్స్ అవసరం!`);
       setTimeout(() => setErrorMessage(null), 2500);
       return;
     }
@@ -291,7 +292,7 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
         return next;
       });
       diceAudio.playChipSound();
-      showNotification(`1 నుండి 10 వరకు అన్ని నంబర్లపై ₹${selectedChip} బెట్ వేయబడింది!`);
+      showNotification(`1 నుండి 10 వరకు అన్ని నంబర్లపై ${formatINR(selectedChip)} బెట్ వేయబడింది!`);
       refreshWallet();
     } catch (err: any) {
       setErrorMessage(err.message || 'Could not place all bets');
