@@ -11,7 +11,7 @@ import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
 import { backendWalletService } from '../../services/wallet.service';
 import { postgresStore } from '../../db/postgres';
 import { DurableGameWorker } from '../durable-game-worker';
-import { toPaise, fromPaise, addRupees, multiplyRupees, subtractRupees } from '../../../../shared/src/utils/money';
+import { toPaise, fromPaise, multiplyRupees, subtractRupees } from '../../../../shared/src/utils/money';
 
 export interface DiceBetInput {
   type: string; // '1'..'10' | 'small' | 'big' | 'even' | 'odd'
@@ -151,9 +151,9 @@ export class DiceEngine {
     this.currentRound.totalBetAmount=fromPaise(Array.from(this.currentBets.values()).reduce((sum,bet)=>sum+toPaise(bet.amount),0n));
     this.currentRound.numberBetsAmount={};
     for(const bet of this.currentBets.values()){
-      this.currentRound.numberBetsAmount[bet.type]=(
+      this.currentRound.numberBetsAmount[bet.type]=fromPaise(
         toPaise(this.currentRound.numberBetsAmount[bet.type]||'0')+toPaise(bet.amount)
-      ));
+      );
     }
     if(latest.status==='WAITING'){
       this.currentRound.status=DiceRoundStatus.BETTING;
@@ -471,14 +471,14 @@ export class DiceEngine {
       createdBets.push(roundBet);
 
       this.currentRound.totalBetsCount++;
-      this.currentRound.totalBetAmount = (
+      this.currentRound.totalBetAmount = fromPaise(
         toPaise(this.currentRound.totalBetAmount) + toPaise(String(b.amount))
-      ));
+      );
 
       const prevNumAmt = this.currentRound.numberBetsAmount[market] || '0';
-      this.currentRound.numberBetsAmount[market] = (
+      this.currentRound.numberBetsAmount[market] = fromPaise(
         toPaise(prevNumAmt) + toPaise(String(b.amount))
-      ));
+      );
 
       const existing = this.userBetsMap.get(params.userId) || [];
       existing.push(betId);
