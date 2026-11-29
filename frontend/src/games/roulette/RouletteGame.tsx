@@ -30,7 +30,7 @@ interface RouletteBet {
 const CHIP_VALUES = [10, 50, 100, 500, 1000, 5000];
 
 export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobby }) => {
-  const { user, wallet, refreshUser } = useAuth();
+  const { user, wallet, refreshWallet } = useAuth();
   const { rouletteRound: polledRound, rouletteHistory: polledHistory, getServerNow } = useGameState();
   const [authoritativeRound, setAuthoritativeRound] = useState<any | null>(null);
   const [authoritativeHistory, setAuthoritativeHistory] = useState<any[]>([]);
@@ -362,7 +362,7 @@ export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackTo
         setBetHistoryStack([]);
         setSuccessMessage(`Locked ${res.betCount} bet(s) totaling ₹${res.totalBet} for Round #${rouletteRound.roundNumber}!`);
         setTimeout(() => setSuccessMessage(null), 3500);
-        if (refreshUser) await refreshUser();
+        await refreshWallet();
       }
     } catch (err: any) {
       setErrorMessage(err.message || 'Error locking in bets');
