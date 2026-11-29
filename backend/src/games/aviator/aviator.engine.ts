@@ -579,7 +579,7 @@ export class AviatorEngine {
             aviator_bet_update: {
               id: bet.id, status: BetStatus.WON,
               cashed_out_multiplier: cashoutMultiplier.toFixed(2),
-              win_amount: payoutBigInt.toString(),
+              win_amount: fromPaise(payoutBigInt),
             },
           },
         });
