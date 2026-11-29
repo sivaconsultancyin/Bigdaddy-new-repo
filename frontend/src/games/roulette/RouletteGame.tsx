@@ -402,18 +402,39 @@ export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackTo
         : 'black'
       : null;
 
-  if (gameAvailability !== 'active') {
+  // A pending state request is normal during initial connection. Do not label the game
+  // unavailable until the authoritative API has actually failed or reported it inactive.
+  if (gameAvailability === 'checking') {
+    return (
+      <div
+        className="min-h-[60vh] w-full flex items-center justify-center px-4 py-8 text-zinc-100"
+        role="status"
+        aria-live="polite"
+      >
+        <div className="w-full max-w-md rounded-2xl border border-zinc-700 bg-zinc-900 p-6 text-center shadow-xl">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-amber-500/40 bg-amber-500/10 text-amber-300">
+            <ShieldCheck size={26} className="animate-pulse" />
+          </div>
+          <h2 className="text-xl font-bold text-white">Connecting to Roulette...</h2>
+          <p className="mt-2 text-sm leading-6 text-zinc-300">
+            Loading the live round and syncing with the game server.
+          </p>
+          <div className="mx-auto mt-5 h-5 w-5 animate-spin rounded-full border-2 border-zinc-600 border-t-amber-400" />
+        </div>
+      </div>
+    );
+  }
+
+  if (gameAvailability === 'unavailable') {
     return (
       <div className="min-h-[60vh] w-full flex items-center justify-center px-4 py-8 text-zinc-100">
         <div className="w-full max-w-md rounded-2xl border border-zinc-700 bg-zinc-900 p-6 text-center shadow-xl">
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-amber-500/40 bg-amber-500/10 text-amber-300">
             <ShieldCheck size={26} />
           </div>
-          <h2 className="text-xl font-bold text-white">Roulette is not available yet</h2>
+          <h2 className="text-xl font-bold text-white">Roulette is temporarily unavailable</h2>
           <p className="mt-2 text-sm leading-6 text-zinc-300">
-            {gameAvailability === 'checking'
-              ? 'Checking the authoritative server game state…'
-              : 'Roulette is temporarily unavailable. Please try again shortly.'}
+            The game server could not provide an active round. Please try again shortly.
           </p>
           <button
             type="button"
