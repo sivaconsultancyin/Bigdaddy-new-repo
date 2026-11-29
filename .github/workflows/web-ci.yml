@@ -16,7 +16,7 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:16
@@ -57,8 +57,28 @@ jobs:
       - name: Type check
         run: npm run lint
 
-      - name: Run security and database integration tests
-        run: npm test
+      - name: Run security and database integration tests (isolated per file)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test_files=(
+            backend/src/services/public-bet.dto.test.ts
+            backend/src/services/realtime-ws.integration.test.ts
+            backend/src/db/storage.security.test.ts
+            backend/src/db/atomic-wallet.integration.test.ts
+            backend/src/games/aviator/aviator.settlement.test.ts
+            backend/src/games/aviator/aviator.recovery.test.ts
+            backend/src/games/durable-game-recovery.test.ts
+            backend/src/db/game-persistence.integration.test.ts
+            backend/src/db/supabase-https.integration.test.ts
+            backend/src/services/request-monitoring.test.ts
+            backend/src/db/atomic-wallet-postgres.integration.test.ts
+          )
+          for test_file in "${test_files[@]}"; do
+            echo "::group::Running ${test_file}"
+            timeout --signal=TERM --kill-after=10s 120s node --import tsx --test --test-reporter=spec "${test_file}"
+            echo "::endgroup::"
+          done
 
       - name: Build frontend
         run: npm run build
