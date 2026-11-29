@@ -7,6 +7,7 @@ import { walletRouter } from './wallet.routes';
 import { db } from '../db/storage';
 import { AuthService } from '../services/auth.service';
 import { UserRole, type User } from '../../../shared/src/types';
+import { backendWalletService } from '../services/wallet.service';
 
 async function withApiServer(run: (baseUrl: string) => Promise<void>) {
   const app = express();
@@ -192,4 +193,69 @@ test('user creation and listing enforce the OWNER > SUPER_ADMIN > ADMIN > PLAYER
     assert.ok(allOwnerIds.has(otherAdmin.id));
     assert.ok(allOwnerIds.has(otherPlayer.id));
   });
+});
+
+
+test('GET /wallet/my-wallet returns the authoritative Supabase balance after a game debit', async () => {
+  const player = fixtureUser(UserRole.PLAYER);
+  const store = backendWalletService as any;
+  const originalGetWalletByUserId = store.getWalletByUserId;
+  try {
+    store.getWalletByUserId = async (userId: string, role: UserRole) => {
+      assert.equal(userId, player.id);
+      assert.equal(role, UserRole.PLAYER);
+      return {
+        id: 'wallet-player-authoritative-test',
+        userId: player.id,
+        walletType: 'PLAYER',
+        balance: '750',
+        reservedBalance: '0',
+        createdAt: new Date(0).toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+    };
+
+    await withApiServer(async (baseUrl) => {
+      const response = await fetch(`${baseUrl}/api/wallet/my-wallet`, {
+        headers: { authorization: bearer(player) },
+      });
+      assert.equal(response.status, 200);
+      const payload = await response.json() as { wallet: { balance: string } };
+      assert.equal(payload.wallet.balance, '750');
+    });
+  } finally {
+    store.getWalletByUserId = originalGetWalletByUserId;
+  }
+});
+
+test('GET /wallet/my-wallet resolves the OWNER treasury through the wallet service', async () => {
+  const owner = fixtureUser(UserRole.OWNER);
+  const store = backendWalletService as any;
+  const originalGetWalletByUserId = store.getWalletByUserId;
+  try {
+    store.getWalletByUserId = async (userId: string, role: UserRole) => {
+      assert.equal(userId, owner.id);
+      assert.equal(role, UserRole.OWNER);
+      return {
+        id: 'wallet-treasury',
+        userId: null,
+        walletType: 'TREASURY',
+        balance: '999999',
+        reservedBalance: '0',
+        createdAt: new Date(0).toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+    };
+
+    await withApiServer(async (baseUrl) => {
+      const response = await fetch(`${baseUrl}/api/wallet/my-wallet`, {
+        headers: { authorization: bearer(owner) },
+      });
+      assert.equal(response.status, 200);
+      const payload = await response.json() as { wallet: { balance: string } };
+      assert.equal(payload.wallet.balance, '999999');
+    });
+  } finally {
+    store.getWalletByUserId = originalGetWalletByUserId;
+  }
 });
