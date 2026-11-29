@@ -1,3 +1,4 @@
+import { formatINR } from '../../../../shared/src/utils/money';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import confetti from 'canvas-confetti';
 import {
@@ -357,7 +358,7 @@ export const DragonTigerGame: React.FC<{ onBackToLobby: () => void }> = ({ onBac
         ...prev,
         [side]: (prev[side] || 0) + selectedChip,
       }));
-      showNotification(`₹${selectedChip} placed on ${side.toUpperCase()}`);
+      showNotification(`${formatINR(selectedChip)} placed on ${side.toUpperCase()}`);
       refreshWallet();
     } catch (err: any) {
       setErrorMessage(err.message || 'Error placing bet');
@@ -659,7 +660,7 @@ export const DragonTigerGame: React.FC<{ onBackToLobby: () => void }> = ({ onBac
         <div className="text-right tabular-nums">
           <div className="text-[11px] text-zinc-400">Your Round Bet</div>
           <div className="text-sm font-mono font-bold text-amber-300">
-            ₹{totalMyBetAmount.toLocaleString()}
+            {formatINR(totalMyBetAmount)}
           </div>
         </div>
       </div>
@@ -710,7 +711,7 @@ export const DragonTigerGame: React.FC<{ onBackToLobby: () => void }> = ({ onBac
                         </div>
                       </div>
                       <span className="font-mono font-bold text-zinc-100 tabular-nums">
-                        ₹{parseInt(bet.amount, 10).toLocaleString()}
+                        {formatINR(bet.amount)}
                       </span>
                     </div>
                   ))
