@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { toPaise, formatINR } from '../../../../shared/src/utils/money';
 import {
   ArrowLeft,
   Volume2,
@@ -241,9 +242,9 @@ export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackTo
       return;
     }
 
-    const currentBalance = wallet ? parseInt(wallet.balance, 10) : 0;
+    const currentBalance = wallet ? toPaise(wallet.balance) : 0n;
     if (stagedBetTotal + selectedChip > currentBalance) {
-      setErrorMessage(`Insufficient token balance! (Available: ${currentBalance.toLocaleString()})`);
+      setErrorMessage(`Insufficient token balance! (Available: ${formatINR(wallet?.balance ?? '0')})`);
       setTimeout(() => setErrorMessage(null), 3000);
       return;
     }
@@ -294,7 +295,7 @@ export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackTo
   const doubleBets = () => {
     if (rouletteRound.status !== 'BETTING' || currentBets.length === 0) return;
     const currentBalance = wallet ? parseInt(wallet.balance, 10) : 0;
-    if (stagedBetTotal * 2 > currentBalance) {
+    if (toPaise(stagedBetTotal * 2) > currentBalance) {
       setErrorMessage('Insufficient balance to double bets');
       setTimeout(() => setErrorMessage(null), 3000);
       return;
@@ -313,7 +314,7 @@ export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackTo
     if (rouletteRound.status !== 'BETTING' || previousBets.length === 0) return;
     const prevTotal = previousBets.reduce((a, b) => a + b.amount, 0);
     const currentBalance = wallet ? parseInt(wallet.balance, 10) : 0;
-    if (prevTotal > currentBalance) {
+    if (toPaise(prevTotal) > currentBalance) {
       setErrorMessage('Insufficient balance to rebet previous stake');
       setTimeout(() => setErrorMessage(null), 3000);
       return;
@@ -585,13 +586,13 @@ export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackTo
               : <AlertCircle className="h-4 w-4 text-red-300" />}
             <span>
               {myWinResult.totalPayout > 0
-                ? `YOU WON ₹${myWinResult.totalPayout.toLocaleString()}!`
-                : `YOU LOST ₹${Math.max(0, -myWinResult.netProfit).toLocaleString()}`}
+                ? `YOU WON ${formatINR(myWinResult.totalPayout)}!`
+                : `YOU LOST ${formatINR(Math.max(0, -myWinResult.netProfit))}`}
             </span>
           </div>
           <div className="mt-0.5 text-[10px] font-medium text-zinc-200">
             {myWinResult.totalPayout > 0
-              ? `+₹${myWinResult.netProfit.toLocaleString()} net profit`
+              ? `+${formatINR(myWinResult.netProfit)} net profit`
               : 'Better luck next round'}
           </div>
         </div>
@@ -858,12 +859,12 @@ export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackTo
             ) : currentBets.length > 0 ? (
               <>
                 <Coins className="w-4 h-4 text-black" />
-                <span>CONFIRM & LOCK IN BET (₹{stagedBetTotal.toLocaleString()})</span>
+                <span>CONFIRM & LOCK IN BET ({formatINR(stagedBetTotal)})</span>
               </>
             ) : lockedBets.length > 0 ? (
               <>
                 <CheckCircle2 className="w-4 h-4 text-black" />
-                <span>BETS LOCKED (₹{lockedBetTotal.toLocaleString()}) • PLACE MORE OR WAIT</span>
+                <span>BETS LOCKED ({formatINR(lockedBetTotal)}) • PLACE MORE OR WAIT</span>
               </>
             ) : (
               <span>SELECT CHIPS & TAP BOARD TO BET</span>
@@ -885,7 +886,7 @@ export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackTo
         <div className="flex items-center justify-between px-2 py-1 bg-zinc-950/60 rounded-lg border border-zinc-800/80 text-[10px] text-zinc-400">
           <span>Staged: <strong className="text-zinc-200 font-mono">₹{stagedBetTotal}</strong></span>
           <span>Locked in Round: <strong className="text-emerald-400 font-mono">₹{lockedBetTotal}</strong></span>
-          <span>Wallet: <strong className="text-amber-400 font-mono">₹{wallet ? parseInt(wallet.balance, 10).toLocaleString() : 0}</strong></span>
+          <span>Wallet: <strong className="text-amber-400 font-mono">{formatINR(wallet?.balance ?? '0')}</strong></span>
         </div>
       </div>
 
