@@ -8,7 +8,7 @@ export type RupeeInput = string | number | bigint;
 export function toPaise(value: RupeeInput): bigint {
   if (typeof value === 'bigint') return value * 100n;
   const raw = String(value).trim();
-  const match = /^([+-]?)(\\d+)(?:\\.(\\d{1,2}))?$/.exec(raw);
+  const match = /^([+-]?)(\d+)(?:\.(\d{1,2}))?$/.exec(raw);
   if (!match) throw new Error('INVALID_RUPEE_AMOUNT');
   const sign = match[1] === '-' ? -1n : 1n;
   const whole = BigInt(match[2]);
@@ -21,7 +21,7 @@ export function fromPaise(paise: bigint): string {
   const absolute = negative ? -paise : paise;
   const whole = absolute / 100n;
   const fraction = (absolute % 100n).toString().padStart(2, '0');
-  return `${negative ? '-' : ''}${whole}.${fraction}`;
+  return \`\${negative ? '-' : ''}\${whole}.\${fraction}\`;
 }
 
 export function addRupees(left: RupeeInput, right: RupeeInput): string {
@@ -53,6 +53,6 @@ export function formatINR(value: RupeeInput): string {
   const negative = amount.startsWith('-');
   const unsigned = negative ? amount.slice(1) : amount;
   const [whole, fraction] = unsigned.split('.');
-  const grouped = whole.replace(/\\B(?=(\\d{3})+(?!\\d))/g, ',');
-  return `₹${negative ? '-' : ''}${grouped}.${fraction}`;
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return \`₹\${negative ? '-' : ''}\${grouped}.\${fraction}\`;
 }
