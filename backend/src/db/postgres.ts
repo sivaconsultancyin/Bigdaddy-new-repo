@@ -567,6 +567,16 @@ class SupabasePostgresStore {
     }
   }
 
+  public async fetchWalletById(walletId: string): Promise<Wallet | null> {
+    if (!this.isReady()) return null;
+    const result = await this.getPool().query(
+      `SELECT id, user_id, wallet_type, game_id, balance, reserved_balance, created_at, updated_at
+       FROM public.wallets WHERE id = $1 LIMIT 1`,
+      [walletId]
+    );
+    return result.rows[0] ? mapWalletRow(result.rows[0]) : null;
+  }
+
   public async loadSnapshot(): Promise<StorageSnapshot | null> {
     if (!this.isReady()) return null;
     const pool = this.getPool();
@@ -1362,6 +1372,12 @@ class UnifiedSupabaseStore {
       return this.httpsStore.checkConnection();
     }
     return this.pgStore.checkConnection();
+  }
+
+  public async fetchWalletById(walletId: string): Promise<Wallet | null> {
+    return this.useHttps()
+      ? this.httpsStore.fetchWalletById(walletId)
+      : this.pgStore.fetchWalletById(walletId);
   }
 
   public async loadSnapshot(): Promise<StorageSnapshot | null> {
