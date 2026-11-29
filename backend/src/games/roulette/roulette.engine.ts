@@ -9,6 +9,8 @@ import {
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
 import { backendWalletService } from '../../services/wallet.service';
 import { postgresStore } from '../../db/postgres';
+import { db } from '../../db/storage';
+import { mapWalletRow } from '../../db/mappers';
 import { DurableGameWorker } from '../durable-game-worker';
 
 export const RED_NUMBERS = new Set([
@@ -649,7 +651,21 @@ export class RouletteEngine {
         workerId: this.durableWorker.id, fencingToken,
       };
     });
-    await postgresStore.placeDurableGameBets(durableInputs);
+    const durableResults = await postgresStore.placeDurableGameBets(durableInputs);
+
+    // The atomic RPC is the financial source of truth. Keep the legacy read cache
+    // used by /wallet/my-wallet and /auth/me in sync with the committed balances.
+    const lastDurableResult = durableResults[durableResults.length - 1];
+    if (lastDurableResult?.source_wallet) {
+      db.syncWalletSnapshot(mapWalletRow(lastDurableResult.source_wallet));
+    } else {
+      await db.refreshWalletById(playerWallet.id);
+    }
+    if (lastDurableResult?.escrow_wallet) {
+      db.syncWalletSnapshot(mapWalletRow(lastDurableResult.escrow_wallet));
+    } else {
+      await db.refreshWalletById(SYSTEM_WALLETS.BET_ESCROW);
+    }
 
     // 7. Store placed bets in current round
     const userBetIds: string[] = this.userBetsMap.get(params.userId) || [];
