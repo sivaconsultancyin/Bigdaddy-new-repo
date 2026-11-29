@@ -21,7 +21,7 @@ export function fromPaise(paise: bigint): string {
   const absolute = negative ? -paise : paise;
   const whole = absolute / 100n;
   const fraction = (absolute % 100n).toString().padStart(2, '0');
-  return \`\${negative ? '-' : ''}\${whole}.\${fraction}\`;
+  return (negative ? '-' : '') + whole.toString() + '.' + fraction;
 }
 
 export function addRupees(left: RupeeInput, right: RupeeInput): string {
@@ -54,5 +54,5 @@ export function formatINR(value: RupeeInput): string {
   const unsigned = negative ? amount.slice(1) : amount;
   const [whole, fraction] = unsigned.split('.');
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return \`₹\${negative ? '-' : ''}\${grouped}.\${fraction}\`;
+  return '₹' + (negative ? '-' : '') + grouped + '.' + fraction;
 }
