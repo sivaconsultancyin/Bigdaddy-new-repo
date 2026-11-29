@@ -1,7 +1,7 @@
 -- Enable exact paise arithmetic in the durable game bet and settlement RPCs.
 -- Existing balances and ledger values are not rescaled here; the preceding
 -- rupee_paise_precision migration changes only NUMERIC scale.
-DO $$
+DO $body$
 DECLARE
   fn text;
 BEGIN
@@ -36,4 +36,4 @@ BEGIN
     RAISE EXCEPTION 'settle_game_bet_atomic precision patch did not match the installed function definition';
   END IF;
   EXECUTE fn;
-END $;
+END $body$;
