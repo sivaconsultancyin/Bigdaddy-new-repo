@@ -141,7 +141,7 @@ test('Aviator bet request includes durable bet journal data in the escrow transa
       userId: 'player-1',
       username: 'player',
       userRole: UserRole.PLAYER,
-      amount: '50',
+      amount: '50.25',
       idempotencyKey: 'aviator-recovery-test-key',
     });
     assert.equal(transferInput.type, 'BET_ESCROW_LOCK');
@@ -149,7 +149,7 @@ test('Aviator bet request includes durable bet journal data in the escrow transa
     assert.equal(transferInput.targetWalletId, SYSTEM_WALLETS.BET_ESCROW);
     assert.equal(transferInput.metadata.aviator_bet.id, bet.id);
     assert.equal(transferInput.metadata.aviator_bet.user_id, 'player-1');
-    assert.equal(transferInput.metadata.aviator_bet.bet_amount, '50');
+    assert.equal(transferInput.metadata.aviator_bet.bet_amount, '50.25');
     assert.equal(transferInput.metadata.aviator_bet.status, BetStatus.PENDING);
     assert.equal(transferInput.metadata.aviator_bet.idempotency_key, 'aviator-recovery-test-key');
   } finally {
