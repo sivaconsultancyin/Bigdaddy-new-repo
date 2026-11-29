@@ -8,6 +8,7 @@ import {
 } from '../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../shared/src/constants';
 import { db } from '../db/storage';
+import { postgresStore } from '../db/postgres';
 import { AuthService } from './auth.service';
 
 class BackendWalletService {
@@ -37,6 +38,11 @@ class BackendWalletService {
   }
 
   public async getWallet(walletId: string): Promise<Wallet | null> {
+    // PostgreSQL/Supabase is the financial source of truth. The in-memory store
+    // is only a cache and is not updated by durable game-bet RPCs.
+    if (postgresStore.isReady()) {
+      return postgresStore.fetchWalletById(walletId);
+    }
     return db.getWallet(walletId) ?? null;
   }
 
@@ -44,7 +50,14 @@ class BackendWalletService {
     if (role === UserRole.OWNER) {
       return this.getWallet(SYSTEM_WALLETS.TREASURY);
     }
-    return db.getWalletByUserId(userId) ?? null;
+
+    const cachedWallet = db.getWalletByUserId(userId) ?? null;
+    if (postgresStore.isReady()) {
+      // Use the cached wallet only to resolve its stable ID, then read the
+      // current balance and metadata from the authoritative database.
+      return cachedWallet ? postgresStore.fetchWalletById(cachedWallet.id) : null;
+    }
+    return cachedWallet;
   }
 
   public async executeTransfer(params: {
