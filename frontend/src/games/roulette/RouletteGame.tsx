@@ -190,7 +190,7 @@ export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackTo
           }
         }
       }
-      if (refreshUser) refreshUser();
+      void refreshWallet();
     }
   }, [rouletteRound.id, rouletteRound.status, rouletteRound.winningNumber, lockedBets, serverMyBets, refreshWallet]);
 
