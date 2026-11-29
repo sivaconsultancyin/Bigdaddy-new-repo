@@ -635,9 +635,9 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
                   )}
 
                   {/* Room Total Bet Indicator */}
-                  {parseInt(totalRoomBetOnNum) > 0 && myBetOnNum === 0 && (
+                  {Number(totalRoomBetOnNum) > 0 && myBetOnNum === 0 && (
                     <span className="text-[8px] font-mono text-zinc-500 mt-1">
-                      ₹{parseInt(totalRoomBetOnNum).toLocaleString()}
+                      {formatINR(totalRoomBetOnNum)}
                     </span>
                   )}
                 </button>
@@ -783,7 +783,7 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
           <div className="text-right">
             <span className="text-[10px] text-zinc-500 uppercase font-bold block">Current Bet</span>
             <span className="text-sm font-mono font-extrabold text-amber-400">
-              ₹{totalMyBetAmount.toLocaleString()}
+              {formatINR(totalMyBetAmount)}
             </span>
           </div>
         </div>
@@ -832,7 +832,7 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
                         </div>
                       </div>
                       <span className="font-mono font-bold text-zinc-100">
-                        ₹{parseInt(bet.amount).toLocaleString()}
+                        {formatINR(bet.amount)}
                       </span>
                     </div>
                   ))
