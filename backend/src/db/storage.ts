@@ -666,6 +666,20 @@ export class StorageEngine {
     return this.wallets.get(walletId);
   }
 
+  public syncWalletSnapshot(wallet: Wallet): void {
+    if (!wallet?.id) throw new Error('INVALID_WALLET_SNAPSHOT');
+    this.wallets.set(wallet.id, { ...wallet });
+  }
+
+  public async refreshWalletById(walletId: string): Promise<Wallet | undefined> {
+    const freshWallet = await postgresStore.fetchWalletById(walletId);
+    if (freshWallet) {
+      this.syncWalletSnapshot(freshWallet);
+      return freshWallet;
+    }
+    return this.getWallet(walletId);
+  }
+
   public getWalletByUserId(userId: string): Wallet | undefined {
     for (const w of this.wallets.values()) {
       if (w.userId === userId) return w;

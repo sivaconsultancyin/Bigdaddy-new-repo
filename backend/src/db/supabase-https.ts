@@ -301,6 +301,15 @@ export class SupabaseHttpsStore {
     }
   }
 
+  public async fetchWalletById(walletId: string): Promise<Wallet | null> {
+    if (!this.isReady()) return null;
+    const rows = await this.request<any[]>(
+      'GET',
+      `wallets?select=*&id=eq.${encodeURIComponent(walletId)}&limit=1`
+    );
+    return Array.isArray(rows) && rows[0] ? mapWalletRow(rows[0]) : null;
+  }
+
   public async loadSnapshot(): Promise<StorageSnapshot | null> {
     if (!this.isReady()) return null;
 

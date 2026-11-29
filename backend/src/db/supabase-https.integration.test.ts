@@ -19,6 +19,17 @@ const roundRow = {
   updated_at: '2026-11-28T09:59:00.000Z',
 };
 
+const walletRow = {
+  id: 'wallet-player-http-1',
+  user_id: 'player-http-1',
+  wallet_type: 'PLAYER',
+  game_id: null,
+  balance: '75',
+  reserved_balance: '0',
+  created_at: '2026-11-28T09:00:00.000Z',
+  updated_at: '2026-11-28T09:59:10.000Z',
+};
+
 const betRow = {
   id: 'bet-http-1',
   game_id: 'game-roulette',
@@ -52,6 +63,7 @@ async function withMockedSupabase(
 
     const response = respond?.(url, method, body) ?? (() => {
       if (url.pathname.endsWith('/users')) return { payload: [] };
+      if (url.pathname.endsWith('/wallets')) return { payload: [walletRow] };
       if (url.pathname.endsWith('/game_rounds')) return { payload: [roundRow] };
       if (url.pathname.endsWith('/game_bets')) return { payload: [betRow] };
       if (url.pathname.endsWith('/persist_game_round_fenced')) return { payload: null };
@@ -99,6 +111,20 @@ test('Supabase HTTPS adapter authenticates and maps durable round and bet reads'
     assert.ok(requests.every((request) => request.headers.get('apikey') === 'test-only-service-role-key'));
     assert.ok(requests.every((request) => request.headers.get('authorization') === 'Bearer test-only-service-role-key'));
     assert.ok(requests.every((request) => request.url.startsWith('https://supabase-test.invalid/rest/v1/')));
+  });
+});
+
+test('Supabase HTTPS adapter reads the latest authoritative wallet balance by id', async () => {
+  await withMockedSupabase(async (store, requests) => {
+    const wallet = await store.fetchWalletById('wallet-player-http-1');
+    assert.equal(wallet?.id, 'wallet-player-http-1');
+    assert.equal(wallet?.userId, 'player-http-1');
+    assert.equal(wallet?.balance, '75');
+    assert.equal(wallet?.reservedBalance, '0');
+    const request = requests.find((item) => new URL(item.url).pathname.endsWith('/wallets'));
+    assert.ok(request);
+    assert.match(request!.url, /id=eq\.wallet-player-http-1/);
+    assert.equal(request!.method, 'GET');
   });
 });
 
