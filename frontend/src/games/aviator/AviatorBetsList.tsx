@@ -1,3 +1,4 @@
+import { formatINR } from '../../../../shared/src/utils/money';
 import React, { useEffect, useMemo, useState } from 'react';
 import { AviatorBet, BetStatus } from '../../../../shared/src/types';
 import { useAuth } from '../../context/AuthContext';
@@ -167,7 +168,7 @@ export const AviatorBetsList: React.FC<AviatorBetsListProps> = ({
                 >
                   <span className="font-semibold truncate">{bet.username}</span>
                   <span className="text-right font-mono text-zinc-300">
-                    {parseInt(bet.betAmount, 10).toLocaleString()}
+                    {formatINR(bet.betAmount)}
                   </span>
                   <span className="text-right font-mono font-bold">
                     {isWon && bet.cashedOutMultiplier ? (
