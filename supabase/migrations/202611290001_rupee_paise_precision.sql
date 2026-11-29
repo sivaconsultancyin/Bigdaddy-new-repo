@@ -1,6 +1,6 @@
 -- Preserve all existing rupee balances exactly while allowing paise.
 -- This changes numeric scale only; it does NOT multiply or divide stored values.
-DO $$
+DO $body$
 DECLARE r record;
 BEGIN
   FOR r IN
@@ -30,7 +30,7 @@ END $$;
 
 -- Update the installed atomic transfer function without changing its locking,
 -- idempotency, ledger, escrow or settlement behavior.
-DO $$
+DO $body$
 DECLARE fn text;
 BEGIN
   fn := pg_get_functiondef(
@@ -49,4 +49,4 @@ BEGIN
     RAISE EXCEPTION 'execute_wallet_transfer precision patch did not match the installed function definition';
   END IF;
   EXECUTE fn;
-END $;
+END $body$;
