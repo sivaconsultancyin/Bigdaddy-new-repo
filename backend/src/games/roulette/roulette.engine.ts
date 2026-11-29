@@ -620,7 +620,7 @@ export class RouletteEngine {
       }
       for (const b of normalizedBets) {
         if (this.checkBetWin(b, n)) {
-          outcomeNetProfit += BigInt(b.amount) * BigInt(this.getMultiplier(b.type) - 1);
+          outcomeNetProfit += toPaise(b.amount) * BigInt(this.getMultiplier(b.type) - 1);
         }
       }
       if (outcomeNetProfit > maxNetLiability) {
