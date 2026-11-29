@@ -155,7 +155,7 @@ export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackTo
         setCurrentBets([]);
         setBetHistoryStack([]);
         setMyWinResult(null);
-        if (refreshUser) refreshUser();
+        void refreshWallet();
       }
     }
 
@@ -192,7 +192,7 @@ export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackTo
       }
       if (refreshUser) refreshUser();
     }
-  }, [rouletteRound.id, rouletteRound.status, rouletteRound.winningNumber, lockedBets, serverMyBets, refreshUser]);
+  }, [rouletteRound.id, rouletteRound.status, rouletteRound.winningNumber, lockedBets, serverMyBets, refreshWallet]);
 
   // Round outcomes and settlement are read from the backend state poll above.
 
