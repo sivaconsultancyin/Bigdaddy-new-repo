@@ -7,6 +7,7 @@ import {
   UserRole,
 } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
+import { toPaise, fromPaise } from '../../../../shared/src/utils/money';
 import { backendWalletService } from '../../services/wallet.service';
 import { settleAviatorLossBet } from './aviator.settlement';
 import { postgresStore, AviatorRoundRecord } from '../../db/postgres';
@@ -132,12 +133,12 @@ export class AviatorEngine {
       this.playerBetsHistory.set(bet.userId, [bet, ...history].slice(0, 50));
       if (bet.status !== BetStatus.CANCELLED) {
         count += 1;
-        total += BigInt(bet.betAmount);
+        total += toPaise(bet.betAmount);
       }
       if (bet.status === BetStatus.PENDING) this.currentBets.set(bet.id, bet);
     }
     this.currentRound.totalBetsCount = count;
-    this.currentRound.totalBetAmount = total.toString();
+    this.currentRound.totalBetAmount = fromPaise(total);
   }
 
   private async settleEligibleAutoCashouts(roundId: string, maxMultiplier: number): Promise<void> {
@@ -526,7 +527,7 @@ export class AviatorEngine {
         };
       }
 
-      const stakeBigInt = BigInt(bet.betAmount);
+      const stakeBigInt = toPaise(bet.betAmount);
       const multiplierBps = BigInt(Math.max(100, Math.round(cashoutMultiplier * 100)));
       const computedPayout = (stakeBigInt * multiplierBps) / 100n;
       const payoutBigInt = computedPayout > stakeBigInt ? computedPayout : stakeBigInt;
@@ -538,7 +539,7 @@ export class AviatorEngine {
       }
 
       const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.AVIATOR_POOL);
-      if (!poolWallet || BigInt(poolWallet.balance) < profitBigInt) {
+      if (!poolWallet || toPaise(poolWallet.balance) < profitBigInt) {
         throw new Error('Aviator Game Pool liquidity is insufficient for payout');
       }
 
@@ -546,7 +547,7 @@ export class AviatorEngine {
       await backendWalletService.executeTransfer({
         sourceWalletId: SYSTEM_WALLETS.BET_ESCROW,
         targetWalletId: playerWallet.id,
-        amount: stakeBigInt.toString(),
+        amount: fromPaise(stakeBigInt),
         type: TransactionType.BET_ESCROW_REFUND,
         idempotencyKey: `AVIATOR_REFUND_${bet.id}`,
         description: `Aviator Round #${this.currentRound.roundNumber} Cashout Stake Return (${cashoutMultiplier.toFixed(2)}x)`,
@@ -557,7 +558,7 @@ export class AviatorEngine {
           ...(profitBigInt === 0n ? { aviator_bet_update: {
             id: bet.id, status: BetStatus.WON,
             cashed_out_multiplier: cashoutMultiplier.toFixed(2),
-            win_amount: payoutBigInt.toString(),
+            win_amount: fromPaise(payoutBigInt),
           } } : {}),
         },
       });
@@ -567,7 +568,7 @@ export class AviatorEngine {
         await backendWalletService.executeTransfer({
           sourceWalletId: SYSTEM_WALLETS.AVIATOR_POOL,
           targetWalletId: playerWallet.id,
-          amount: profitBigInt.toString(),
+          amount: fromPaise(profitBigInt),
           type: TransactionType.BET_WIN_PAYOUT,
           idempotencyKey: `AVIATOR_WIN_${bet.id}`,
           description: `Aviator Round #${this.currentRound.roundNumber} Cashout Profit (${cashoutMultiplier.toFixed(2)}x)`,
@@ -586,7 +587,7 @@ export class AviatorEngine {
 
       bet.status = BetStatus.WON;
       bet.cashedOutMultiplier = cashoutMultiplier;
-      bet.winAmount = payoutBigInt.toString();
+      bet.winAmount = fromPaise(payoutBigInt);
 
       this.emit('aviator:bet_cashed_out', {
         roundId: this.currentRound.id,
@@ -654,13 +655,13 @@ export class AviatorEngine {
       throw new Error('Betting is closed while flight is in progress. Wait for the next round.');
     }
 
-    const amt = BigInt(params.amount);
-    if (amt < 10n || amt > 100000n) {
+    const amt = toPaise(params.amount);
+    if (amt < 1000n || amt > 10000000n) {
       throw new Error('Bet amount must be between 10 and 100,000 tokens');
     }
 
     const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.AVIATOR_POOL);
-    if (!poolWallet || BigInt(poolWallet.balance) < amt) {
+    if (!poolWallet || toPaise(poolWallet.balance) < amt) {
       throw new Error('Aviator Game Pool liquidity is currently low. Please contact Admin.');
     }
 
@@ -668,8 +669,8 @@ export class AviatorEngine {
     if (!playerWallet) {
       throw new Error('Player wallet not found');
     }
-    if (BigInt(playerWallet.balance) < amt) {
-      throw new Error(`Insufficient balance: available ${playerWallet.balance}, required ${amt.toString()}`);
+    if (toPaise(playerWallet.balance) < amt) {
+      throw new Error(`Insufficient balance: available ${playerWallet.balance}, required ${fromPaise(amt)}`);
     }
 
     let normalizedAutoCashout: number | null = null;
@@ -693,7 +694,7 @@ export class AviatorEngine {
       roundId: this.currentRound.id,
       userId: params.userId,
       username: params.username,
-      betAmount: amt.toString(),
+      betAmount: fromPaise(amt),
       autoCashoutMultiplier: normalizedAutoCashout,
       cashedOutMultiplier: null,
       winAmount: null,
@@ -704,7 +705,7 @@ export class AviatorEngine {
     await backendWalletService.executeTransfer({
       sourceWalletId: playerWallet.id,
       targetWalletId: SYSTEM_WALLETS.BET_ESCROW,
-      amount: amt.toString(),
+      amount: fromPaise(amt),
       type: TransactionType.BET_ESCROW_LOCK,
       idempotencyKey: txKey,
       description: `Aviator Round #${this.currentRound.roundNumber} Stake Escrowed`,
@@ -739,7 +740,7 @@ export class AviatorEngine {
     }
 
     this.currentRound.totalBetsCount += 1;
-    this.currentRound.totalBetAmount = (BigInt(this.currentRound.totalBetAmount) + amt).toString();
+    this.currentRound.totalBetAmount = fromPaise(toPaise(this.currentRound.totalBetAmount) + amt);
 
     this.emit('aviator:bet_placed', {
       roundId: this.currentRound.id,
@@ -834,8 +835,8 @@ export class AviatorEngine {
       bet.status = BetStatus.CANCELLED;
       this.currentBets.delete(bet.id);
       this.currentRound.totalBetsCount = Math.max(0, this.currentRound.totalBetsCount - 1);
-      const nextTotal = BigInt(this.currentRound.totalBetAmount) - BigInt(bet.betAmount);
-      this.currentRound.totalBetAmount = (nextTotal > 0n ? nextTotal : 0n).toString();
+      const nextTotal = toPaise(this.currentRound.totalBetAmount) - toPaise(bet.betAmount);
+      this.currentRound.totalBetAmount = fromPaise(nextTotal > 0n ? nextTotal : 0n);
 
       this.emit('aviator:bet_cancelled', {
         roundId: this.currentRound.id,
