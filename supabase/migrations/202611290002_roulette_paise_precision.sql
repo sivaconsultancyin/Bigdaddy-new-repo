@@ -14,6 +14,11 @@ BEGIN
   fn := replace(fn, 'NUMERIC(30, 0)', 'NUMERIC(30, 2)');
   fn := replace(fn, 'p_amount <> trunc(p_amount)', 'p_amount <> round(p_amount, 2)');
   fn := replace(fn, 'p_amount >= 1e30', 'p_amount >= 1e28');
+  IF position('NUMERIC(30,2)' IN fn) = 0
+     OR position('p_amount <> round(p_amount, 2)' IN fn) = 0
+     OR position('trunc(p_amount)' IN fn) > 0 THEN
+    RAISE EXCEPTION 'place_game_bet_atomic precision patch did not match the installed function definition';
+  END IF;
   EXECUTE fn;
 
   fn := pg_get_functiondef(
@@ -25,5 +30,10 @@ BEGIN
   fn := replace(fn, 'NUMERIC(30, 0)', 'NUMERIC(30, 2)');
   fn := replace(fn, 'p_payout <> trunc(p_payout)', 'p_payout <> round(p_payout, 2)');
   fn := replace(fn, 'p_payout >= 1e30', 'p_payout >= 1e28');
+  IF position('NUMERIC(30,2)' IN fn) = 0
+     OR position('p_payout <> round(p_payout, 2)' IN fn) = 0
+     OR position('trunc(p_payout)' IN fn) > 0 THEN
+    RAISE EXCEPTION 'settle_game_bet_atomic precision patch did not match the installed function definition';
+  END IF;
   EXECUTE fn;
-END $$;
+END $;
