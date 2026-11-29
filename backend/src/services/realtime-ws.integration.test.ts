@@ -81,7 +81,7 @@ test('real /ws connection receives redacted snapshots for all five games and sup
     assert.equal(synced.type, 'sync:init');
     assert.equal(typeof synced.serverTime, 'number');
   } finally {
-    socket?.close();
+    socket?.terminate();
     await fixture.close();
   }
 });
@@ -110,7 +110,7 @@ test('real /ws handshake continues to allow native clients without an Origin hea
     const initial = await nextMessage(socket);
     assert.equal(initial.type, 'sync:init');
   } finally {
-    socket?.close();
+    socket?.terminate();
     await fixture.close();
   }
 });
