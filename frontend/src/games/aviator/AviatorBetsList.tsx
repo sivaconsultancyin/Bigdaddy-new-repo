@@ -202,7 +202,7 @@ export const AviatorBetsList: React.FC<AviatorBetsListProps> = ({
                 >
                   <span className="font-medium truncate text-zinc-300">{p.username}</span>
                   <span className="text-right font-mono text-zinc-300">
-                    {p.betAmount.toLocaleString()}
+                    {formatINR(p.betAmount)}
                   </span>
                   <span className="text-right font-mono font-bold">
                     {cashedOut ? (
@@ -248,7 +248,7 @@ export const AviatorBetsList: React.FC<AviatorBetsListProps> = ({
                   })}
                 </span>
                 <span className="text-right font-mono font-bold text-zinc-200">
-                  {parseInt(bet.betAmount, 10).toLocaleString()}
+                  {formatINR(bet.betAmount)}
                 </span>
                 <span className="text-right font-mono font-bold">
                   {isWon && bet.cashedOutMultiplier ? (
