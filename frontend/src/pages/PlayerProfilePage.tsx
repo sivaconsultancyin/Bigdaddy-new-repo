@@ -3,6 +3,7 @@ import { ArrowLeft, LogOut, UserRound, Wallet, Clock3, RefreshCw } from 'lucide-
 import { useAuth } from '../context/AuthContext';
 import { ApiClient } from '../api/client';
 import { LedgerEntry } from '../../../shared/src/types';
+import { formatINR } from '../../../shared/src/utils/money';
 
 interface Props { onBack: () => void; }
 
@@ -28,7 +29,7 @@ export const PlayerProfilePage: React.FC<Props> = ({ onBack }) => {
 
   useEffect(() => { void loadHistory(); }, []);
 
-  const balance = wallet?.balance ? BigInt(wallet.balance).toLocaleString() : '0';
+  const balance = formatINR(wallet?.balance ?? '0');
   const created = user?.createdAt ? new Date(user.createdAt).toLocaleDateString() : '—';
 
   return (
