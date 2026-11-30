@@ -261,7 +261,7 @@ export class AviatorEngine {
   }
 
   public async resumeIfStopped(): Promise<void> {
-    if (this.currentRound.status === RoundStatus.SETTLED) {
+    if (this.currentRound.status === RoundStatus.SETTLED || !this.roundPersisted) {
       await this.startWaitingPhase();
     }
   }
