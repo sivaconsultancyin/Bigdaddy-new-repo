@@ -68,7 +68,7 @@ export interface AviatorRoundRecord {
   status: string;
   multiplier: number;
   crashMultiplier: number;
-  algorithmVersion: 'HMAC_V1' | 'RANGE_70_20_10_V1';
+  algorithmVersion?: 'HMAC_V1' | 'RANGE_70_20_10_V1';
   waitingEndsAtMs: number | null;
   startedAtMs: number | null;
   crashedAtMs: number | null;
