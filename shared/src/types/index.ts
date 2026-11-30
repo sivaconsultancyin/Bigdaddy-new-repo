@@ -214,6 +214,8 @@ export interface AviatorRound {
 
 export interface AviatorBet {
   id: string;
+  /** Opaque stable identifier used by public live-bet snapshots. */
+  publicBetId?: string;
   roundId: string;
   userId: string;
   username: string;
