@@ -51,7 +51,7 @@ export const OwnerDashboard: React.FC = () => {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [suppData, usersData, reqsData, auditData, gamesData] = await Promise.all([
+      const [suppData, usersData, reqsData, auditData, gamesData, engineData] = await Promise.all([
         ApiClient.getSupplySummary(),
         ApiClient.getUsers(),
         ApiClient.getTokenRequests(),
