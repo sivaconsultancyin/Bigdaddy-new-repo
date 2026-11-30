@@ -16,7 +16,7 @@ const PUBLIC_BET_FIELDS = ['username', 'type', 'numbers', 'amount', 'betAmount']
  * In particular, userId, payout data, idempotency keys and arbitrary metadata
  * are deliberately excluded. Authenticated my-bets routes keep their own DTOs.
  */
-export function toPublicBet<T extends PublicBetInput>(bet: T): Partial<T> {
+export function toPublicBet<T extends PublicBetInput>(bet: T): Partial<T> & { publicBetId?: string } {
   const source = bet as Record<string, unknown>;
   const output: Record<string, unknown> = {};
   const publicBetId = toPublicBetId(source.id);
@@ -29,10 +29,10 @@ export function toPublicBet<T extends PublicBetInput>(bet: T): Partial<T> {
       output[field] = value;
     }
   }
-  return output as unknown as Partial<T>;
+  return output as unknown as Partial<T> & { publicBetId?: string };
 }
 
-export function toPublicBets<T extends PublicBetInput>(bets: readonly T[]): Array<Partial<T>> {
+export function toPublicBets<T extends PublicBetInput>(bets: readonly T[]): Array<Partial<T> & { publicBetId?: string }> {
   return bets.map(toPublicBet);
 }
 
