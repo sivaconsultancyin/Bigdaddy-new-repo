@@ -72,6 +72,29 @@ gameRouter.post(
   }
 );
 
+// GET /api/games/:gameCode/history (PLAYER only)
+gameRouter.get(
+  '/:gameCode/history',
+  authenticateJWT,
+  requireRole(UserRole.PLAYER),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const gameCode = String(req.params.gameCode || '').trim().toLowerCase().replace(/_/g, '-');
+    const game = db.getGames().find((item) => item.code === gameCode);
+    if (!game || !['aviator', 'roulette', 'dice', 'dragon-tiger', 'andar-bahar'].includes(gameCode)) {
+      return res.status(404).json({ error: 'GAME_HISTORY_NOT_FOUND' });
+    }
+    const rawLimit = Number(req.query.limit ?? 100);
+    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 200) : 100;
+    try {
+      const entries = await postgresStore.fetchPlayerGameHistory(req.user!.id, game.id, gameCode, limit);
+      return res.json({ gameCode, entries });
+    } catch (err: any) {
+      console.error('[game-history] Failed to load player history:', err);
+      return res.status(503).json({ error: 'GAME_HISTORY_TEMPORARILY_UNAVAILABLE' });
+    }
+  }
+);
+
 // GET /api/games/leaderboard (PLAYER only)
 gameRouter.get(
   '/leaderboard',

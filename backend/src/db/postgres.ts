@@ -1273,6 +1273,47 @@ class SupabasePostgresStore {
     }));
   }
 
+  public async fetchPlayerGameHistory(userId: string, gameId: string, gameCode: string, limit = 100): Promise<any[]> {
+    if (!this.isReady()) throw new Error('GAME_DATABASE_NOT_READY');
+    const safeLimit = Math.min(200, Math.max(1, Math.floor(limit)));
+    if (gameCode === 'aviator') {
+      const result = await this.getPool().query(
+        `SELECT id, round_id, round_number, bet_amount, auto_cashout_multiplier,
+                cashed_out_multiplier, win_amount, status, created_at, settled_at
+         FROM public.aviator_bets
+         WHERE user_id = $1
+         ORDER BY created_at DESC
+         LIMIT $2`,
+        [userId, safeLimit]
+      );
+      return result.rows.map((row: any) => ({
+        id: String(row.id), roundId: String(row.round_id), roundNumber: Number(row.round_number),
+        amount: String(row.bet_amount), autoCashoutMultiplier: row.auto_cashout_multiplier == null ? null : Number(row.auto_cashout_multiplier),
+        cashedOutMultiplier: row.cashed_out_multiplier == null ? null : Number(row.cashed_out_multiplier),
+        payout: String(row.win_amount ?? '0'), status: String(row.status),
+        createdAt: new Date(row.created_at).toISOString(),
+        settledAt: row.settled_at ? new Date(row.settled_at).toISOString() : null, betData: {},
+      }));
+    }
+    const result = await this.getPool().query(
+      `SELECT b.id, b.round_id, r.round_number, b.amount, b.payout, b.status,
+              b.bet_data, b.created_at, b.settled_at, r.state AS round_state
+       FROM public.game_bets b
+       INNER JOIN public.game_rounds r ON r.id = b.round_id
+       WHERE b.user_id = $1 AND b.game_id = $2
+       ORDER BY b.created_at DESC
+       LIMIT $3`,
+      [userId, gameId, safeLimit]
+    );
+    return result.rows.map((row: any) => ({
+      id: String(row.id), roundId: String(row.round_id), roundNumber: Number(row.round_number),
+      amount: String(row.amount), payout: String(row.payout ?? '0'), status: String(row.status),
+      betData: row.bet_data ?? {}, roundResult: row.round_state?.round ?? row.round_state ?? {},
+      createdAt: new Date(row.created_at).toISOString(),
+      settledAt: row.settled_at ? new Date(row.settled_at).toISOString() : null,
+    }));
+  }
+
   public async fetchDurableGameBets(roundId: string): Promise<any[]> {
     if (!this.isReady()) return [];
     const result = await this.getPool().query(
@@ -1550,6 +1591,11 @@ class UnifiedSupabaseStore {
   }
   public async fetchLatestGameRound(gameId: string): Promise<DurableGameRoundRecord | null> {
     return this.useHttps() ? this.httpsStore.fetchLatestGameRound(gameId) : this.pgStore.fetchLatestGameRound(gameId);
+  }
+  public async fetchPlayerGameHistory(userId: string, gameId: string, gameCode: string, limit = 100): Promise<any[]> {
+    return this.useHttps()
+      ? this.httpsStore.fetchPlayerGameHistory(userId, gameId, gameCode, limit)
+      : this.pgStore.fetchPlayerGameHistory(userId, gameId, gameCode, limit);
   }
   public async fetchDurableGameBets(roundId: string): Promise<any[]> {
     return this.useHttps() ? this.httpsStore.fetchDurableGameBets(roundId) : this.pgStore.fetchDurableGameBets(roundId);
