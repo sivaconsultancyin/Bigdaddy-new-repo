@@ -57,7 +57,7 @@ export const AviatorBetPanel: React.FC<AviatorBetPanelProps> = ({
     (Number.isFinite(parsedAutoCashout) && parsedAutoCashout >= 1.01 && parsedAutoCashout <= 1000);
 
   let hasInsufficientBalance = false;
-  if (wallet?.balance && /^\d+$/.test(wallet.balance) && isAmountValid) {
+  if (wallet?.balance && /^\d+(?:\.\d{1,2})?$/.test(wallet.balance) && isAmountValid) {
     try {
       hasInsufficientBalance = parsedAmountPaise > toPaise(wallet.balance);
     } catch {
