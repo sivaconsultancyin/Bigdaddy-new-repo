@@ -1,9 +1,9 @@
 import React from 'react';
-import { Home, Coins, Users, Activity, ArrowDownToLine, ArrowUpFromLine } from 'lucide-react';
+import { Home, Coins, Users, Activity, Settings2, ArrowDownToLine, ArrowUpFromLine } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { UserRole } from '../../../../shared/src/types';
 
-export type MobileTab = 'dashboard' | 'games' | 'leaderboard' | 'wallet' | 'profile' | 'management' | 'game-pools' | 'api-health' | 'deposit' | 'withdrawal' | 'referral';
+export type MobileTab = 'dashboard' | 'games' | 'leaderboard' | 'wallet' | 'profile' | 'management' | 'game-pools' | 'api-health' | 'engine' | 'deposit' | 'withdrawal' | 'referral';
 
 interface MobileBottomNavProps {
   activeTab: MobileTab;
@@ -43,6 +43,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         { id: 'management' as MobileTab, label: 'Management', icon: Users },
         { id: 'game-pools' as MobileTab, label: 'Game Pools', icon: Coins },
         { id: 'api-health' as MobileTab, label: 'API Health', icon: Activity },
+        { id: 'engine' as MobileTab, label: 'Engine', icon: Settings2 },
       ]
     : [
         { id: 'dashboard' as MobileTab, label: 'Overview', icon: Home },
