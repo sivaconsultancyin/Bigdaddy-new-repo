@@ -778,8 +778,9 @@ export class StorageEngine {
     metadata?: Record<string, any>;
   }): Promise<WalletTransaction> {
     const amount = String(params.amount);
-    if (!/^[1-9][0-9]{0,29}$/.test(amount)) {
-      throw new Error('Transfer amount must be a positive integer with at most 30 digits');
+    // NUMERIC(30,2) stores rupees with up to 28 integer digits and 2 paise digits.
+    if (!/^(?=.*[1-9])(?:0|[1-9][0-9]{0,27})(?:\.[0-9]{1,2})?$/.test(amount)) {
+      throw new Error('Transfer amount must be positive with at most 2 decimal places and fit NUMERIC(30,2)');
     }
     const idempotencyKey = String(params.idempotencyKey || '').trim();
     if (!idempotencyKey || idempotencyKey.length > 200) {
