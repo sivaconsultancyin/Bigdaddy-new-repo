@@ -343,6 +343,10 @@ export class ApiClient {
     });
   }
 
+  public static async getPlayerTokenRequests() {
+    return this.request('/requests/list');
+  }
+
   public static async getTokenRequests() {
     try {
       return await this.request('/requests/list');
@@ -383,6 +387,10 @@ export class ApiClient {
     });
     this.clearPendingKey(operation);
     return result;
+  }
+
+  public static async getPlayerWithdrawalRequests(): Promise<{ requests: WithdrawalRequest[] }> {
+    return this.request('/withdrawals/list');
   }
 
   public static async getWithdrawalRequests(): Promise<{ requests: WithdrawalRequest[] }> {
