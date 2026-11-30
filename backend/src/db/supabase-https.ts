@@ -616,7 +616,7 @@ export class SupabaseHttpsStore {
       'aviator_schema_version?select=version&component=eq.engine_switch&limit=1'
     );
     if (!Array.isArray(engineSwitch) || Number(engineSwitch[0]?.version || 0) < 1) {
-      throw new Error('AVIATOR_ENGINE_SWITCH_MIGRATION_REQUIRED: apply 202611300001_aviator_engine_switch.sql');
+      throw new Error('AVIATOR_ENGINE_SWITCH_MIGRATION_REQUIRED: apply 20261130165255_aviator_engine_switch.sql');
     }
   }
 
@@ -624,7 +624,7 @@ export class SupabaseHttpsStore {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
     const rows = await this.request<any[]>('GET', 'aviator_engine_config?select=active_engine,updated_by,updated_by_username,updated_at&id=eq.1&limit=1');
     const row = Array.isArray(rows) ? rows[0] : null;
-    if (!row) throw new Error('AVIATOR_ENGINE_CONFIG_MISSING: apply 202611300001_aviator_engine_switch.sql');
+    if (!row) throw new Error('AVIATOR_ENGINE_CONFIG_MISSING: apply 20261130165255_aviator_engine_switch.sql');
     return {
       activeEngine: String(row.active_engine) as AviatorEngineConfig['activeEngine'],
       updatedBy: row.updated_by == null ? null : String(row.updated_by),
