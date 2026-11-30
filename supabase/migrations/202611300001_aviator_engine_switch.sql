@@ -41,8 +41,8 @@ CREATE OR REPLACE FUNCTION public.set_aviator_engine_config(
   p_actor_username TEXT
 ) RETURNS JSONB
 LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public, pg_temp
+SECURITY INVOKER
+SET search_path = ''
 AS $function$
 DECLARE
   v_previous TEXT;
@@ -79,7 +79,7 @@ BEGIN
     INSERT INTO public.aviator_engine_audit (
       id, previous_engine, active_engine, actor_id, actor_username, changed_at
     ) VALUES (
-      gen_random_uuid()::text, v_previous, p_active_engine, p_actor_id, p_actor_username, NOW()
+      pg_catalog.gen_random_uuid()::text, v_previous, p_active_engine, p_actor_id, p_actor_username, NOW()
     );
   END IF;
 
@@ -100,8 +100,8 @@ CREATE OR REPLACE FUNCTION public.persist_aviator_round_fenced(
   p_round JSONB, p_worker_id TEXT, p_fencing_token BIGINT
 ) RETURNS BOOLEAN
 LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public, pg_temp
+SECURITY INVOKER
+SET search_path = ''
 AS $function$
 DECLARE
   v_active_engine TEXT;
