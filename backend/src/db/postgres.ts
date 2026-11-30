@@ -1109,6 +1109,12 @@ class SupabasePostgresStore {
     if (Number(result.rows[0]?.version || 0) < 1) {
       throw new Error('AVIATOR_DURABLE_RECOVERY_MIGRATION_REQUIRED: apply 202611270002_aviator_durable_recovery.sql');
     }
+    const engineSwitch = await this.getPool().query(
+      `SELECT version FROM aviator_schema_version WHERE component = 'engine_switch' LIMIT 1`
+    );
+    if (Number(engineSwitch.rows[0]?.version || 0) < 1) {
+      throw new Error('AVIATOR_ENGINE_SWITCH_MIGRATION_REQUIRED: apply 202611300001_aviator_engine_switch.sql');
+    }
   }
 
   public async getAviatorEngineConfig(): Promise<AviatorEngineConfig> {
