@@ -36,6 +36,7 @@ import type {
   StorageSnapshot,
   StoredUserRecord,
   AviatorRoundRecord,
+  AviatorEngineConfig,
   DurableGameRoundRecord,
   DurableGameBetInput,
   DurableGameSettlementInput,
@@ -610,6 +611,41 @@ export class SupabaseHttpsStore {
     if (!Array.isArray(rows) || Number(rows[0]?.version || 0) < 1) {
       throw new Error('AVIATOR_DURABLE_RECOVERY_MIGRATION_REQUIRED: apply 202611270002_aviator_durable_recovery.sql');
     }
+    const engineSwitch = await this.request<any[]>(
+      'GET',
+      'aviator_schema_version?select=version&component=eq.engine_switch&limit=1'
+    );
+    if (!Array.isArray(engineSwitch) || Number(engineSwitch[0]?.version || 0) < 1) {
+      throw new Error('AVIATOR_ENGINE_SWITCH_MIGRATION_REQUIRED: apply 20261130165255_aviator_engine_switch.sql');
+    }
+  }
+
+  public async getAviatorEngineConfig(): Promise<AviatorEngineConfig> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const rows = await this.request<any[]>('GET', 'aviator_engine_config?select=active_engine,updated_by,updated_by_username,updated_at&id=eq.1&limit=1');
+    const row = Array.isArray(rows) ? rows[0] : null;
+    if (!row) throw new Error('AVIATOR_ENGINE_CONFIG_MISSING: apply 20261130165255_aviator_engine_switch.sql');
+    return {
+      activeEngine: String(row.active_engine) as AviatorEngineConfig['activeEngine'],
+      updatedBy: row.updated_by == null ? null : String(row.updated_by),
+      updatedByUsername: row.updated_by_username == null ? null : String(row.updated_by_username),
+      updatedAt: new Date(row.updated_at).toISOString(),
+    };
+  }
+
+  public async setAviatorEngineConfig(activeEngine: AviatorEngineConfig['activeEngine'], actorId: string, actorUsername: string): Promise<AviatorEngineConfig> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const row = await this.request<any>('POST', 'rpc/set_aviator_engine_config', {
+      body: { p_active_engine: activeEngine, p_actor_id: actorId, p_actor_username: actorUsername },
+    });
+    const config = Array.isArray(row) ? row[0] : row;
+    if (!config?.activeEngine) throw new Error('AVIATOR_ENGINE_CONFIG_INVALID_RESPONSE');
+    return {
+      activeEngine: config.activeEngine,
+      updatedBy: config.updatedBy ?? null,
+      updatedByUsername: config.updatedByUsername ?? null,
+      updatedAt: new Date(config.updatedAt).toISOString(),
+    };
   }
 
   public async fetchLatestAviatorRound(): Promise<AviatorRoundRecord | null> {
@@ -620,6 +656,7 @@ export class SupabaseHttpsStore {
     return {
       id: String(row.id), roundNumber: Number(row.round_number), status: String(row.status),
       multiplier: Number(row.multiplier), crashMultiplier: Number(row.crash_multiplier),
+      algorithmVersion: String(row.algorithm_version || 'HMAC_V1') as AviatorRoundRecord['algorithmVersion'],
       waitingEndsAtMs: row.waiting_ends_at_ms == null ? null : Number(row.waiting_ends_at_ms),
       startedAtMs: row.started_at_ms == null ? null : Number(row.started_at_ms),
       crashedAtMs: row.crashed_at_ms == null ? null : Number(row.crashed_at_ms),

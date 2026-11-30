@@ -449,6 +449,22 @@ export class ApiClient {
     };
   }
 
+  public static async getAviatorEngineConfig(): Promise<{
+    config: { activeEngine: 'HMAC_V1' | 'RANGE_70_20_10_V1' | 'NONE'; updatedBy: string | null; updatedByUsername: string | null; updatedAt: string };
+    currentRoundAlgorithm: 'HMAC_V1' | 'RANGE_70_20_10_V1';
+  }> {
+    return this.request('/games/aviator/engine-config');
+  }
+
+  public static async setAviatorEngine(activeEngine: 'HMAC_V1' | 'RANGE_70_20_10_V1' | 'NONE') {
+    const owner = this.requireCurrentUser();
+    if (owner.role !== UserRole.OWNER) throw new Error('Only Owner can switch Aviator engines');
+    return this.request('/games/aviator/engine-config', {
+      method: 'POST',
+      body: JSON.stringify({ activeEngine }),
+    });
+  }
+
   public static async allocatePool(payload: { gameId?: string; gameCode?: string; amount: string }) {
     const owner = this.requireCurrentUser();
     if (owner.role !== UserRole.OWNER) {

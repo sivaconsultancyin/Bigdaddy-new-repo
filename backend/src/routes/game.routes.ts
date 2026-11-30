@@ -1,11 +1,13 @@
 import { Router, Response } from 'express';
 import { db } from '../db/storage';
+import { postgresStore } from '../db/postgres';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { allocatePoolSchema } from '../../../shared/src/schemas';
 import { TransactionType, UserRole } from '../../../shared/src/types';
 import { GAMES_CATALOG, SYSTEM_WALLETS } from '../../../shared/src/constants';
 import { BACKEND_GAME_MODULES } from '../games';
 import { backendWalletService } from '../services/wallet.service';
+import { aviatorEngine } from '../games/aviator/aviator.engine';
 
 export const gameRouter = Router();
 
@@ -27,6 +29,48 @@ gameRouter.get('/engines', async (_req, res: Response) => {
     ),
   });
 });
+
+// OWNER-only Aviator algorithm configuration. A config change only applies to the next round.
+gameRouter.get(
+  '/aviator/engine-config',
+  authenticateJWT,
+  requireRole(UserRole.OWNER),
+  async (_req: AuthenticatedRequest, res: Response) => {
+    try {
+      const config = await postgresStore.getAviatorEngineConfig();
+      return res.json({ config, currentRoundAlgorithm: aviatorEngine.getEngineAlgorithmVersion() });
+    } catch (err: any) {
+      return res.status(503).json({ error: err.message || 'AVIATOR_ENGINE_CONFIG_UNAVAILABLE' });
+    }
+  }
+);
+
+gameRouter.post(
+  '/aviator/engine-config',
+  authenticateJWT,
+  requireRole(UserRole.OWNER),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const activeEngine = String(req.body?.activeEngine || '');
+    if (!['HMAC_V1', 'RANGE_70_20_10_V1', 'NONE'].includes(activeEngine)) {
+      return res.status(400).json({ error: 'INVALID_AVIATOR_ENGINE' });
+    }
+    try {
+      const config = await postgresStore.setAviatorEngineConfig(
+        activeEngine as 'HMAC_V1' | 'RANGE_70_20_10_V1' | 'NONE',
+        req.user!.id,
+        req.user!.username
+      );
+      await aviatorEngine.resumeIfStopped();
+      return res.json({
+        message: 'Aviator engine selection saved. It applies to the next round.',
+        config,
+        currentRoundAlgorithm: aviatorEngine.getEngineAlgorithmVersion(),
+      });
+    } catch (err: any) {
+      return res.status(503).json({ error: err.message || 'AVIATOR_ENGINE_SWITCH_FAILED' });
+    }
+  }
+);
 
 // GET /api/games/leaderboard (PLAYER only)
 gameRouter.get(

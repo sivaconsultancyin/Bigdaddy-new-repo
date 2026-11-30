@@ -33,6 +33,9 @@ export const OwnerDashboard: React.FC = () => {
   const [requests, setRequests] = useState<TokenRequest[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [games, setGames] = useState<GameInfo[]>([]);
+  const [aviatorEngineConfig, setAviatorEngineConfig] = useState<{ activeEngine: 'HMAC_V1' | 'RANGE_70_20_10_V1' | 'NONE'; updatedByUsername: string | null; updatedAt: string } | null>(null);
+  const [currentRoundAlgorithm, setCurrentRoundAlgorithm] = useState<string | null>(null);
+  const [engineSwitchLoading, setEngineSwitchLoading] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // Modals
@@ -48,12 +51,13 @@ export const OwnerDashboard: React.FC = () => {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [suppData, usersData, reqsData, auditData, gamesData] = await Promise.all([
+      const [suppData, usersData, reqsData, auditData, gamesData, engineData] = await Promise.all([
         ApiClient.getSupplySummary(),
         ApiClient.getUsers(),
         ApiClient.getTokenRequests(),
         ApiClient.getAuditLogs().catch(() => ({ logs: [] })),
         ApiClient.getGames(),
+        ApiClient.getAviatorEngineConfig().catch(() => null),
       ]);
 
       setSupply(suppData);
@@ -61,6 +65,8 @@ export const OwnerDashboard: React.FC = () => {
       setRequests(reqsData.requests);
       setAuditLogs(auditData.logs);
       if (gamesData.games) setGames(gamesData.games);
+      if (engineData?.config) setAviatorEngineConfig(engineData.config);
+      if (engineData?.currentRoundAlgorithm) setCurrentRoundAlgorithm(engineData.currentRoundAlgorithm);
       if (usersData.users.length > 0 && !transferTargetId) {
         setTransferTargetId(usersData.users[0].id);
       }
@@ -74,6 +80,21 @@ export const OwnerDashboard: React.FC = () => {
   useEffect(() => {
     loadData();
   }, []);
+
+  const handleAviatorEngineSwitch = async (activeEngine: 'HMAC_V1' | 'RANGE_70_20_10_V1' | 'NONE') => {
+    setEngineSwitchLoading(true);
+    try {
+      const result = await ApiClient.setAviatorEngine(activeEngine);
+      setAviatorEngineConfig(result.config);
+      setCurrentRoundAlgorithm(result.currentRoundAlgorithm);
+      setActionSuccess('Aviator engine saved. The change applies from the next round.');
+      setTimeout(() => setActionSuccess(null), 4000);
+    } catch (err: any) {
+      alert(err.message || 'Failed to switch Aviator engine');
+    } finally {
+      setEngineSwitchLoading(false);
+    }
+  };
 
   const handleApprove = async (id: string) => {
     try {
@@ -153,6 +174,53 @@ export const OwnerDashboard: React.FC = () => {
       )}
 
       <ApiHealthPanel />
+
+      <section className="bg-zinc-950 border border-amber-500/30 rounded-2xl p-3.5 shadow-xl space-y-3">
+        <div className="flex items-center justify-between gap-2 border-b border-zinc-800 pb-2">
+          <div>
+            <h2 className="text-xs font-black uppercase tracking-wide text-amber-200">Aviator Engine Control</h2>
+            <p className="text-[10px] text-zinc-500">Only one algorithm can be active</p>
+          </div>
+          <span className="text-[9px] font-mono px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300">
+            {aviatorEngineConfig?.activeEngine || 'UNAVAILABLE'}
+          </span>
+        </div>
+        <div className="grid grid-cols-1 gap-2">
+          <button
+            type="button"
+            disabled={engineSwitchLoading || !aviatorEngineConfig}
+            onClick={() => handleAviatorEngineSwitch('HMAC_V1')}
+            className="w-full rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-left disabled:opacity-50"
+          >
+            <span className="block text-xs font-bold text-zinc-100">Existing HMAC Engine</span>
+            <span className="block text-[10px] text-zinc-400">Original SHA-256 HMAC crash algorithm</span>
+          </button>
+          <button
+            type="button"
+            disabled={engineSwitchLoading || !aviatorEngineConfig}
+            onClick={() => handleAviatorEngineSwitch('RANGE_70_20_10_V1')}
+            className="w-full rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-left disabled:opacity-50"
+          >
+            <span className="block text-xs font-bold text-amber-200">New 70 / 20 / 10 Engine</span>
+            <span className="block text-[10px] text-zinc-400">70%: 1.00x–1.50x · 20%: 1.51x–2.50x · 10%: 2.51x–100x</span>
+          </button>
+          <button
+            type="button"
+            disabled={engineSwitchLoading || !aviatorEngineConfig}
+            onClick={() => handleAviatorEngineSwitch('NONE')}
+            className="w-full rounded-xl border border-rose-500/30 bg-rose-500/5 px-3 py-2 text-left disabled:opacity-50"
+          >
+            <span className="block text-xs font-bold text-rose-200">Stop New Rounds</span>
+            <span className="block text-[10px] text-zinc-400">Current round completes; no next round starts</span>
+          </button>
+        </div>
+        <div className="text-[10px] text-zinc-500 space-y-1">
+          <p>Current round algorithm: <span className="font-mono text-zinc-300">{currentRoundAlgorithm || '—'}</span></p>
+          <p>Last changed by: {aviatorEngineConfig?.updatedByUsername || '—'}</p>
+          <p>{aviatorEngineConfig?.updatedAt ? new Date(aviatorEngineConfig.updatedAt).toLocaleString() : 'Apply the engine-switch migration to enable controls.'}</p>
+          {engineSwitchLoading && <p className="text-amber-300">Saving engine selection…</p>}
+        </div>
+      </section>
 
       {/* Quick Action Buttons */}
       <div className="grid grid-cols-2 gap-2">

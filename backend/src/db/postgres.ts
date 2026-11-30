@@ -68,6 +68,7 @@ export interface AviatorRoundRecord {
   status: string;
   multiplier: number;
   crashMultiplier: number;
+  algorithmVersion?: 'HMAC_V1' | 'RANGE_70_20_10_V1';
   waitingEndsAtMs: number | null;
   startedAtMs: number | null;
   crashedAtMs: number | null;
@@ -77,6 +78,13 @@ export interface AviatorRoundRecord {
   serverSeed: string;
   serverSeedHash: string;
   createdAt: string;
+  updatedAt: string;
+}
+
+export interface AviatorEngineConfig {
+  activeEngine: 'HMAC_V1' | 'RANGE_70_20_10_V1' | 'NONE';
+  updatedBy: string | null;
+  updatedByUsername: string | null;
   updatedAt: string;
 }
 
@@ -1101,6 +1109,43 @@ class SupabasePostgresStore {
     if (Number(result.rows[0]?.version || 0) < 1) {
       throw new Error('AVIATOR_DURABLE_RECOVERY_MIGRATION_REQUIRED: apply 202611270002_aviator_durable_recovery.sql');
     }
+    const engineSwitch = await this.getPool().query(
+      `SELECT version FROM aviator_schema_version WHERE component = 'engine_switch' LIMIT 1`
+    );
+    if (Number(engineSwitch.rows[0]?.version || 0) < 1) {
+      throw new Error('AVIATOR_ENGINE_SWITCH_MIGRATION_REQUIRED: apply 20261130165255_aviator_engine_switch.sql');
+    }
+  }
+
+  public async getAviatorEngineConfig(): Promise<AviatorEngineConfig> {
+    if (!this.isReady()) throw new Error('AVIATOR_DATABASE_NOT_READY');
+    const result = await this.getPool().query(
+      `SELECT active_engine, updated_by, updated_by_username, updated_at FROM public.aviator_engine_config WHERE id = 1 LIMIT 1`
+    );
+    const row = result.rows[0];
+    if (!row) throw new Error('AVIATOR_ENGINE_CONFIG_MISSING: apply 20261130165255_aviator_engine_switch.sql');
+    return {
+      activeEngine: String(row.active_engine) as AviatorEngineConfig['activeEngine'],
+      updatedBy: row.updated_by == null ? null : String(row.updated_by),
+      updatedByUsername: row.updated_by_username == null ? null : String(row.updated_by_username),
+      updatedAt: new Date(row.updated_at).toISOString(),
+    };
+  }
+
+  public async setAviatorEngineConfig(activeEngine: AviatorEngineConfig['activeEngine'], actorId: string, actorUsername: string): Promise<AviatorEngineConfig> {
+    if (!this.isReady()) throw new Error('AVIATOR_DATABASE_NOT_READY');
+    const result = await this.getPool().query(
+      `SELECT public.set_aviator_engine_config($1,$2,$3) AS config`,
+      [activeEngine, actorId, actorUsername]
+    );
+    const row = result.rows[0]?.config;
+    if (!row?.activeEngine) throw new Error('AVIATOR_ENGINE_CONFIG_INVALID_RESPONSE');
+    return {
+      activeEngine: row.activeEngine,
+      updatedBy: row.updatedBy ?? null,
+      updatedByUsername: row.updatedByUsername ?? null,
+      updatedAt: new Date(row.updatedAt).toISOString(),
+    };
   }
 
   public async fetchLatestAviatorRound(): Promise<AviatorRoundRecord | null> {
@@ -1116,6 +1161,7 @@ class SupabasePostgresStore {
       status: String(row.status),
       multiplier: Number(row.multiplier),
       crashMultiplier: Number(row.crash_multiplier),
+      algorithmVersion: String(row.algorithm_version || 'HMAC_V1') as AviatorRoundRecord['algorithmVersion'],
       waitingEndsAtMs: row.waiting_ends_at_ms == null ? null : Number(row.waiting_ends_at_ms),
       startedAtMs: row.started_at_ms == null ? null : Number(row.started_at_ms),
       crashedAtMs: row.crashed_at_ms == null ? null : Number(row.crashed_at_ms),
@@ -1402,6 +1448,16 @@ class UnifiedSupabaseStore {
   public async assertAviatorSchemaVersion(): Promise<void> {
     if (this.useHttps()) return this.httpsStore.assertAviatorSchemaVersion();
     return this.pgStore.assertAviatorSchemaVersion();
+  }
+
+  public async getAviatorEngineConfig(): Promise<AviatorEngineConfig> {
+    return this.useHttps() ? this.httpsStore.getAviatorEngineConfig() : this.pgStore.getAviatorEngineConfig();
+  }
+
+  public async setAviatorEngineConfig(activeEngine: AviatorEngineConfig['activeEngine'], actorId: string, actorUsername: string): Promise<AviatorEngineConfig> {
+    return this.useHttps()
+      ? this.httpsStore.setAviatorEngineConfig(activeEngine, actorId, actorUsername)
+      : this.pgStore.setAviatorEngineConfig(activeEngine, actorId, actorUsername);
   }
 
   public async fetchLatestAviatorRound(): Promise<AviatorRoundRecord | null> {
