@@ -1,6 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AviatorBet, BetStatus, TransactionType } from '../../../../shared/src/types';
+import { aviatorBetSchema } from '../../../../shared/src/schemas';
+
+test('Aviator bet schema accepts positive rupee amounts with up to two decimal places', () => {
+  for (const amount of ['10', '10.5', '10.50', '0.01', '100000.00']) {
+    assert.equal(aviatorBetSchema.safeParse({ amount }).success, true, amount);
+  }
+});
+
+test('Aviator bet schema rejects zero, negative, malformed, and over-precision amounts', () => {
+  for (const amount of ['0', '0.00', '-10', '10.001', '1e2', '.50', '10.']) {
+    assert.equal(aviatorBetSchema.safeParse({ amount }).success, false, amount);
+  }
+});
+
 import { settleAviatorLossBet } from './aviator.settlement';
 
 function makeBet(): AviatorBet {
