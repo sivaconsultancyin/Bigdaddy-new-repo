@@ -16,6 +16,7 @@ import {
 } from '../../../shared/src/types';
 import { TokenRequestModal } from '../components/common/TokenRequestModal';
 import { ApiHealthPanel } from '../components/owner/ApiHealthPanel';
+import { AviatorEngineControl } from '../components/owner/AviatorEngineControl';
 import { CreateUserModal } from '../components/common/CreateUserModal';
 import { getFrontendGameModule } from '../games';
 import { MobileTab } from '../components/common/MobileBottomNav';
@@ -437,6 +438,10 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
     <div className={`w-full min-w-0 max-w-full overflow-x-clip px-3 py-2.5 space-y-3 ${isPlayer ? 'pb-6' : 'pb-24'} text-zinc-100`}>
       {isOwner && activeTab === 'api-health' ? (
         <ApiHealthPanel />
+      ) : null}
+
+      {isOwner && activeTab === 'engine' ? (
+        <AviatorEngineControl />
       ) : null}
 
       {/* Action Notification Banner */}
