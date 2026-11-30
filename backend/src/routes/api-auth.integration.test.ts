@@ -42,6 +42,40 @@ function bearer(user: User): string {
   return `Bearer ${AuthService.generateToken(user)}`;
 }
 
+
+test('Player referral stats only count registrations referred by the authenticated Player', async () => {
+  const referrer = fixtureUser(UserRole.PLAYER);
+  assert.ok(referrer.parentId, 'fixture Player must have an assigned Admin');
+  const suffix = `ref${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+  const createReferredPlayer = (label: string, referredBy: string | null) => db.createUser({
+    username: `${suffix}_${label}`,
+    email: `${suffix}_${label}@example.test`,
+    password: 'test-password-123',
+    role: UserRole.PLAYER,
+    parentId: referrer.parentId!,
+    referredBy,
+  });
+  createReferredPlayer('one', referrer.id);
+  createReferredPlayer('two', referrer.id);
+  createReferredPlayer('other', null);
+
+  await withApiServer(async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/auth/referral-stats`, {
+      headers: { authorization: bearer(referrer) },
+    });
+    assert.equal(response.status, 200);
+    const payload = await response.json() as { referralCode: string | null; totalReferrals: number };
+    assert.equal(payload.referralCode, referrer.referralCode);
+    assert.equal(payload.totalReferrals, 2);
+
+    const admin = fixtureUser(UserRole.ADMIN);
+    const forbidden = await fetch(`${baseUrl}/api/auth/referral-stats`, {
+      headers: { authorization: bearer(admin) },
+    });
+    assert.equal(forbidden.status, 403);
+  });
+});
+
 test('auth API rejects missing and invalid bearer tokens', async () => {
   await withApiServer(async (baseUrl) => {
     const missing = await fetch(`${baseUrl}/api/auth/me`);
