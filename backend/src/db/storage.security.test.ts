@@ -250,3 +250,47 @@ test('atomic wallet transfers accept positive rupee amounts with up to two paise
     (postgresStore as any).isReady = originals.isReady;
   }
 });
+
+
+test('leaderboard aggregates decimal rupee payouts exactly and returns rupee amounts', () => {
+  const engine = new StorageEngine();
+  const createdAt = '2026-11-30T00:00:00.000Z';
+  const player = {
+    id: 'leaderboard-player-decimal',
+    username: 'decimal_player',
+    email: 'decimal@example.test',
+    passwordHash: 'test-hash',
+    role: UserRole.PLAYER,
+    parentId: null,
+    createdAt,
+    updatedAt: createdAt,
+  };
+  const wallet = {
+    id: 'leaderboard-wallet-decimal',
+    userId: player.id,
+    walletType: 'PLAYER',
+    balance: '100.00',
+    reservedBalance: '0.00',
+    createdAt,
+    updatedAt: createdAt,
+  };
+  (engine as any).users = new Map([[player.id, player]]);
+  (engine as any).wallets = new Map([[wallet.id, wallet]]);
+  (engine as any).transactions = new Map([
+    ['win-1', {
+      id: 'win-1', type: 'BET_WIN_PAYOUT', amount: '10.50',
+      sourceWalletId: null, targetWalletId: wallet.id, status: 'COMPLETED',
+      idempotencyKey: 'win-1', createdAt,
+    }],
+    ['win-2', {
+      id: 'win-2', type: 'BET_WIN_PAYOUT', amount: '2.25',
+      sourceWalletId: null, targetWalletId: wallet.id, status: 'COMPLETED',
+      idempotencyKey: 'win-2', createdAt,
+    }],
+  ]);
+
+  const result = engine.getGlobalPlayerLeaderboard(player.id, 10);
+  assert.equal(result.entries[0]?.totalWinnings, '12.75');
+  assert.equal(result.entries[0]?.winCount, 2);
+  assert.equal(result.currentPlayerRank?.totalWinnings, '12.75');
+});
