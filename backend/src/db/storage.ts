@@ -31,6 +31,7 @@ import {
   GAMES_CATALOG,
 } from '../../../shared/src/constants';
 import { postgresStore, StorageSnapshot } from './postgres';
+import { toPaise, fromPaise } from '../../../shared/src/utils/money';
 
 interface StoredUser extends User {
   passwordHash: string;
@@ -708,19 +709,24 @@ export class StorageEngine {
   // --- TOKEN SUPPLY INVARIANT VERIFICATION ---
 
   public validateTokenSupplyInvariant(): boolean {
-    let totalSum = 0n;
+    // Wallet NUMERIC values are rupees. Compare exact paise integers so
+    // PostgreSQL strings such as "1000144.00" never reach BigInt directly.
+    let totalSumPaise = 0n;
     for (const wallet of this.wallets.values()) {
-      const b = BigInt(wallet.balance);
-      const r = BigInt(wallet.reservedBalance);
-      if (b < 0n || r < 0n) {
-        throw new Error(`Negative balance detected in wallet ${wallet.id}: balance=${b}, reserved=${r}`);
+      const balancePaise = toPaise(wallet.balance);
+      const reservedPaise = toPaise(wallet.reservedBalance);
+      if (balancePaise < 0n || reservedPaise < 0n) {
+        throw new Error(
+          `Negative balance detected in wallet ${wallet.id}: balance=${wallet.balance}, reserved=${wallet.reservedBalance}`
+        );
       }
-      totalSum += b + r;
+      totalSumPaise += balancePaise + reservedPaise;
     }
 
-    if (totalSum !== MAX_TOKEN_SUPPLY_BIGINT) {
+    const maxSupplyPaise = MAX_TOKEN_SUPPLY_BIGINT * 100n;
+    if (totalSumPaise !== maxSupplyPaise) {
       throw new Error(
-        `CRITICAL INVARIANT VIOLATION: Total tokens in circulation (${totalSum.toString()}) does not match MAX_TOKEN_SUPPLY (${MAX_TOKEN_SUPPLY})`
+        `CRITICAL INVARIANT VIOLATION: Total tokens in circulation (${fromPaise(totalSumPaise)} INR) does not match MAX_TOKEN_SUPPLY (${MAX_TOKEN_SUPPLY} INR)`
       );
     }
     return true;
@@ -733,29 +739,29 @@ export class StorageEngine {
     let escrow = 0n;
 
     for (const wallet of this.wallets.values()) {
-      const totalInWallet = BigInt(wallet.balance) + BigInt(wallet.reservedBalance);
+      const totalInWalletPaise = toPaise(wallet.balance) + toPaise(wallet.reservedBalance);
       if (wallet.walletType === WalletType.TREASURY) {
-        treasury += totalInWallet;
+        treasury += totalInWalletPaise;
       } else if (wallet.walletType === WalletType.GAME_POOL) {
-        gamePools += totalInWallet;
+        gamePools += totalInWalletPaise;
       } else if (wallet.walletType === WalletType.ESCROW) {
-        escrow += totalInWallet;
+        escrow += totalInWalletPaise;
       } else {
-        circulatingRoles += totalInWallet;
+        circulatingRoles += totalInWalletPaise;
       }
     }
 
-    const totalCalculated = treasury + gamePools + escrow + circulatingRoles;
-    const isValid = totalCalculated === MAX_TOKEN_SUPPLY_BIGINT;
+    const totalCalculatedPaise = treasury + gamePools + escrow + circulatingRoles;
+    const isValid = totalCalculatedPaise === MAX_TOKEN_SUPPLY_BIGINT * 100n;
 
     return {
       maxSupply: MAX_TOKEN_SUPPLY,
-      circulating: (circulatingRoles + gamePools + escrow).toString(),
-      treasuryBalance: treasury.toString(),
-      gamePoolsBalance: gamePools.toString(),
-      roleWalletsBalance: circulatingRoles.toString(),
-      escrowBalance: escrow.toString(),
-      totalCalculated: totalCalculated.toString(),
+      circulating: fromPaise(circulatingRoles + gamePools + escrow),
+      treasuryBalance: fromPaise(treasury),
+      gamePoolsBalance: fromPaise(gamePools),
+      roleWalletsBalance: fromPaise(circulatingRoles),
+      escrowBalance: fromPaise(escrow),
+      totalCalculated: fromPaise(totalCalculatedPaise),
       isSupplyValid: isValid,
     };
   }
