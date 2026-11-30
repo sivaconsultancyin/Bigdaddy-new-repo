@@ -41,10 +41,10 @@ export const PlayerHistoryPage: React.FC<Props> = ({ onBack }) => {
     try {
       let rows: HistoryRow[] = [];
       if (active === 'deposit') {
-        const result = await ApiClient.getTokenRequests();
+        const result = await ApiClient.getPlayerTokenRequests();
         rows = Array.isArray(result?.requests) ? result.requests : [];
       } else if (active === 'withdrawal') {
-        const result = await ApiClient.getWithdrawalRequests();
+        const result = await ApiClient.getPlayerWithdrawalRequests();
         rows = Array.isArray(result?.requests) ? result.requests : [];
       } else {
         const result = await ApiClient.getPlayerGameHistory(active);
