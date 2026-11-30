@@ -12,6 +12,7 @@ import { backendWalletService } from '../../services/wallet.service';
 import { settleAviatorLossBet } from './aviator.settlement';
 import { postgresStore, AviatorRoundRecord } from '../../db/postgres';
 import { DurableGameWorker } from '../durable-game-worker';
+import { generateRangeCrashPoint } from './aviator.distribution';
 
 export type AviatorEventListener = (event: string, data: any) => void;
 
@@ -21,6 +22,7 @@ interface InternalAviatorRound {
   status: RoundStatus;
   multiplier: number;
   crashMultiplier: number;
+  algorithmVersion: 'HMAC_V1' | 'RANGE_70_20_10_V1';
   waitingEndsAtMs: number | null;
   startedAtMs: number | null;
   crashedAtMs: number | null;
@@ -89,6 +91,7 @@ export class AviatorEngine {
       status: this.currentRound.status,
       multiplier: this.currentRound.multiplier,
       crashMultiplier: this.currentRound.crashMultiplier,
+      algorithmVersion: this.currentRound.algorithmVersion,
       waitingEndsAtMs: this.currentRound.waitingEndsAtMs,
       startedAtMs: this.currentRound.startedAtMs,
       crashedAtMs: this.currentRound.crashedAtMs,
@@ -111,6 +114,7 @@ export class AviatorEngine {
       status: record.status as RoundStatus,
       multiplier: record.multiplier,
       crashMultiplier: record.crashMultiplier,
+      algorithmVersion: record.algorithmVersion || 'HMAC_V1',
       waitingEndsAtMs: record.waitingEndsAtMs,
       startedAtMs: record.startedAtMs,
       crashedAtMs: record.crashedAtMs,
@@ -256,6 +260,16 @@ export class AviatorEngine {
     }
   }
 
+  public async resumeIfStopped(): Promise<void> {
+    if (this.currentRound.status === RoundStatus.SETTLED) {
+      await this.startWaitingPhase();
+    }
+  }
+
+  public getEngineAlgorithmVersion(): 'HMAC_V1' | 'RANGE_70_20_10_V1' {
+    return this.currentRound.algorithmVersion;
+  }
+
   public async shutdown(): Promise<void> {
     await this.durableWorker.stop();
   }
@@ -273,11 +287,13 @@ export class AviatorEngine {
     return Math.min(100.0, Math.max(1.01, Number(raw.toFixed(2))));
   }
 
-  private createNextRound(): InternalAviatorRound {
+  private createNextRound(algorithmVersion: 'HMAC_V1' | 'RANGE_70_20_10_V1' = 'HMAC_V1'): InternalAviatorRound {
     this.roundCount += 1;
     const serverSeed = crypto.randomBytes(32).toString('hex');
     const serverSeedHash = crypto.createHash('sha256').update(serverSeed).digest('hex');
-    const crashMultiplier = this.generateCrashPoint(serverSeed, this.roundCount);
+    const crashMultiplier = algorithmVersion === 'RANGE_70_20_10_V1'
+      ? generateRangeCrashPoint(serverSeed, this.roundCount)
+      : this.generateCrashPoint(serverSeed, this.roundCount);
 
     return {
       id: crypto.randomUUID(),
@@ -285,6 +301,7 @@ export class AviatorEngine {
       status: RoundStatus.WAITING,
       multiplier: 1.0,
       crashMultiplier,
+      algorithmVersion,
       waitingEndsAtMs: Date.now() + this.WAITING_DURATION_MS,
       startedAtMs: null,
       crashedAtMs: null,
@@ -349,7 +366,22 @@ export class AviatorEngine {
       this.lossSettlementRetryTimer = null;
     }
     this.finalizedCrashRoundId = null;
-    this.currentRound = this.createNextRound();
+    let algorithmVersion: 'HMAC_V1' | 'RANGE_70_20_10_V1' = 'HMAC_V1';
+    try {
+      if (postgresStore.isConfigured()) {
+        const config = await postgresStore.getAviatorEngineConfig();
+        if (config.activeEngine === 'NONE') {
+          this.emit('aviator:round_state', this.getPublicRoundState());
+          return;
+        }
+        algorithmVersion = config.activeEngine;
+      }
+    } catch (error) {
+      console.error('Aviator engine config unavailable; refusing to start an unconfigured round:', error);
+      this.schedulePersistenceRetry(() => this.startWaitingPhase(), 'engine-config');
+      return;
+    }
+    this.currentRound = this.createNextRound(algorithmVersion);
     this.roundPersisted = false;
     try {
       await this.persistCurrentRound();
