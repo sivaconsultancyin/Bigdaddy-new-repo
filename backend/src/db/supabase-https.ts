@@ -739,6 +739,30 @@ export class SupabaseHttpsStore {
     });
   }
 
+  public async fetchPlayerGameHistory(userId: string, gameId: string, gameCode: string, limit = 100): Promise<any[]> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const safeLimit = Math.min(200, Math.max(1, Math.floor(limit)));
+    if (gameCode === 'aviator') {
+      const rows = await this.request<any[]>('GET',
+        `aviator_bets?select=id,round_id,round_number,bet_amount,auto_cashout_multiplier,cashed_out_multiplier,win_amount,status,created_at,settled_at&user_id=eq.${encodeURIComponent(userId)}&order=created_at.desc&limit=${safeLimit}`);
+      return (Array.isArray(rows) ? rows : []).map((row: any) => ({
+        id: String(row.id), roundId: String(row.round_id), roundNumber: Number(row.round_number),
+        amount: String(row.bet_amount), autoCashoutMultiplier: row.auto_cashout_multiplier == null ? null : Number(row.auto_cashout_multiplier),
+        cashedOutMultiplier: row.cashed_out_multiplier == null ? null : Number(row.cashed_out_multiplier),
+        payout: String(row.win_amount ?? '0'), status: String(row.status),
+        createdAt: row.created_at, settledAt: row.settled_at ?? null, betData: {},
+      }));
+    }
+    const rows = await this.request<any[]>('GET',
+      `game_bets?select=id,round_id,amount,payout,status,bet_data,created_at,settled_at,round:game_rounds!inner(round_number,state)&user_id=eq.${encodeURIComponent(userId)}&game_id=eq.${encodeURIComponent(gameId)}&order=created_at.desc&limit=${safeLimit}`);
+    return (Array.isArray(rows) ? rows : []).map((row: any) => ({
+      id: String(row.id), roundId: String(row.round_id), roundNumber: Number(row.round?.round_number ?? 0),
+      amount: String(row.amount), payout: String(row.payout ?? '0'), status: String(row.status),
+      betData: row.bet_data ?? {}, roundResult: row.round?.state?.round ?? row.round?.state ?? {},
+      createdAt: row.created_at, settledAt: row.settled_at ?? null,
+    }));
+  }
+
   public async fetchDurableGameBets(roundId: string): Promise<any[]> {
     if (!this.isReady()) return [];
     const rows=await this.request<any[]>('GET',
