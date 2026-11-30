@@ -259,3 +259,57 @@ test('GET /wallet/my-wallet resolves the OWNER treasury through the wallet servi
     store.getWalletByUserId = originalGetWalletByUserId;
   }
 });
+
+
+test('referral registration assigns the new Player to the referring Player\'s Admin', async () => {
+  const referringPlayer = fixtureUser(UserRole.PLAYER);
+  assert.ok(referringPlayer.referralCode, 'seed Player must have a referral code');
+  assert.ok(referringPlayer.parentId, 'referring Player must have an assigned Admin');
+  const assignedAdmin = db.getUserById(referringPlayer.parentId);
+  assert.ok(assignedAdmin);
+  assert.equal(assignedAdmin.role, UserRole.ADMIN);
+
+  const suffix = `ref${Date.now().toString(36)}`;
+  await withApiServer(async (baseUrl) => {
+    const registration = await fetch(`${baseUrl}/api/auth/register-referral`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        username: `${suffix}_player`,
+        email: `${suffix}@example.test`,
+        password: 'test-password-123',
+        referralCode: referringPlayer.referralCode,
+      }),
+    });
+
+    assert.equal(registration.status, 201);
+    const payload = await registration.json() as { user: User; wallet: unknown };
+    assert.equal(payload.user.role, UserRole.PLAYER);
+    assert.equal(payload.user.parentId, assignedAdmin.id);
+    assert.equal(payload.user.referredBy, referringPlayer.id);
+    assert.ok(payload.wallet);
+
+    const adminUsersResponse = await fetch(`${baseUrl}/api/auth/users`, {
+      headers: { authorization: bearer(assignedAdmin) },
+    });
+    assert.equal(adminUsersResponse.status, 200);
+    const adminUsers = await adminUsersResponse.json() as { users: User[] };
+    assert.ok(adminUsers.users.some((user) => user.id === payload.user.id));
+  });
+});
+
+test('referral registration rejects an unknown referral code', async () => {
+  await withApiServer(async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/auth/register-referral`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        username: `badref_${Date.now().toString(36)}`,
+        email: `badref_${Date.now().toString(36)}@example.test`,
+        password: 'test-password-123',
+        referralCode: 'NOT-A-REAL-CODE',
+      }),
+    });
+    assert.equal(response.status, 400);
+  });
+});
