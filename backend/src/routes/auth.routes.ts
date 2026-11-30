@@ -48,6 +48,20 @@ authRouter.post('/register-referral', async (req, res: Response) => {
     return res.status(400).json({ error: 'Invalid or inactive referral code' });
   }
 
+  // A referral must belong to a real Player and point to that Player's
+  // currently assigned Admin. Never trust the stored referral mapping alone.
+  const referringPlayer = db.getUserById(referral.ownerUserId);
+  const assignedAdmin = db.getUserById(referral.adminId);
+  if (
+    !referringPlayer ||
+    referringPlayer.role !== UserRole.PLAYER ||
+    !assignedAdmin ||
+    assignedAdmin.role !== UserRole.ADMIN ||
+    referringPlayer.parentId !== assignedAdmin.id
+  ) {
+    return res.status(400).json({ error: 'Referral code is not linked to a valid Player and assigned Admin' });
+  }
+
   // Prevent duplicate username or email
   if (db.getUserByUsername(username)) {
     return res.status(409).json({ error: 'Username is already taken' });
