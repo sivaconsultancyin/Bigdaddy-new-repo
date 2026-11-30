@@ -1120,6 +1120,17 @@ export class StorageEngine {
     return this.referralCodes.get(code.toUpperCase());
   }
 
+  public getPlayerReferralStats(playerId: string): { referralCode: string | null; totalReferrals: number } {
+    const player = this.users.get(playerId);
+    if (!player || player.role !== UserRole.PLAYER) {
+      throw new Error('Only players can view referral statistics');
+    }
+    const totalReferrals = Array.from(this.users.values()).filter(
+      (candidate) => candidate.role === UserRole.PLAYER && candidate.referredBy === playerId
+    ).length;
+    return { referralCode: player.referralCode ?? null, totalReferrals };
+  }
+
   // --- HIERARCHY-BASED FILTERING ---
 
   public getAuthorizedUsers(requesterId: string): User[] {
