@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isPublicWebSocketOriginAllowed, toPlayerBets, toPublicBet, toPublicBets } from './public-bet.dto';
+import { isPublicWebSocketOriginAllowed, toPlayerBets, toPublicBet, toPublicBets, toPublicBetId } from './public-bet.dto';
 
 test('public bet projection keeps display fields and removes private identifiers and settlement metadata', () => {
   const result = toPublicBet({
@@ -17,6 +17,7 @@ test('public bet projection keeps display fields and removes private identifiers
   });
 
   assert.deepEqual(result, {
+    publicBetId: toPublicBetId('internal-bet-id'),
     username: 'player-name',
     type: 'dragon',
     amount: '250',
@@ -24,6 +25,8 @@ test('public bet projection keeps display fields and removes private identifiers
   });
   assert.equal('userId' in result, false);
   assert.equal('id' in result, false);
+  assert.equal(typeof result.publicBetId, 'string');
+  assert.notEqual(result.publicBetId, 'internal-bet-id');
   assert.equal('payout' in result, false);
 });
 
@@ -58,4 +61,12 @@ test('authenticated player bet projection retains only the requesting player pri
   ];
   assert.deepEqual(toPlayerBets(bets, 'player-1'), [bets[0]]);
   assert.equal(toPlayerBets(bets, 'unknown').length, 0);
+});
+
+
+test('public bet identifier is stable and does not expose the internal identifier', () => {
+  const first = toPublicBetId('bet-123');
+  assert.equal(first, toPublicBetId('bet-123'));
+  assert.notEqual(first, toPublicBetId('bet-456'));
+  assert.equal(first?.includes('bet-123'), false);
 });

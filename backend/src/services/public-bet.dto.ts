@@ -1,5 +1,13 @@
+import { createHash } from 'node:crypto';
+
 /** Public live-bet projection. Never serialize engine bet objects directly. */
 export type PublicBetInput = object;
+
+/** Stable opaque identifier for matching public snapshots with a bet response. */
+export function toPublicBetId(internalId: unknown): string | undefined {
+  if (typeof internalId !== 'string' || internalId.length === 0 || internalId.length > 128) return undefined;
+  return createHash('sha256').update(internalId).digest('hex');
+}
 
 const PUBLIC_BET_FIELDS = ['username', 'type', 'numbers', 'amount', 'betAmount'] as const;
 
@@ -8,9 +16,11 @@ const PUBLIC_BET_FIELDS = ['username', 'type', 'numbers', 'amount', 'betAmount']
  * In particular, userId, payout data, idempotency keys and arbitrary metadata
  * are deliberately excluded. Authenticated my-bets routes keep their own DTOs.
  */
-export function toPublicBet<T extends PublicBetInput>(bet: T): Partial<T> {
+export function toPublicBet<T extends PublicBetInput>(bet: T): Partial<T> & { publicBetId?: string } {
   const source = bet as Record<string, unknown>;
   const output: Record<string, unknown> = {};
+  const publicBetId = toPublicBetId(source.id);
+  if (publicBetId) output.publicBetId = publicBetId;
   for (const field of PUBLIC_BET_FIELDS) {
     const value = source[field];
     if (field === 'numbers' && Array.isArray(value)) {
@@ -19,10 +29,10 @@ export function toPublicBet<T extends PublicBetInput>(bet: T): Partial<T> {
       output[field] = value;
     }
   }
-  return output as unknown as Partial<T>;
+  return output as unknown as Partial<T> & { publicBetId?: string };
 }
 
-export function toPublicBets<T extends PublicBetInput>(bets: readonly T[]): Array<Partial<T>> {
+export function toPublicBets<T extends PublicBetInput>(bets: readonly T[]): Array<Partial<T> & { publicBetId?: string }> {
   return bets.map(toPublicBet);
 }
 

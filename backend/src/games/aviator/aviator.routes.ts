@@ -5,7 +5,7 @@ import { aviatorBetSchema, aviatorCashoutSchema } from '../../../../shared/src/s
 import { UserRole } from '../../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
 import { backendWalletService } from '../../services/wallet.service';
-import { toPublicBets } from '../../services/public-bet.dto';
+import { toPublicBetId, toPublicBets } from '../../services/public-bet.dto';
 
 export const aviatorRouter = Router();
 
@@ -66,7 +66,7 @@ aviatorRouter.post('/bet', authenticateJWT, async (req: AuthenticatedRequest, re
 
     const wallet = await backendWalletService.getWalletByUserId(user.id, user.role);
     return res.status(201).json({
-      bet,
+      bet: { ...bet, publicBetId: toPublicBetId(bet.id) },
       round: aviatorEngine.getPublicRoundState(),
       walletBalance: wallet?.balance ?? '0',
     });
