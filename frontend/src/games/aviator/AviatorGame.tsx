@@ -1,3 +1,4 @@
+import { formatINR } from '../../../../shared/src/utils/money';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useGameState } from '../../context/GameStateContext';
@@ -87,7 +88,7 @@ export const AviatorGame: React.FC<AviatorGameProps> = ({ onBackToLobby }) => {
         showResultNotice({
           id: `win-${latest.id}`,
           kind: 'win',
-          amount: Number(latest.winAmount || '0').toLocaleString(),
+          amount: formatINR(latest.winAmount || '0'),
           roundId: latest.roundId,
         });
         confetti({
@@ -142,7 +143,7 @@ export const AviatorGame: React.FC<AviatorGameProps> = ({ onBackToLobby }) => {
     showResultNotice({
       id: `loss-${roundState.id}`,
       kind: 'loss',
-      amount: totalLost.toLocaleString(),
+      amount: formatINR(totalLost),
       roundId: roundState.id,
     });
   }, [roundState.status, roundState.id, bet1, bet2, bets, showResultNotice]);
@@ -169,7 +170,7 @@ export const AviatorGame: React.FC<AviatorGameProps> = ({ onBackToLobby }) => {
       showResultNotice({
         id: `win-${bet.id}`,
         kind: 'win',
-        amount: Number(bet.winAmount || '0').toLocaleString(),
+        amount: formatINR(bet.winAmount || '0'),
         roundId: roundState.id || '',
       });
     }

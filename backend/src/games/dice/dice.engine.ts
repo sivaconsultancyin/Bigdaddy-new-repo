@@ -11,6 +11,7 @@ import { SYSTEM_WALLETS } from '../../../../shared/src/constants';
 import { backendWalletService } from '../../services/wallet.service';
 import { postgresStore } from '../../db/postgres';
 import { DurableGameWorker } from '../durable-game-worker';
+import { toPaise, fromPaise, multiplyRupees, subtractRupees } from '../../../../shared/src/utils/money';
 
 export interface DiceBetInput {
   type: string; // '1'..'10' | 'small' | 'big' | 'even' | 'odd'
@@ -147,12 +148,12 @@ export class DiceEngine {
       const ids=this.userBetsMap.get(bet.userId)||[];ids.push(bet.id);this.userBetsMap.set(bet.userId,ids);
     }
     this.currentRound.totalBetsCount=this.currentBets.size;
-    this.currentRound.totalBetAmount=Array.from(this.currentBets.values()).reduce((sum,bet)=>sum+BigInt(bet.amount),0n).toString();
+    this.currentRound.totalBetAmount=fromPaise(Array.from(this.currentBets.values()).reduce((sum,bet)=>sum+toPaise(bet.amount),0n));
     this.currentRound.numberBetsAmount={};
     for(const bet of this.currentBets.values()){
-      this.currentRound.numberBetsAmount[bet.type]=(
-        BigInt(this.currentRound.numberBetsAmount[bet.type]||'0')+BigInt(bet.amount)
-      ).toString();
+      this.currentRound.numberBetsAmount[bet.type]=fromPaise(
+        toPaise(this.currentRound.numberBetsAmount[bet.type]||'0')+toPaise(bet.amount)
+      );
     }
     if(latest.status==='WAITING'){
       this.currentRound.status=DiceRoundStatus.BETTING;
@@ -280,11 +281,8 @@ export class DiceEngine {
       bet.won = won;
 
       if (won) {
-        const betAmtNum = parseInt(bet.amount, 10);
-        const payoutNum = Math.floor(betAmtNum * multiplier);
-        const profitNum = payoutNum - betAmtNum;
-        bet.payout = payoutNum.toString();
-        bet.profit = profitNum.toString();
+        bet.payout = multiplyRupees(bet.amount, BigInt(Math.round(multiplier)));
+        bet.profit = subtractRupees(bet.payout, bet.amount);
 
         winners.push({
           username: bet.username,
@@ -399,11 +397,9 @@ export class DiceEngine {
       if (!this.isValidDiceMarket(market)) {
         throw new Error(`Unsupported Dice bet market: ${b.type}`);
       }
-      if (!/^\d+$/.test(String(b.amount))) {
-        throw new Error('Bet amount must be a positive integer');
-      }
-      const amt = BigInt(b.amount);
-      if (amt < 10n || amt > 100000n) {
+      let amt: bigint;
+      try { amt = toPaise(String(b.amount)); } catch { throw new Error('INVALID_BET_AMOUNT'); }
+      if (amt < 1000n || amt > 10000000n) {
         throw new Error('Each Dice bet must be between 10 and 100,000 tokens');
       }
       totalRequested += amt;
@@ -421,23 +417,23 @@ export class DiceEngine {
       let outcomePayout = 0n;
       for (const b of existingRealBets) {
         const mult = BigInt(this.getDiceMultiplier(b.type, rolled));
-        if (mult > 0n) outcomePayout += BigInt(b.amount) * mult;
+        if (mult > 0n) outcomePayout += toPaise(b.amount) * mult;
       }
       for (const b of params.bets) {
         const market = String(b.type).trim().toLowerCase();
         const mult = BigInt(this.getDiceMultiplier(market, rolled));
-        if (mult > 0n) outcomePayout += BigInt(b.amount) * mult;
+        if (mult > 0n) outcomePayout += toPaise(String(b.amount)) * mult;
       }
       if (outcomePayout > maxRoundPayout) {
         maxRoundPayout = outcomePayout;
       }
     }
 
-    if (BigInt(poolWallet.balance) + totalRequested < maxRoundPayout) {
+    if (toPaise(poolWallet.balance) + totalRequested < maxRoundPayout) {
       throw new Error('Dice Game Pool liquidity is currently low. Please contact Admin.');
     }
 
-    if (BigInt(userWallet.balance) < totalRequested) {
+    if (toPaise(userWallet.balance) < totalRequested) {
       throw new Error('Insufficient wallet balance to place bets');
     }
 
@@ -451,7 +447,7 @@ export class DiceEngine {
       return {
         id,gameId:'game-dice',roundId:this.currentRound.id,userId:params.userId,
         sourceWalletId:userWallet.id,escrowWalletId:SYSTEM_WALLETS.DICE_POOL,
-        amount:String(bet.amount),idempotencyKey:`DICE:${requestHash}:${index}`,
+        amount:fromPaise(toPaise(String(bet.amount))),idempotencyKey:`DICE:${requestHash}:${index}`,
         betData:{type:market,username:params.username},workerId:this.durableWorker.id,fencingToken,
       };
     });
@@ -467,7 +463,7 @@ export class DiceEngine {
         userId: params.userId,
         username: params.username,
         type: market,
-        amount: String(b.amount),
+        amount: fromPaise(toPaise(String(b.amount))),
         createdAt: new Date().toISOString(),
       };
 
@@ -475,14 +471,14 @@ export class DiceEngine {
       createdBets.push(roundBet);
 
       this.currentRound.totalBetsCount++;
-      this.currentRound.totalBetAmount = (
-        BigInt(this.currentRound.totalBetAmount) + BigInt(b.amount)
-      ).toString();
+      this.currentRound.totalBetAmount = fromPaise(
+        toPaise(this.currentRound.totalBetAmount) + toPaise(String(b.amount))
+      );
 
       const prevNumAmt = this.currentRound.numberBetsAmount[market] || '0';
-      this.currentRound.numberBetsAmount[market] = (
-        BigInt(prevNumAmt) + BigInt(b.amount)
-      ).toString();
+      this.currentRound.numberBetsAmount[market] = fromPaise(
+        toPaise(prevNumAmt) + toPaise(String(b.amount))
+      );
 
       const existing = this.userBetsMap.get(params.userId) || [];
       existing.push(betId);
