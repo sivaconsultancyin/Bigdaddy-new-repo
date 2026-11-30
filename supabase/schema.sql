@@ -157,6 +157,7 @@ CREATE TABLE IF NOT EXISTS token_requests (
   resolved_at TIMESTAMPTZ
 );
 
+CREATE INDEX IF NOT EXISTS idx_token_requests_transaction_id ON token_requests (transaction_id);
 CREATE INDEX IF NOT EXISTS idx_token_requests_approver ON token_requests (approver_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_token_requests_requester ON token_requests (requester_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_token_requests_status_created_at ON token_requests (status, created_at DESC);
@@ -183,6 +184,8 @@ CREATE TABLE IF NOT EXISTS withdrawal_requests (
   resolved_at TIMESTAMPTZ
 );
 
+CREATE INDEX IF NOT EXISTS idx_withdrawal_requests_lock_transaction_id ON withdrawal_requests (lock_transaction_id);
+CREATE INDEX IF NOT EXISTS idx_withdrawal_requests_transaction_id ON withdrawal_requests (transaction_id);
 CREATE INDEX IF NOT EXISTS idx_withdrawal_requests_approver ON withdrawal_requests (approver_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_withdrawal_requests_super_admin ON withdrawal_requests (super_admin_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_withdrawal_requests_requester ON withdrawal_requests (requester_id, created_at DESC);
