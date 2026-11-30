@@ -88,6 +88,7 @@ export class AviatorEngine {
     const round: AviatorRoundRecord = {
       id: this.currentRound.id,
       roundNumber: this.currentRound.roundNumber,
+      algorithmVersion: this.currentRound.algorithmVersion,
       status: this.currentRound.status,
       multiplier: this.currentRound.multiplier,
       crashMultiplier: this.currentRound.crashMultiplier,
@@ -388,10 +389,15 @@ export class AviatorEngine {
       this.activateWaitingRound();
     } catch (error) {
       console.error('Aviator waiting round persistence failed; betting remains disabled:', error);
-      this.schedulePersistenceRetry(async () => {
-        await this.persistCurrentRound();
-        this.activateWaitingRound();
-      }, 'waiting-round');
+      const reason = error instanceof Error ? error.message : String(error);
+      if (reason.includes('AVIATOR_ENGINE_CONFIG_CHANGED_RETRY')) {
+        this.schedulePersistenceRetry(() => this.startWaitingPhase(), 'engine-config-race');
+      } else {
+        this.schedulePersistenceRetry(async () => {
+          await this.persistCurrentRound();
+          this.activateWaitingRound();
+        }, 'waiting-round');
+      }
     }
   }
 
