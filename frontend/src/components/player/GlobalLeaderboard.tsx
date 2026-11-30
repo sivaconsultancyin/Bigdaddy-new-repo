@@ -17,10 +17,10 @@ import {
 } from '../../../../shared/src/types';
 
 function formatTokens(rawAmount: string): string {
-  const match = /^(-?)(\\d+)(?:\\.(\\d{1,2}))?$/.exec(String(rawAmount || '0').trim());
+  const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(String(rawAmount || '0').trim());
   if (!match) return '0.00';
   const [, sign, whole, fraction = ''] = match;
-  const grouped = whole.replace(/\\B(?=(\\d{3})+(?!\\d))/g, ',');
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   return `${sign}${grouped}.${fraction.padEnd(2, '0')}`;
 }
 
