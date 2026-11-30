@@ -1113,7 +1113,7 @@ class SupabasePostgresStore {
       `SELECT version FROM aviator_schema_version WHERE component = 'engine_switch' LIMIT 1`
     );
     if (Number(engineSwitch.rows[0]?.version || 0) < 1) {
-      throw new Error('AVIATOR_ENGINE_SWITCH_MIGRATION_REQUIRED: apply 202611300001_aviator_engine_switch.sql');
+      throw new Error('AVIATOR_ENGINE_SWITCH_MIGRATION_REQUIRED: apply 20261130165255_aviator_engine_switch.sql');
     }
   }
 
@@ -1123,7 +1123,7 @@ class SupabasePostgresStore {
       `SELECT active_engine, updated_by, updated_by_username, updated_at FROM public.aviator_engine_config WHERE id = 1 LIMIT 1`
     );
     const row = result.rows[0];
-    if (!row) throw new Error('AVIATOR_ENGINE_CONFIG_MISSING: apply 202611300001_aviator_engine_switch.sql');
+    if (!row) throw new Error('AVIATOR_ENGINE_CONFIG_MISSING: apply 20261130165255_aviator_engine_switch.sql');
     return {
       activeEngine: String(row.active_engine) as AviatorEngineConfig['activeEngine'],
       updatedBy: row.updated_by == null ? null : String(row.updated_by),
