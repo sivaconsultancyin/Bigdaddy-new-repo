@@ -99,7 +99,7 @@ export const updatePaymentDetailsSchema = z.object({
 });
 
 export const aviatorBetSchema = z.object({
-  amount: z.string().regex(/^[1-9]\d*$/, 'Bet amount must be a positive integer'),
+  amount: z.string().regex(/^(?=.*[1-9])(?:0|[1-9]\d*)(?:\.\d{1,2})?$/, 'Bet amount must be a positive amount with up to 2 decimal places'),
   autoCashoutMultiplier: z.number().min(1.01).max(1000).nullable().optional(),
 });
 
