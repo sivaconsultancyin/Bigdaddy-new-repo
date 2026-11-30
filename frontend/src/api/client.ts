@@ -495,6 +495,12 @@ export class ApiClient {
     };
   }
 
+  public static async getPlayerGameHistory(gameCode: 'aviator' | 'roulette' | 'dice' | 'dragon-tiger' | 'andar-bahar') {
+    return this.request<{ gameCode: string; entries: any[] }>(
+      `/games/${encodeURIComponent(gameCode)}/history?limit=100`
+    );
+  }
+
   public static async getLeaderboard(limit = 10): Promise<GlobalLeaderboardResponse> {
     return this.request<GlobalLeaderboardResponse>(`/games/leaderboard?limit=${encodeURIComponent(String(limit))}`);
   }
