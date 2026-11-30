@@ -3,7 +3,7 @@ import { Home, Coins, Users, Activity, Settings2, ArrowDownToLine, ArrowUpFromLi
 import { useAuth } from '../../context/AuthContext';
 import { UserRole } from '../../../../shared/src/types';
 
-export type MobileTab = 'dashboard' | 'games' | 'leaderboard' | 'wallet' | 'profile' | 'management' | 'game-pools' | 'api-health' | 'engine' | 'deposit' | 'withdrawal' | 'referral';
+export type MobileTab = 'dashboard' | 'games' | 'leaderboard' | 'wallet' | 'profile' | 'management' | 'game-pools' | 'api-health' | 'engine' | 'deposit' | 'withdrawal' | 'referral' | 'history';
 
 interface MobileBottomNavProps {
   activeTab: MobileTab;
