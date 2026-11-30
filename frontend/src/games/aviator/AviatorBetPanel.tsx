@@ -206,7 +206,7 @@ export const AviatorBetPanel: React.FC<AviatorBetPanelProps> = ({
   };
 
   const liveWinnings = activeBet
-    ? formatINR(multiplyRupeesByBps(activeBet.betAmount, BigInt(Math.max(0, Math.round(currentMultiplier * 100)))))
+    ? formatINR(multiplyRupeesByBps(activeBet.betAmount, BigInt(Math.max(0, Math.round(currentMultiplier * 10000)))))
     : formatINR('0');
 
   const adjustBet = (delta: number) => {
