@@ -36,6 +36,7 @@ import type {
   StorageSnapshot,
   StoredUserRecord,
   AviatorRoundRecord,
+  AviatorEngineConfig,
   DurableGameRoundRecord,
   DurableGameBetInput,
   DurableGameSettlementInput,
@@ -612,6 +613,34 @@ export class SupabaseHttpsStore {
     }
   }
 
+  public async getAviatorEngineConfig(): Promise<AviatorEngineConfig> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const rows = await this.request<any[]>('GET', 'aviator_engine_config?select=active_engine,updated_by,updated_by_username,updated_at&id=eq.1&limit=1');
+    const row = Array.isArray(rows) ? rows[0] : null;
+    if (!row) throw new Error('AVIATOR_ENGINE_CONFIG_MISSING: apply 202611300001_aviator_engine_switch.sql');
+    return {
+      activeEngine: String(row.active_engine) as AviatorEngineConfig['activeEngine'],
+      updatedBy: row.updated_by == null ? null : String(row.updated_by),
+      updatedByUsername: row.updated_by_username == null ? null : String(row.updated_by_username),
+      updatedAt: new Date(row.updated_at).toISOString(),
+    };
+  }
+
+  public async setAviatorEngineConfig(activeEngine: AviatorEngineConfig['activeEngine'], actorId: string, actorUsername: string): Promise<AviatorEngineConfig> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const row = await this.request<any>('POST', 'rpc/set_aviator_engine_config', {
+      body: { p_active_engine: activeEngine, p_actor_id: actorId, p_actor_username: actorUsername },
+    });
+    const config = Array.isArray(row) ? row[0] : row;
+    if (!config?.activeEngine) throw new Error('AVIATOR_ENGINE_CONFIG_INVALID_RESPONSE');
+    return {
+      activeEngine: config.activeEngine,
+      updatedBy: config.updatedBy ?? null,
+      updatedByUsername: config.updatedByUsername ?? null,
+      updatedAt: new Date(config.updatedAt).toISOString(),
+    };
+  }
+
   public async fetchLatestAviatorRound(): Promise<AviatorRoundRecord | null> {
     if (!this.isReady()) return null;
     const rows = await this.request<any[]>('GET', 'aviator_rounds?select=*&order=round_number.desc&limit=1');
@@ -620,6 +649,7 @@ export class SupabaseHttpsStore {
     return {
       id: String(row.id), roundNumber: Number(row.round_number), status: String(row.status),
       multiplier: Number(row.multiplier), crashMultiplier: Number(row.crash_multiplier),
+      algorithmVersion: String(row.algorithm_version || 'HMAC_V1') as AviatorRoundRecord['algorithmVersion'],
       waitingEndsAtMs: row.waiting_ends_at_ms == null ? null : Number(row.waiting_ends_at_ms),
       startedAtMs: row.started_at_ms == null ? null : Number(row.started_at_ms),
       crashedAtMs: row.crashed_at_ms == null ? null : Number(row.crashed_at_ms),
