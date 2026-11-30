@@ -17,13 +17,11 @@ import {
 } from '../../../../shared/src/types';
 
 function formatTokens(rawAmount: string): string {
-  try {
-    const val = BigInt(rawAmount || '0');
-    return val.toLocaleString('en-IN');
-  } catch {
-    const num = Number(rawAmount || 0);
-    return Number.isFinite(num) ? num.toLocaleString('en-IN') : '0';
-  }
+  const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(String(rawAmount || '0').trim());
+  if (!match) return '0.00';
+  const [, sign, whole, fraction = ''] = match;
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return `${sign}${grouped}.${fraction.padEnd(2, '0')}`;
 }
 
 const RankChangeIndicator: React.FC<{ entry: LeaderboardEntry }> = ({ entry }) => {

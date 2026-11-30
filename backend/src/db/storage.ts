@@ -1723,7 +1723,7 @@ export class StorageEngine {
       if (!entry) continue;
 
       try {
-        const amt = BigInt(tx.amount || '0');
+        const amt = toPaise(tx.amount || '0');
         if (amt > 0n) {
           entry.totalWinnings += amt;
           entry.winCount += 1;
@@ -1873,7 +1873,7 @@ export class StorageEngine {
       trend: item.trend,
       userId: item.userId,
       username: item.username,
-      totalWinnings: item.totalWinnings.toString(),
+      totalWinnings: fromPaise(item.totalWinnings),
       winCount: item.winCount,
       isCurrentUser: currentUserId ? item.userId === currentUserId : false,
     });
