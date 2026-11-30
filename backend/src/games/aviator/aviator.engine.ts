@@ -92,7 +92,6 @@ export class AviatorEngine {
       status: this.currentRound.status,
       multiplier: this.currentRound.multiplier,
       crashMultiplier: this.currentRound.crashMultiplier,
-      algorithmVersion: this.currentRound.algorithmVersion,
       waitingEndsAtMs: this.currentRound.waitingEndsAtMs,
       startedAtMs: this.currentRound.startedAtMs,
       crashedAtMs: this.currentRound.crashedAtMs,
