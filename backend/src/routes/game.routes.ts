@@ -1,5 +1,6 @@
 import { Router, Response } from 'express';
 import { db } from '../db/storage';
+import { postgresStore } from '../db/postgres';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { allocatePoolSchema } from '../../../shared/src/schemas';
 import { TransactionType, UserRole } from '../../../shared/src/types';
@@ -36,7 +37,7 @@ gameRouter.get(
   requireRole(UserRole.OWNER),
   async (_req: AuthenticatedRequest, res: Response) => {
     try {
-      const config = await db.getAviatorEngineConfig();
+      const config = await postgresStore.getAviatorEngineConfig();
       return res.json({ config, currentRoundAlgorithm: aviatorEngine.getEngineAlgorithmVersion() });
     } catch (err: any) {
       return res.status(503).json({ error: err.message || 'AVIATOR_ENGINE_CONFIG_UNAVAILABLE' });
@@ -54,7 +55,7 @@ gameRouter.post(
       return res.status(400).json({ error: 'INVALID_AVIATOR_ENGINE' });
     }
     try {
-      const config = await db.setAviatorEngineConfig(
+      const config = await postgresStore.setAviatorEngineConfig(
         activeEngine as 'HMAC_V1' | 'RANGE_70_20_10_V1' | 'NONE',
         req.user!.id,
         req.user!.username
