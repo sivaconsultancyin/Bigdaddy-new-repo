@@ -1,5 +1,5 @@
 import React from 'react';
-import { Gamepad2, Trophy, Gift } from 'lucide-react';
+import { Gamepad2, Trophy, Gift, History } from 'lucide-react';
 import { MobileTab } from '../common/MobileBottomNav';
 
 interface PlayerSideNavProps {
@@ -31,6 +31,12 @@ export const PlayerSideNav: React.FC<PlayerSideNavProps> = ({ activeTab, onSelec
       label: 'Referral',
       icon: Gift,
       isActive: activeTab === 'referral',
+    },
+    {
+      id: 'history',
+      label: 'History',
+      icon: History,
+      isActive: activeTab === 'history',
     },
   ];
 
