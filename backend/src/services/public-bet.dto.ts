@@ -1,5 +1,13 @@
+import { createHash } from 'node:crypto';
+
 /** Public live-bet projection. Never serialize engine bet objects directly. */
 export type PublicBetInput = object;
+
+/** Stable opaque identifier for matching public snapshots with a bet response. */
+export function toPublicBetId(internalId: unknown): string | undefined {
+  if (typeof internalId !== 'string' || internalId.length === 0 || internalId.length > 128) return undefined;
+  return createHash('sha256').update(internalId).digest('hex');
+}
 
 const PUBLIC_BET_FIELDS = ['username', 'type', 'numbers', 'amount', 'betAmount'] as const;
 
@@ -11,6 +19,8 @@ const PUBLIC_BET_FIELDS = ['username', 'type', 'numbers', 'amount', 'betAmount']
 export function toPublicBet<T extends PublicBetInput>(bet: T): Partial<T> {
   const source = bet as Record<string, unknown>;
   const output: Record<string, unknown> = {};
+  const publicBetId = toPublicBetId(source.id);
+  if (publicBetId) output.publicBetId = publicBetId;
   for (const field of PUBLIC_BET_FIELDS) {
     const value = source[field];
     if (field === 'numbers' && Array.isArray(value)) {
