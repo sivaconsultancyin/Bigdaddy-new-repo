@@ -150,14 +150,14 @@ export const AviatorBetsList: React.FC<AviatorBetsListProps> = ({
         {activeTab === 'all' ? (
           <>
             {/* Real authenticated player bets for current round */}
-            {bets.map((bet) => {
+            {bets.map((bet, index) => {
               const isWon = bet.status === BetStatus.WON;
               const isLost = bet.status === BetStatus.LOST;
               const isMine = user?.id === bet.userId;
 
               return (
                 <div
-                  key={bet.id}
+                  key={bet.id ?? `${roundId}:${bet.username}:${bet.betAmount}:${index}`}
                   className={`grid grid-cols-3 items-center px-2 py-1.5 rounded-lg text-[11px] border ${
                     isWon
                       ? 'bg-emerald-950/35 border-emerald-500/35 text-emerald-200'
