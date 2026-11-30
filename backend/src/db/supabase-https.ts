@@ -611,6 +611,13 @@ export class SupabaseHttpsStore {
     if (!Array.isArray(rows) || Number(rows[0]?.version || 0) < 1) {
       throw new Error('AVIATOR_DURABLE_RECOVERY_MIGRATION_REQUIRED: apply 202611270002_aviator_durable_recovery.sql');
     }
+    const engineSwitch = await this.request<any[]>(
+      'GET',
+      'aviator_schema_version?select=version&component=eq.engine_switch&limit=1'
+    );
+    if (!Array.isArray(engineSwitch) || Number(engineSwitch[0]?.version || 0) < 1) {
+      throw new Error('AVIATOR_ENGINE_SWITCH_MIGRATION_REQUIRED: apply 202611300001_aviator_engine_switch.sql');
+    }
   }
 
   public async getAviatorEngineConfig(): Promise<AviatorEngineConfig> {
