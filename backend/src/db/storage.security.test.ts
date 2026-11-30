@@ -201,3 +201,52 @@ test('Supabase HTTPS genesis writes break the circular game-wallet foreign key s
     if (oldKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY; else process.env.SUPABASE_SERVICE_ROLE_KEY = oldKey;
   }
 });
+
+
+test('atomic wallet transfers accept positive rupee amounts with up to two paise digits', async () => {
+  const originals = {
+    isConfigured: postgresStore.isConfigured,
+    isReady: postgresStore.isReady,
+  };
+
+  try {
+    (postgresStore as any).isConfigured = () => true;
+    (postgresStore as any).isReady = () => false;
+
+    const engine = new StorageEngine();
+    const acceptedAmounts = ['1', '10', '10.5', '10.50', '0.01'];
+    for (const amount of acceptedAmounts) {
+      await assert.rejects(
+        engine.executeTransferAtomic({
+          sourceWalletId: 'source-wallet',
+          targetWalletId: 'target-wallet',
+          amount,
+          type: 'BET' as any,
+          idempotencyKey: `decimal-transfer-${amount}`,
+          description: 'decimal transfer validation test',
+        }),
+        /WALLET_DATABASE_NOT_READY/,
+        `${amount} should pass amount validation and reach the persistent-store readiness check`,
+      );
+    }
+
+    const rejectedAmounts = ['0', '0.00', '-1', '1.001', '1e2', '.50', '01.00', '12345678901234567890123456789'];
+    for (const amount of rejectedAmounts) {
+      await assert.rejects(
+        engine.executeTransferAtomic({
+          sourceWalletId: 'source-wallet',
+          targetWalletId: 'target-wallet',
+          amount,
+          type: 'BET' as any,
+          idempotencyKey: `invalid-transfer-${amount}`,
+          description: 'invalid transfer validation test',
+        }),
+        /Transfer amount must be positive/,
+        `${amount} should be rejected before any wallet mutation`,
+      );
+    }
+  } finally {
+    (postgresStore as any).isConfigured = originals.isConfigured;
+    (postgresStore as any).isReady = originals.isReady;
+  }
+});
