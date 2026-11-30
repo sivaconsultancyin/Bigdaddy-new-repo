@@ -103,6 +103,8 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $function$
+DECLARE
+  v_active_engine TEXT;
 BEGIN
   IF p_round IS NULL OR p_round->>'id' IS NULL OR p_worker_id IS NULL OR p_fencing_token IS NULL
      OR COALESCE(p_round->>'algorithmVersion', 'HMAC_V1') NOT IN ('HMAC_V1', 'RANGE_70_20_10_V1') THEN
@@ -115,6 +117,19 @@ BEGIN
     FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'GAME_WORKER_FENCE_REJECTED' USING ERRCODE = 'P0001';
+  END IF;
+
+  -- A new round must match the currently selected engine. FOR SHARE makes
+  -- the config read linearizable with OWNER switches; existing rounds retain
+  -- their stored algorithm even after the global selection changes.
+  IF NOT EXISTS (SELECT 1 FROM public.aviator_rounds WHERE id = p_round->>'id') THEN
+    SELECT active_engine INTO v_active_engine
+    FROM public.aviator_engine_config
+    WHERE id = 1
+    FOR SHARE;
+    IF v_active_engine IS DISTINCT FROM p_round->>'algorithmVersion' THEN
+      RAISE EXCEPTION 'AVIATOR_ENGINE_CONFIG_CHANGED_RETRY' USING ERRCODE = 'P0001';
+    END IF;
   END IF;
 
   INSERT INTO public.aviator_rounds(
