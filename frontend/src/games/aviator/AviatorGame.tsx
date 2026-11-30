@@ -157,7 +157,14 @@ export const AviatorGame: React.FC<AviatorGameProps> = ({ onBackToLobby }) => {
   const handleBetPlaced = (bet: AviatorBet, panel: 1 | 2) => {
     if (panel === 1) setBet1(bet);
     else setBet2(bet);
-    setBets((prev) => [bet, ...prev.filter((b) => b.id !== bet.id)]);
+    setBets((prev) => [
+      bet,
+      ...prev.filter((existing) =>
+        bet.publicBetId
+          ? existing.publicBetId !== bet.publicBetId
+          : existing.id !== bet.id,
+      ),
+    ]);
   };
 
   const handleBetCashedOut = (bet: AviatorBet, panel: 1 | 2) => {
