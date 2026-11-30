@@ -285,6 +285,10 @@ export class ApiClient {
     return data;
   }
 
+  public static async getReferralStats(): Promise<{ referralCode: string | null; totalReferrals: number }> {
+    return this.request('/auth/referral-stats');
+  }
+
   public static async getUsers() {
     try {
       return await this.request('/auth/users');
