@@ -201,6 +201,16 @@ authRouter.get('/me', authenticateJWT, async (req: AuthenticatedRequest, res: Re
   return res.json({ user: safeUser, wallet });
 });
 
+// GET /api/auth/referral-stats
+// Players can only see the count associated with their own referral code.
+authRouter.get('/referral-stats', authenticateJWT, requireRole(UserRole.PLAYER), (req: AuthenticatedRequest, res: Response) => {
+  try {
+    return res.json(db.getPlayerReferralStats(req.user!.id));
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
+  }
+});
+
 // GET /api/auth/users
 // Returns users strictly partitioned by hierarchy
 authRouter.get('/users', authenticateJWT, (req: AuthenticatedRequest, res: Response) => {

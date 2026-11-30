@@ -13,6 +13,7 @@ const MobileDashboard = lazy(() => import('../frontend/src/pages/MobileDashboard
 const PlayerProfilePage = lazy(() => import('../frontend/src/pages/PlayerProfilePage').then((module) => ({ default: module.PlayerProfilePage })));
 const PlayerDepositPage = lazy(() => import('../frontend/src/pages/PlayerDepositPage').then((module) => ({ default: module.PlayerDepositPage })));
 const PlayerWithdrawalPage = lazy(() => import('../frontend/src/pages/PlayerWithdrawalPage').then((module) => ({ default: module.PlayerWithdrawalPage })));
+const PlayerReferralPage = lazy(() => import('../frontend/src/pages/PlayerReferralPage').then((module) => ({ default: module.PlayerReferralPage })));
 const Login = lazy(() => import('../frontend/src/pages/Login').then((module) => ({ default: module.Login })));
 
 const PageLoading: React.FC = () => (
@@ -87,6 +88,8 @@ const MainLayout: React.FC = () => {
             <Suspense fallback={<PageLoading />}>
             {isPlayer && activeTab === 'profile' ? (
               <PlayerProfilePage onBack={() => playerNavigate('games')} />
+            ) : isPlayer && activeTab === 'referral' ? (
+              <PlayerReferralPage onBack={() => playerNavigate('games')} />
             ) : isPlayer && activeTab === 'deposit' ? (
               <PlayerDepositPage onBack={() => playerNavigate('games')} onOpenRequest={() => setIsTokenRequestOpen(true)} />
             ) : isPlayer && activeTab === 'withdrawal' ? (
