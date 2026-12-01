@@ -111,7 +111,7 @@ BEGIN
     'canDistribute',v_players>0 AND v_pool.balance>=v_required
       AND EXTRACT(ISODOW FROM timezone('Asia/Kolkata',NOW()))=7,
     'isPayoutDay',EXTRACT(ISODOW FROM timezone('Asia/Kolkata',NOW()))=7,'tiers',v_tiers,
-    'payoutTimeZone','Asia/Kolkata','payoutWindow','Sunday 12:00 AM IST (Monday 00:00 IST)');
+    'payoutTimeZone','Asia/Kolkata','payoutWindow','Sunday 00:00–23:59 IST (Owner confirms manually)');
 END;
 $function$;
 
