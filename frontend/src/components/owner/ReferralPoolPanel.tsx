@@ -8,6 +8,12 @@ type ReferralPoolSummary = {
   waitingCommissionTotal: string;
   fundedCommissionTotal: string;
   paidCommissionTotal: string;
+  eligiblePlayers?: Array<{
+    playerId: string;
+    username: string;
+    commissionBalance: string;
+    readyCommissionCount: number;
+  }>;
 };
 
 export const ReferralPoolPanel: React.FC = () => {
@@ -105,6 +111,28 @@ export const ReferralPoolPanel: React.FC = () => {
           <span className="text-[9px] text-zinc-500">Total paid to players</span>
           <strong className="text-sm font-mono text-zinc-200">₹{money(summary?.paidCommissionTotal)}</strong>
         </div>
+      </div>
+
+      <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 space-y-2">
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] font-bold uppercase text-zinc-400">Players eligible for payout</span>
+          <strong className="text-xs text-emerald-300">{summary?.eligiblePlayers?.length ?? 0}</strong>
+        </div>
+        {summary?.eligiblePlayers?.length ? (
+          <div className="space-y-2">
+            {summary.eligiblePlayers.map((player) => (
+              <div key={player.playerId} className="flex items-center justify-between gap-3 border-t border-zinc-800 pt-2">
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-bold text-zinc-200">{player.username || player.playerId}</p>
+                  <p className="text-[9px] text-zinc-500">{player.readyCommissionCount} settled bet commission(s)</p>
+                </div>
+                <strong className="shrink-0 font-mono text-sm text-emerald-300">₹{money(player.commissionBalance)}</strong>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-[10px] text-zinc-500">No Player commission balances are ready yet.</p>
+        )}
       </div>
 
       <form onSubmit={handleAddFunds} className="space-y-2">
