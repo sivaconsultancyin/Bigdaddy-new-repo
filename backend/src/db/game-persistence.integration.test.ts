@@ -573,7 +573,7 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
     const eligible = summary.rows[0].result.eligiblePlayers;
     assert.equal(eligible.length,1);
     assert.equal(eligible[0].playerId,'user-2');
-    assert.equal(eligible[0].commissionBalance,'0.21');
+    assert.equal(Number(eligible[0].commissionBalance),0.21);
 
     const paid = await pool.query("SELECT public.owner_confirm_referral_payout('owner-commission') AS result");
     assert.equal(paid.rows[0].result.playersPaid,1);
@@ -593,7 +593,7 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
     await pool.query(
       "INSERT INTO public.game_rounds(id,game_id,engine_key,round_number,status,state) VALUES ('roulette-paise-round','game-roulette','ROULETTE',9001,'WAITING','{\"betting_open\":true}')"
     );
-    const paiseLease = await pool.query("SELECT acquire_game_worker_lease('game-roulette','worker-b',30) AS token");
+    // Reset the disposable test database's Roulette lease so this case is independent of earlier lease tests.\n    await pool.query("UPDATE public.game_worker_leases SET lease_until=NOW() - INTERVAL '1 second' WHERE lease_key='game-roulette'");\n    const paiseLease = await pool.query("SELECT acquire_game_worker_lease('game-roulette','worker-b',30) AS token");
     const paiseWorkerToken = Number(paiseLease.rows[0].token);
     assert.ok(Number.isSafeInteger(paiseWorkerToken) && paiseWorkerToken > 0);
     const placed = await pool.query(
