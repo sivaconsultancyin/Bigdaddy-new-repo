@@ -20,10 +20,10 @@ AS $function$
 DECLARE
   v_request public.token_requests%ROWTYPE;
   v_player public.users%ROWTYPE;
-  v_treasury public.wallets%ROWTYPE;
+  v_referral_pool public.wallets%ROWTYPE;
   v_player_wallet public.wallets%ROWTYPE;
   v_tx_id TEXT;
-  v_treasury_after NUMERIC(30,2);
+  v_referral_pool_after NUMERIC(30,2);
   v_player_after NUMERIC(30,2);
 BEGIN
   SELECT * INTO v_request
@@ -58,19 +58,19 @@ BEGIN
     RETURN jsonb_build_object('eligible',false,'credited',false,'reason','NOT_FIRST_DEPOSIT');
   END IF;
 
-  SELECT * INTO v_treasury FROM public.wallets
-  WHERE id='wallet-system-treasury'
+  SELECT * INTO v_referral_pool FROM public.wallets
+  WHERE id='wallet-system-referral-pool'
   FOR UPDATE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'TREASURY_WALLET_NOT_FOUND'; END IF;
+  IF NOT FOUND THEN RAISE EXCEPTION 'REFERRAL_POOL_WALLET_NOT_FOUND'; END IF;
   SELECT * INTO v_player_wallet FROM public.wallets
   WHERE user_id=v_player.id AND wallet_type='PLAYER'
   FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'PLAYER_WALLET_NOT_FOUND'; END IF;
-  IF v_treasury.balance < 1000.00 THEN RAISE EXCEPTION 'INSUFFICIENT_TREASURY_FOR_WELCOME_BONUS'; END IF;
+  IF v_referral_pool.balance < 1000.00 THEN RAISE EXCEPTION 'INSUFFICIENT_REFERRAL_POOL_FOR_WELCOME_BONUS'; END IF;
 
   v_tx_id := 'tx-'||gen_random_uuid()::text;
   UPDATE public.wallets SET balance=balance-1000.00,updated_at=NOW()
-    WHERE id=v_treasury.id RETURNING balance INTO v_treasury_after;
+    WHERE id=v_referral_pool.id RETURNING balance INTO v_referral_pool_after;
   UPDATE public.wallets SET balance=balance+1000.00,updated_at=NOW()
     WHERE id=v_player_wallet.id RETURNING balance INTO v_player_after;
 
@@ -78,14 +78,14 @@ BEGIN
     (id,idempotency_key,type,amount,source_wallet_id,target_wallet_id,status,metadata,created_at)
   VALUES
     (v_tx_id,'REFERRAL_WELCOME_BONUS:'||v_player.id,'REFERRAL_WELCOME_BONUS',
-     1000.00,v_treasury.id,v_player_wallet.id,'COMPLETED',
+     1000.00,v_referral_pool.id,v_player_wallet.id,'COMPLETED',
      jsonb_build_object('playerId',v_player.id,'depositRequestId',v_request.id,
        'registrationBonus',500.00,'firstDepositBonus',500.00),NOW());
 
   INSERT INTO public.ledger_entries(id,transaction_id,wallet_id,direction,amount,balance_after,description,timestamp)
   VALUES
-    ('led-'||gen_random_uuid()::text,v_tx_id,v_treasury.id,'DEBIT',1000.00,v_treasury_after,
-     'Referral welcome bonus (registration + first deposit)',NOW()),
+    ('led-'||gen_random_uuid()::text,v_tx_id,v_referral_pool.id,'DEBIT',1000.00,v_referral_pool_after,
+     'Referral pool welcome bonus (registration + first deposit)',NOW()),
     ('led-'||gen_random_uuid()::text,v_tx_id,v_player_wallet.id,'CREDIT',1000.00,v_player_after,
      'Referral welcome bonus: ₹500 registration + ₹500 first deposit',NOW());
 
