@@ -94,7 +94,7 @@ walletRouter.get('/tier-bonus-pool', authenticateJWT, requireRole(UserRole.OWNER
 
 walletRouter.post('/tier-bonus-pool', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res: Response) => {
   const amount = String(req.body?.amount ?? '').trim();
-  if (!/^(?:0|[1-9][0-9]{0,14})(?:\\.[0-9]{1,2})?$/.test(amount) || Number(amount) <= 0) {
+  if (!/^(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,2})?$/.test(amount) || Number(amount) <= 0) {
     return res.status(400).json({ error: 'Amount must be greater than zero with up to 2 decimal places' });
   }
   const idempotencyKey = req.header('Idempotency-Key')?.trim();
