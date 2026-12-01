@@ -90,7 +90,7 @@ tokenRequestRouter.post('/:id/approve', authenticateJWT, async (req: Authenticat
     });
 
     let welcomeBonus: any = null;
-    if (user.role !== UserRole.PLAYER && postgresStore.isConfigured()) {
+    if (postgresStore.isConfigured()) {
       try {
         welcomeBonus = await postgresStore.creditReferralWelcomeBonus(result.request.id);
       } catch (bonusError: any) {
