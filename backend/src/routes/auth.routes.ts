@@ -204,9 +204,13 @@ authRouter.get('/me', authenticateJWT, async (req: AuthenticatedRequest, res: Re
 
 // GET /api/auth/referral-stats
 // Players can only see the count associated with their own referral code.
-authRouter.get('/referral-stats', authenticateJWT, requireRole(UserRole.PLAYER), (req: AuthenticatedRequest, res: Response) => {
+authRouter.get('/referral-stats', authenticateJWT, requireRole(UserRole.PLAYER), async (req: AuthenticatedRequest, res: Response) => {
   try {
-    return res.json(db.getPlayerReferralStats(req.user!.id));
+    const stats = db.getPlayerReferralStats(req.user!.id);
+    const welcomeBonus = postgresStore.isConfigured()
+      ? await postgresStore.getReferralWelcomeBonusStatus(req.user!.id)
+      : { eligible: false, credited: false, amount: 0 };
+    return res.json({ ...stats, welcomeBonus });
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }

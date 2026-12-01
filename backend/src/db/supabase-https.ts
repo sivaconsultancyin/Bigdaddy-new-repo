@@ -566,6 +566,17 @@ export class SupabaseHttpsStore {
     });
   }
 
+  public async persistTokenRequestAndWait(request: TokenRequest): Promise<void> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    await this.writeQueue;
+    await this.upsertChunked(
+      'token_requests',
+      [toTokenRequestDbRow({ ...request })],
+      'id',
+      'merge-duplicates'
+    );
+  }
+
   public persistWithdrawalRequest(request: WithdrawalRequest) {
     const snapshot = { ...request };
     this.enqueue('withdrawal-request', async () => {
@@ -848,6 +859,18 @@ export class SupabaseHttpsStore {
   public async confirmReferralPayout(ownerId: string): Promise<any> {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
     const result = await this.request<any>('POST','rpc/owner_confirm_referral_payout',{body:{p_owner_id:ownerId}});
+    return Array.isArray(result) ? result[0] ?? {} : result ?? {};
+  }
+
+  public async creditReferralWelcomeBonus(requestId: string): Promise<any> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const result = await this.request<any>('POST','rpc/credit_referral_welcome_bonus',{body:{p_request_id:requestId}});
+    return Array.isArray(result) ? result[0] ?? {} : result ?? {};
+  }
+
+  public async getReferralWelcomeBonusStatus(playerId: string): Promise<any> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const result = await this.request<any>('POST','rpc/get_referral_welcome_bonus_status',{body:{p_player_id:playerId}});
     return Array.isArray(result) ? result[0] ?? {} : result ?? {};
   }
 
