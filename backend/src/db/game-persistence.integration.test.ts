@@ -593,7 +593,9 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
     await pool.query(
       "INSERT INTO public.game_rounds(id,game_id,engine_key,round_number,status,state) VALUES ('roulette-paise-round','game-roulette','ROULETTE',9001,'WAITING','{\"betting_open\":true}')"
     );
-    // Reset the disposable test database's Roulette lease so this case is independent of earlier lease tests.\n    await pool.query("UPDATE public.game_worker_leases SET lease_until=NOW() - INTERVAL '1 second' WHERE lease_key='game-roulette'");\n    const paiseLease = await pool.query("SELECT acquire_game_worker_lease('game-roulette','worker-b',30) AS token");
+    // Reset the disposable test database's Roulette lease so this case is independent of earlier lease tests.
+    await pool.query("UPDATE public.game_worker_leases SET lease_until=NOW() - INTERVAL '1 second' WHERE lease_key='game-roulette'");
+    const paiseLease = await pool.query("SELECT acquire_game_worker_lease('game-roulette','worker-b',30) AS token");
     const paiseWorkerToken = Number(paiseLease.rows[0].token);
     assert.ok(Number.isSafeInteger(paiseWorkerToken) && paiseWorkerToken > 0);
     const placed = await pool.query(
