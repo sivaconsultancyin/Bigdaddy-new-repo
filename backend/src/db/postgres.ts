@@ -1402,6 +1402,18 @@ class SupabasePostgresStore {
     return result.rows[0]?.result ?? {};
   }
 
+  public async creditReferralWelcomeBonus(requestId: string): Promise<any> {
+    if (!this.isReady()) throw new Error('DATABASE_NOT_READY');
+    const result = await this.getPool().query('SELECT public.credit_referral_welcome_bonus($1) AS result',[requestId]);
+    return result.rows[0]?.result ?? {};
+  }
+
+  public async getReferralWelcomeBonusStatus(playerId: string): Promise<any> {
+    if (!this.isReady()) throw new Error('DATABASE_NOT_READY');
+    const result = await this.getPool().query('SELECT public.get_referral_welcome_bonus_status($1) AS result',[playerId]);
+    return result.rows[0]?.result ?? {};
+  }
+
   public async getPlayerReferralCommissionStats(userId: string): Promise<any> {
     if (!this.isReady()) throw new Error('DATABASE_NOT_READY');
     const result = await this.getPool().query(
@@ -1655,6 +1667,13 @@ class UnifiedSupabaseStore {
   }
   public async confirmReferralPayout(ownerId: string): Promise<any> {
     return this.useHttps() ? this.httpsStore.confirmReferralPayout(ownerId) : this.pgStore.confirmReferralPayout(ownerId);
+  }
+
+  public async creditReferralWelcomeBonus(requestId: string): Promise<any> {
+    return this.useHttps() ? this.httpsStore.creditReferralWelcomeBonus(requestId) : this.pgStore.creditReferralWelcomeBonus(requestId);
+  }
+  public async getReferralWelcomeBonusStatus(playerId: string): Promise<any> {
+    return this.useHttps() ? this.httpsStore.getReferralWelcomeBonusStatus(playerId) : this.pgStore.getReferralWelcomeBonusStatus(playerId);
   }
 
   public async getPlayerReferralCommissionStats(userId: string): Promise<any> {
