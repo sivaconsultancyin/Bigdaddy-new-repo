@@ -139,3 +139,111 @@ REVOKE ALL ON FUNCTION public.credit_referral_welcome_bonus(TEXT) FROM PUBLIC,an
 REVOKE ALL ON FUNCTION public.get_referral_welcome_bonus_status(TEXT) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.credit_referral_welcome_bonus(TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.get_referral_welcome_bonus_status(TEXT) TO service_role;
+
+
+-- Retry eligible welcome bonuses after the Owner adds funds to the Referral Pool.
+-- This runs inside the same transaction as pool funding; no scheduler is required.
+CREATE OR REPLACE FUNCTION public.process_pending_referral_welcome_bonuses()
+RETURNS INTEGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp
+AS $function$
+DECLARE
+  v_request_id TEXT;
+  v_pool_balance NUMERIC(30,2);
+  v_processed INTEGER := 0;
+BEGIN
+  SELECT balance INTO v_pool_balance
+  FROM public.wallets
+  WHERE id='wallet-system-referral-pool'
+  FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'REFERRAL_POOL_WALLET_NOT_FOUND'; END IF;
+
+  FOR v_request_id IN
+    SELECT first_deposit.id
+    FROM public.token_requests first_deposit
+    JOIN public.users u ON u.id=first_deposit.requester_id
+    WHERE u.role='PLAYER' AND u.referred_by IS NOT NULL
+      AND first_deposit.status='APPROVED'
+      AND first_deposit.amount>=1000.00
+      AND NOT EXISTS (
+        SELECT 1 FROM public.token_requests earlier
+        WHERE earlier.requester_id=first_deposit.requester_id
+          AND earlier.status='APPROVED'
+          AND earlier.created_at < first_deposit.created_at
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM public.referral_welcome_bonuses b
+        WHERE b.player_user_id=first_deposit.requester_id
+      )
+    ORDER BY first_deposit.created_at,first_deposit.id
+  LOOP
+    SELECT balance INTO v_pool_balance
+    FROM public.wallets WHERE id='wallet-system-referral-pool';
+    EXIT WHEN v_pool_balance < 1000.00;
+    PERFORM public.credit_referral_welcome_bonus(v_request_id);
+    v_processed := v_processed + 1;
+  END LOOP;
+  RETURN v_processed;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.process_pending_referral_welcome_bonuses() FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.process_pending_referral_welcome_bonuses() TO service_role;
+
+-- Extend the Owner's existing funding operation: after commission allocations,
+-- retry pending first-deposit welcome bonuses from the newly funded pool balance.
+CREATE OR REPLACE FUNCTION public.owner_allocate_referral_pool(
+  p_amount NUMERIC,p_idempotency_key TEXT,p_owner_id TEXT
+) RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp
+AS $function$
+DECLARE
+  v_owner public.users%ROWTYPE;
+  v_treasury public.wallets%ROWTYPE;
+  v_pool public.wallets%ROWTYPE;
+  v_existing public.wallet_transactions%ROWTYPE;
+  v_amount NUMERIC(30,2);
+  v_tx_id TEXT := 'tx-'||gen_random_uuid()::text;
+  v_welcome_bonuses_processed INTEGER := 0;
+BEGIN
+  IF p_amount IS NULL OR p_amount<=0 OR p_amount>=1e30 OR p_idempotency_key IS NULL
+     OR length(btrim(p_idempotency_key))=0 OR length(p_idempotency_key)>200 THEN
+    RAISE EXCEPTION 'INVALID_REFERRAL_POOL_ALLOCATION';
+  END IF;
+  SELECT * INTO v_owner FROM public.users WHERE id=p_owner_id AND role='OWNER';
+  IF NOT FOUND THEN RAISE EXCEPTION 'OWNER_ONLY'; END IF;
+  v_amount:=round(p_amount,2);
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_idempotency_key,0));
+  SELECT * INTO v_existing FROM public.wallet_transactions WHERE idempotency_key=p_idempotency_key;
+  IF FOUND THEN
+    IF v_existing.type<>'REFERRAL_POOL_ALLOCATION' OR v_existing.amount<>v_amount THEN
+      RAISE EXCEPTION 'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST';
+    END IF;
+    SELECT * INTO v_pool FROM public.wallets WHERE id='wallet-system-referral-pool';
+    RETURN jsonb_build_object('duplicate',true,'transaction',to_jsonb(v_existing),'poolBalance',v_pool.balance);
+  END IF;
+  PERFORM 1 FROM public.wallets WHERE id IN ('wallet-system-treasury','wallet-system-referral-pool') ORDER BY id FOR UPDATE;
+  SELECT * INTO v_treasury FROM public.wallets WHERE id='wallet-system-treasury';
+  SELECT * INTO v_pool FROM public.wallets WHERE id='wallet-system-referral-pool';
+  IF v_treasury.id IS NULL OR v_pool.id IS NULL THEN RAISE EXCEPTION 'REFERRAL_POOL_WALLETS_MISSING'; END IF;
+  IF v_treasury.balance<v_amount THEN RAISE EXCEPTION 'INSUFFICIENT_TREASURY_FUNDS'; END IF;
+  UPDATE public.wallets SET balance=balance-v_amount,updated_at=NOW()
+    WHERE id=v_treasury.id RETURNING * INTO v_treasury;
+  UPDATE public.wallets SET balance=balance+v_amount,updated_at=NOW()
+    WHERE id=v_pool.id RETURNING * INTO v_pool;
+  INSERT INTO public.wallet_transactions
+    (id,idempotency_key,type,amount,source_wallet_id,target_wallet_id,status,metadata,created_at)
+  VALUES(v_tx_id,p_idempotency_key,'REFERRAL_POOL_ALLOCATION',v_amount,v_treasury.id,v_pool.id,'COMPLETED',
+    jsonb_build_object('ownerId',p_owner_id),NOW()) RETURNING * INTO v_existing;
+  INSERT INTO public.ledger_entries
+    (id,transaction_id,wallet_id,direction,amount,balance_after,description,timestamp)
+  VALUES
+    ('led-'||gen_random_uuid()::text,v_tx_id,v_treasury.id,'DEBIT',v_amount,v_treasury.balance,'Owner allocated funds to Referral Pool',NOW()),
+    ('led-'||gen_random_uuid()::text,v_tx_id,v_pool.id,'CREDIT',v_amount,v_pool.balance,'Referral Pool funding',NOW());
+  PERFORM public.fund_waiting_referral_commissions();
+  v_welcome_bonuses_processed := public.process_pending_referral_welcome_bonuses();
+  RETURN jsonb_build_object('duplicate',false,'transaction',to_jsonb(v_existing),
+    'poolBalance',(SELECT balance FROM public.wallets WHERE id='wallet-system-referral-pool'),
+    'welcomeBonusesProcessed',v_welcome_bonuses_processed);
+END;
+$function$;
