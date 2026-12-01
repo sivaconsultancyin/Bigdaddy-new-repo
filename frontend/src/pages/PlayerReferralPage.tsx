@@ -10,14 +10,19 @@ export const PlayerReferralPage: React.FC<Props> = ({ onBack }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [commission, setCommission] = useState<any>(null);
 
   const loadStats = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const stats = await ApiClient.getReferralStats();
+      const [stats, commissionStats] = await Promise.all([
+        ApiClient.getReferralStats(),
+        ApiClient.getReferralCommissionStats().catch(() => null),
+      ]);
       setReferralCode(stats.referralCode);
       setTotalReferrals(Number.isFinite(Number(stats.totalReferrals)) ? Number(stats.totalReferrals) : 0);
+      setCommission(commissionStats);
     } catch (err: any) {
       setError(err?.message || 'Could not load referral details.');
     } finally {
@@ -105,7 +110,23 @@ export const PlayerReferralPage: React.FC<Props> = ({ onBack }) => {
           <span className="pb-1 text-sm text-zinc-400">Players</span>
         </div>
         <p className="mt-2 text-xs text-zinc-500">Count updates from successful registrations using your referral code.</p>
-        {error && <p role="alert" className="mt-3 rounded-lg border border-rose-500/20 bg-rose-500/10 p-2 text-xs text-rose-300">{error}</p>}
+        <section className="rounded-2xl border border-amber-500/25 bg-zinc-900/80 p-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-bold text-amber-200">Referral Commission</h2>
+          <span className="text-[10px] font-bold text-amber-300">2% per settled bet</span>
+        </div>
+        <div className="mt-3">
+          <p className="text-[10px] uppercase tracking-wider text-zinc-500">Pending commission balance</p>
+          <p className="text-3xl font-black font-mono text-amber-300">₹{Number(commission?.commissionBalance || 0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}</p>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+          <div className="rounded-lg bg-zinc-950/70 p-2"><span className="block text-zinc-500">Waiting for pool funds</span><strong className="font-mono text-rose-300">₹{Number(commission?.waitingPoolTotal || 0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}</strong></div>
+          <div className="rounded-lg bg-zinc-950/70 p-2"><span className="block text-zinc-500">Total paid</span><strong className="font-mono text-emerald-300">₹{Number(commission?.totalPaid || 0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}</strong></div>
+        </div>
+        <p className="mt-2 text-[10px] text-zinc-500">Commission is credited after a referred player's bet settles as WIN or LOSS. Funded commission moves to your main wallet at 12:00 AM IST. Cancelled bets are excluded.</p>
+      </section>
+
+      {error && <p role="alert" className="mt-3 rounded-lg border border-rose-500/20 bg-rose-500/10 p-2 text-xs text-rose-300">{error}</p>}
       </section>
     </div>
   );
