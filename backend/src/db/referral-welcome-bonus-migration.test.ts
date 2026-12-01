@@ -29,6 +29,8 @@ test('welcome bonus status RPC is read-only and never credits a wallet', () => {
   assert.match(statusFunction, /pending',NOT v_credited/i);
   assert.doesNotMatch(statusFunction, /credit_referral_welcome_bonus\s*\(/i);
   assert.doesNotMatch(statusFunction, /UPDATE public\.wallets/i);
+  assert.match(statusFunction, /ORDER BY created_at,id[\s\S]*?LIMIT 1/i);
+  assert.match(statusFunction, /disqualified'[\s\S]*?first_approved_deposit_amount[\s\S]*?< 1000\.00/i);
 });
 
 test('approved deposit is persisted before the welcome bonus RPC is called', async () => {
