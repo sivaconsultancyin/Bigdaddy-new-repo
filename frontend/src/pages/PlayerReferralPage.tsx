@@ -123,7 +123,7 @@ export const PlayerReferralPage: React.FC<Props> = ({ onBack }) => {
           <div className="rounded-lg bg-zinc-950/70 p-2"><span className="block text-zinc-500">Waiting for pool funds</span><strong className="font-mono text-rose-300">₹{Number(commission?.waitingPoolTotal || 0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}</strong></div>
           <div className="rounded-lg bg-zinc-950/70 p-2"><span className="block text-zinc-500">Total paid</span><strong className="font-mono text-emerald-300">₹{Number(commission?.totalPaid || 0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}</strong></div>
         </div>
-        <p className="mt-2 text-[10px] text-zinc-500">Commission is credited after a referred player's bet settles as WIN or LOSS. Funded commission moves to your main wallet at 12:00 AM IST. Cancelled bets are excluded.</p>
+        <p className="mt-2 text-[10px] text-zinc-500">Commission is credited after a referred player's bet settles as WIN or LOSS. Funded commission moves to your main wallet after Owner confirms the payout. Cancelled bets are excluded.</p>
       </section>
 
       {error && <p role="alert" className="mt-3 rounded-lg border border-rose-500/20 bg-rose-500/10 p-2 text-xs text-rose-300">{error}</p>}
