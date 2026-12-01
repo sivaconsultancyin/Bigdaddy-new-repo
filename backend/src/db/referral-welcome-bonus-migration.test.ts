@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { test } from 'node:test';
+
+const migration = await readFile(resolve(process.cwd(), 'supabase/migrations/20261201133000_referral_first_deposit_welcome_bonus.sql'), 'utf8');
+
+test('referral welcome bonus is exactly ₹1,000 and only after a successful first deposit of ₹1,000+', () => {
+  assert.match(migration, /v_request\.status\s*<>\s*'APPROVED'/i);
+  assert.match(migration, /v_request\.amount\s*<\s*1000\.00/i);
+  assert.match(migration, /v_player\.referred_by\s+IS\s+NULL/i);
+  assert.match(migration, /status='APPROVED'[\s\S]*id<>v_request\.id[\s\S]*created_at\s*<\s*v_request\.created_at/i);
+  assert.match(migration, /DEFAULT\s+1000\.00/i);
+  assert.match(migration, /registrationBonus',500\.00/i);
+  assert.match(migration, /firstDepositBonus',500\.00/i);
+});
+
+test('welcome bonus is idempotent per referred player and recorded in wallet ledger', () => {
+  assert.match(migration, /player_user_id\s+TEXT\s+PRIMARY\s+KEY/i);
+  assert.match(migration, /REFERRAL_WELCOME_BONUS:'\|\|v_player\.id/i);
+  assert.match(migration, /INSERT INTO public\.wallet_transactions/i);
+  assert.match(migration, /INSERT INTO public\.ledger_entries/i);
+  assert.match(migration, /pg_advisory_xact_lock/i);
+});
