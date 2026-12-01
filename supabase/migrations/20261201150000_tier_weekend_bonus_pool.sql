@@ -67,6 +67,7 @@ DECLARE
   v_tiers JSONB;
   v_required NUMERIC(30,2);
   v_players INTEGER;
+  v_week DATE := date_trunc('week', timezone('Asia/Kolkata',NOW()))::date;
 BEGIN
   SELECT * INTO v_pool FROM public.wallets WHERE id='wallet-system-tier-bonus-pool';
   IF NOT FOUND THEN RAISE EXCEPTION 'TIER_BONUS_POOL_NOT_INITIALIZED'; END IF;
@@ -90,6 +91,10 @@ BEGIN
       WHEN 4 THEN 300 WHEN 5 THEN 500 WHEN 6 THEN 750 WHEN 7 THEN 1000
       WHEN 8 THEN 1500 WHEN 9 THEN 2000 WHEN 10 THEN 3000 ELSE 0 END::NUMERIC(30,2) AS bonus
     FROM tiered
+    WHERE NOT EXISTS (
+      SELECT 1 FROM public.tier_bonus_distributions d
+      WHERE d.payout_week=v_week AND d.player_user_id=tiered.id
+    )
   )
   SELECT COALESCE(SUM(bonus),0),COUNT(*) FILTER (WHERE tier>0),
     COALESCE(jsonb_agg(jsonb_build_object('tier',tier,'playerCount',player_count,
