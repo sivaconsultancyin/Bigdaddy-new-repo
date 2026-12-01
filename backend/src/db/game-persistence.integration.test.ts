@@ -577,7 +577,7 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
 
     const paid = await pool.query("SELECT public.owner_confirm_referral_payout('owner-commission') AS result");
     assert.equal(paid.rows[0].result.playersPaid,1);
-    assert.equal(paid.rows[0].result.totalPaid,'0.21');
+    assert.equal(Number(paid.rows[0].result.totalPaid),0.21);
     const referrerWalletAfter = (await pool.query("SELECT balance::text FROM public.wallets WHERE id='player-2'")).rows[0].balance;
     assert.equal(referrerWalletAfter,(Number(referrerWalletBefore)+0.21).toFixed(2));
     assert.equal((await pool.query("SELECT balance::text FROM public.referral_commission_accounts WHERE referrer_user_id='user-2'")).rows[0].balance,'0.00');
