@@ -99,7 +99,7 @@ BEGIN
       WHEN deposit_total>=640000 THEN 9 WHEN deposit_total>=320000 THEN 8
       WHEN deposit_total>=160000 THEN 7 WHEN deposit_total>=80000 THEN 6
       WHEN deposit_total>=40000 THEN 5 WHEN deposit_total>=20000 THEN 4
-      WHEN deposit_total>=10000 THEN 3 WHEN deposit_total>=5000 THEN 2 ELSE 0 END AS tier
+      WHEN deposit_total>=10000 THEN 3 WHEN deposit_total>=5000 THEN 2 ELSE 1 END AS tier
     FROM totals
   ), priced AS (
     SELECT *, CASE tier WHEN 2 THEN 50 WHEN 3 THEN 100 WHEN 4 THEN 200
@@ -111,10 +111,10 @@ BEGIN
       WHERE d.payout_week=v_week AND d.player_user_id=tiered.id
     )
   )
-  SELECT COALESCE(SUM(bonus),0),COALESCE(SUM(player_count) FILTER (WHERE tier>0),0)::INTEGER,
+  SELECT COALESCE(SUM(bonus),0),COALESCE(SUM(player_count) FILTER (WHERE tier>=2),0)::INTEGER,
     COALESCE(jsonb_agg(jsonb_build_object('tier',tier,'playerCount',player_count,
       'bonusPerPlayer',bonus_per_player,'totalBonus',total_bonus)
-      ORDER BY tier) FILTER (WHERE tier>0),'[]'::jsonb)
+      ORDER BY tier) FILTER (WHERE tier>=1),'[]'::jsonb)
   INTO v_required,v_players,v_tiers
   FROM (
     SELECT tier,COUNT(*)::INTEGER AS player_count,
@@ -227,11 +227,11 @@ BEGIN
       WHEN v_player.deposit_total>=640000 THEN 9 WHEN v_player.deposit_total>=320000 THEN 8
       WHEN v_player.deposit_total>=160000 THEN 7 WHEN v_player.deposit_total>=80000 THEN 6
       WHEN v_player.deposit_total>=40000 THEN 5 WHEN v_player.deposit_total>=20000 THEN 4
-      WHEN v_player.deposit_total>=10000 THEN 3 WHEN v_player.deposit_total>=5000 THEN 2 ELSE 0 END;
+      WHEN v_player.deposit_total>=10000 THEN 3 WHEN v_player.deposit_total>=5000 THEN 2 ELSE 1 END;
     v_bonus := CASE v_tier WHEN 2 THEN 50 WHEN 3 THEN 100 WHEN 4 THEN 200
       WHEN 5 THEN 300 WHEN 6 THEN 500 WHEN 7 THEN 750 WHEN 8 THEN 1000
       WHEN 9 THEN 1500 WHEN 10 THEN 2000 WHEN 11 THEN 3000 ELSE 0 END;
-    IF v_tier=0 OR v_bonus=0 OR EXISTS (
+    IF v_tier<2 OR v_bonus=0 OR EXISTS (
       SELECT 1 FROM public.tier_bonus_distributions
       WHERE payout_week=v_week AND player_user_id=v_player.id
     ) THEN CONTINUE; END IF;
@@ -261,7 +261,7 @@ BEGIN
     v_bonus := CASE v_tier WHEN 2 THEN 50 WHEN 3 THEN 100 WHEN 4 THEN 200
       WHEN 5 THEN 300 WHEN 6 THEN 500 WHEN 7 THEN 750 WHEN 8 THEN 1000
       WHEN 9 THEN 1500 WHEN 10 THEN 2000 WHEN 11 THEN 3000 ELSE 0 END;
-    IF v_tier=0 OR v_bonus=0 THEN CONTINUE; END IF;
+    IF v_tier<2 OR v_bonus=0 THEN CONTINUE; END IF;
     IF EXISTS (SELECT 1 FROM public.tier_bonus_distributions
       WHERE payout_week=v_week AND player_user_id=v_player.id) THEN CONTINUE; END IF;
     SELECT * INTO v_wallet FROM public.wallets WHERE user_id=v_player.id FOR UPDATE;
