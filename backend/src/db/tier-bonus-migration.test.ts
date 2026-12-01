@@ -8,10 +8,10 @@ const sql = fs.readFileSync(migrationPath, 'utf8');
 
 test('Tier bonus migration defines the agreed lifetime deposit thresholds and bonuses', () => {
   for (const threshold of ['5000','10000','20000','40000','80000','160000','320000','640000','1280000','2000000']) {
-    assert.match(sql, new RegExp('\\\\b' + threshold + '\\\\b'));
+    assert.match(sql, new RegExp('\\b' + threshold + '\\b'));
   }
   for (const bonus of ['50','100','200','300','500','750','1000','1500','2000','3000']) {
-    assert.match(sql, new RegExp('\\\\b' + bonus + '\\\\b'));
+    assert.match(sql, new RegExp('\\b' + bonus + '\\b'));
   }
   assert.match(sql, /requester_role='PLAYER' AND status='APPROVED'/);
 });
