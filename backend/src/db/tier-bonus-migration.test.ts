@@ -44,6 +44,9 @@ test('Sunday distribution includes all eligible players and reports the correct 
   assert.match(sql, /EXTRACT\(ISODOW FROM timezone\('Asia\/Kolkata',NOW\(\)\)\)=7/);
   assert.match(sql, /TIER_BONUS_PAYOUT_SUNDAY_ONLY/);
   assert.match(sql, /'isPayoutDay'/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS public\.tier_bonus_weekly_payouts/);
+  assert.match(sql, /'payoutCompleted',v_payout_completed/);
+  assert.match(sql, /INSERT INTO public\.tier_bonus_weekly_payouts/);
 });
 
 test('Weekly tier payout is based on each player current lifetime deposit tier, not registration weekday', () => {
