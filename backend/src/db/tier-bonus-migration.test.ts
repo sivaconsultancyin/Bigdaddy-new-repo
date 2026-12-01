@@ -7,7 +7,7 @@ const migrationPath = path.resolve('supabase/migrations/20261201150000_tier_week
 const sql = fs.readFileSync(migrationPath, 'utf8');
 
 test('Tier bonus migration defines the agreed lifetime deposit thresholds and bonuses', () => {
-  for (const threshold of ['5000','10000','20000','40000','80000','160000','320000','640000','1280000','2000000']) {
+  for (const threshold of ['0','5000','10000','20000','40000','80000','160000','320000','640000','1280000','2000000']) {
     assert.match(sql, new RegExp('\\b' + threshold + '\\b'));
   }
   for (const bonus of ['50','100','200','300','500','750','1000','1500','2000','3000']) {
@@ -54,4 +54,13 @@ test('Weekly tier payout is based on each player current lifetime deposit tier, 
   assert.match(sql, /tr\.requester_role='PLAYER' AND tr\.status='APPROVED'/);
   assert.doesNotMatch(sql, /date_part\('dow',[^)]*created_at/i);
   assert.match(sql, /UNIQUE \(payout_week, player_user_id\)/);
+});
+
+
+test('Registration starts at Tier 1 without bonus; first successful deposit moves to paid Tier 2', () => {
+  assert.match(sql, /v_tier INTEGER := 1/);
+  assert.match(sql, /ARRAY\[0,5000,10000,20000,40000,80000,160000,320000,640000,1280000,2000000\]/);
+  assert.match(sql, /ARRAY\[0,50,100,200,300,500,750,1000,1500,2000,3000\]/);
+  assert.match(sql, /CHECK \(tier BETWEEN 2 AND 11\)/);
+  assert.match(sql, /WHEN 2 THEN 50 WHEN 3 THEN 100/);
 });
