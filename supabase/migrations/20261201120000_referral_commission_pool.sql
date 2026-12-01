@@ -230,7 +230,21 @@ BEGIN
     'reservedBalance',v_pool.reserved_balance,
     'waitingCommissionTotal',COALESCE((SELECT sum(commission_amount) FROM public.referral_commissions WHERE status='WAITING_POOL'),0),
     'fundedCommissionTotal',COALESCE((SELECT sum(commission_amount) FROM public.referral_commissions WHERE status='READY'),0),
-    'paidCommissionTotal',COALESCE((SELECT sum(commission_amount) FROM public.referral_commissions WHERE status='PAID'),0)
+    'paidCommissionTotal',COALESCE((SELECT sum(commission_amount) FROM public.referral_commissions WHERE status='PAID'),0),
+    'eligiblePlayers',COALESCE((
+      SELECT jsonb_agg(jsonb_build_object(
+        'playerId',u.id,
+        'username',u.username,
+        'commissionBalance',a.balance,
+        'readyCommissionCount',(
+          SELECT count(*) FROM public.referral_commissions c
+          WHERE c.referrer_user_id=a.referrer_user_id AND c.status='READY'
+        )
+      ) ORDER BY u.username,u.id)
+      FROM public.referral_commission_accounts a
+      JOIN public.users u ON u.id=a.referrer_user_id AND u.role='PLAYER'
+      WHERE a.balance>0
+    ),'[]'::jsonb)
   );
 END;
 $function$;
