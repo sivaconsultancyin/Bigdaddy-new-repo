@@ -851,6 +851,18 @@ export class SupabaseHttpsStore {
     return Array.isArray(result) ? result[0] ?? {} : result ?? {};
   }
 
+  public async creditReferralWelcomeBonus(requestId: string): Promise<any> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const result = await this.request<any>('POST','rpc/credit_referral_welcome_bonus',{body:{p_request_id:requestId}});
+    return Array.isArray(result) ? result[0] ?? {} : result ?? {};
+  }
+
+  public async getReferralWelcomeBonusStatus(playerId: string): Promise<any> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const result = await this.request<any>('POST','rpc/get_referral_welcome_bonus_status',{body:{p_player_id:playerId}});
+    return Array.isArray(result) ? result[0] ?? {} : result ?? {};
+  }
+
   public async getPlayerReferralCommissionStats(userId: string): Promise<any> {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
     const result = await this.request<any>('POST','rpc/get_player_referral_commission_stats',{
