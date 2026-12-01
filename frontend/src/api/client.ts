@@ -285,7 +285,7 @@ export class ApiClient {
     return data;
   }
 
-  public static async getReferralStats(): Promise<{ referralCode: string | null; totalReferrals: number }> {
+  public static async getReferralStats(): Promise<{ referralCode: string | null; totalReferrals: number; welcomeBonus?: { eligible: boolean; credited: boolean; amount: number; registrationBonus?: number; firstDepositBonus?: number; creditedAt?: string | null } }> {
     return this.request('/auth/referral-stats');
   }
 
