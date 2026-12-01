@@ -1,4 +1,4 @@
--- Referral pool funding, settled-bet commission accrual, and IST-midnight wallet payout.
+-- Referral pool funding, settled-bet commission accrual, and Owner-confirmed wallet payout.
 -- All monetary mutations remain inside PostgreSQL transactions.
 CREATE TABLE IF NOT EXISTS public.referral_commission_accounts (
   referrer_user_id TEXT PRIMARY KEY REFERENCES public.users(id) ON DELETE RESTRICT,
@@ -266,7 +266,7 @@ DECLARE
   v_count INTEGER:=0;
 BEGIN
   -- Lock player wallets first, in deterministic order, matching game settlement's
-  -- player-wallet -> Referral-Pool lock order and avoiding midnight deadlocks.
+  -- player-wallet -> Referral-Pool lock order and avoiding payout deadlocks.
   PERFORM 1
     FROM public.wallets w
     JOIN public.referral_commission_accounts a ON a.referrer_user_id=w.user_id
@@ -312,7 +312,7 @@ BEGIN
       ('led-'||gen_random_uuid()::text,v_tx_id,v_pool.id,'DEBIT',v_amount,
         v_pool.balance,'Referral Pool reserved commission payout',NOW()),
       ('led-'||gen_random_uuid()::text,v_tx_id,v_wallet.id,'CREDIT',v_amount,
-        v_wallet.balance,'Daily referral commission transfer to main wallet',NOW());
+        v_wallet.balance,'Owner-confirmed referral commission transfer to main wallet',NOW());
     v_count:=v_count+1;
   END LOOP;
   RETURN v_count;
@@ -324,7 +324,9 @@ CREATE OR REPLACE FUNCTION public.owner_confirm_referral_payout(p_owner_id TEXT)
 RETURNS JSONB
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp
 AS $function$
-DECLARE v_count INTEGER;
+DECLARE
+  v_count INTEGER;
+  v_started_at TIMESTAMPTZ := transaction_timestamp();
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.users WHERE id=p_owner_id AND role='OWNER') THEN
     RAISE EXCEPTION 'OWNER_ONLY';
@@ -333,7 +335,7 @@ BEGIN
   RETURN jsonb_build_object('playersPaid',v_count,
     'totalPaid',COALESCE((SELECT sum(amount) FROM public.wallet_transactions
       WHERE type='REFERRAL_COMMISSION_PAYOUT'
-      AND created_at >= date_trunc('day',NOW())),0),
+      AND created_at >= v_started_at),0),
     'poolBalance',(SELECT balance FROM public.wallets WHERE id='wallet-system-referral-pool'),
     'reservedBalance',(SELECT reserved_balance FROM public.wallets WHERE id='wallet-system-referral-pool'));
 END;
