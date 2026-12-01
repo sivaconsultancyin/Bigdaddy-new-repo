@@ -105,31 +105,33 @@ AS $function$
 DECLARE
   v_player public.users%ROWTYPE;
   v_bonus public.referral_welcome_bonuses%ROWTYPE;
-  v_first_qualifying_request_id TEXT;
+  v_credited BOOLEAN := FALSE;
+  v_qualifying_deposit_approved BOOLEAN := FALSE;
 BEGIN
   SELECT * INTO v_player FROM public.users WHERE id=p_player_id AND role='PLAYER';
   IF NOT FOUND THEN RAISE EXCEPTION 'PLAYER_NOT_FOUND'; END IF;
   IF v_player.referred_by IS NULL THEN
     RETURN jsonb_build_object('eligible',false,'credited',false,'amount',0);
   END IF;
-  -- Retry a previously pending award when the first qualifying deposit has
-  -- already been approved (for example, after Treasury funding is restored).
-  SELECT id INTO v_first_qualifying_request_id
-  FROM public.token_requests
-  WHERE requester_id=p_player_id AND status='APPROVED' AND amount>=1000.00
-  ORDER BY created_at,id LIMIT 1;
-  IF v_first_qualifying_request_id IS NOT NULL THEN
-    BEGIN
-      PERFORM public.credit_referral_welcome_bonus(v_first_qualifying_request_id);
-    EXCEPTION WHEN OTHERS THEN
-      -- Keep the bonus visible as pending; a later status refresh retries it.
-      NULL;
-    END;
-  END IF;
+
+  -- This is a read-only status endpoint. Wallet credits are performed only
+  -- by the explicit deposit-approval flow, never by a GET/status request.
+  SELECT EXISTS (
+    SELECT 1 FROM public.token_requests
+    WHERE requester_id=p_player_id AND status='APPROVED' AND amount>=1000.00
+      AND NOT EXISTS (
+        SELECT 1 FROM public.token_requests earlier
+        WHERE earlier.requester_id=p_player_id AND earlier.status='APPROVED'
+          AND earlier.created_at < token_requests.created_at
+      )
+  ) INTO v_qualifying_deposit_approved;
+
   SELECT * INTO v_bonus FROM public.referral_welcome_bonuses WHERE player_user_id=p_player_id;
-  RETURN jsonb_build_object('eligible',true,'credited',FOUND,
+  v_credited := FOUND;
+  RETURN jsonb_build_object('eligible',true,'credited',v_credited,
+    'pending',NOT v_credited,'qualifyingDepositApproved',v_qualifying_deposit_approved,
     'amount',1000.00,'registrationBonus',500.00,'firstDepositBonus',500.00,
-    'creditedAt',CASE WHEN FOUND THEN v_bonus.credited_at ELSE NULL END);
+    'creditedAt',CASE WHEN v_credited THEN v_bonus.credited_at ELSE NULL END);
 END;
 $function$;
 
