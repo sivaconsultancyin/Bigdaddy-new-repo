@@ -61,6 +61,7 @@ BEGIN
   SELECT * INTO v_treasury FROM public.wallets
   WHERE id='wallet-system-treasury'
   FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'TREASURY_WALLET_NOT_FOUND'; END IF;
   SELECT * INTO v_player_wallet FROM public.wallets
   WHERE user_id=v_player.id AND wallet_type='PLAYER'
   FOR UPDATE;
