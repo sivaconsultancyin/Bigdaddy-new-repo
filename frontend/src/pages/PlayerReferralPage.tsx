@@ -116,14 +116,14 @@ export const PlayerReferralPage: React.FC<Props> = ({ onBack }) => {
           <section className="rounded-2xl border border-emerald-500/30 bg-emerald-950/20 p-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-emerald-200">Referral Welcome Bonus</h2>
-              <span className={welcomeBonus.credited ? "text-xs font-bold text-emerald-300" : "text-xs font-bold text-amber-300"}>{welcomeBonus.credited ? 'Credited' : 'Pending'}</span>
+              <span className={welcomeBonus.credited ? "text-xs font-bold text-emerald-300" : welcomeBonus.disqualified ? "text-xs font-bold text-rose-300" : "text-xs font-bold text-amber-300"}>{welcomeBonus.credited ? 'Credited' : welcomeBonus.disqualified ? 'Not eligible' : 'Pending'}</span>
             </div>
             <p className="mt-2 text-3xl font-black text-emerald-300">₹1,000</p>
             <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
               <div className="rounded-lg bg-zinc-950/70 p-2"><span className="block text-zinc-500">Registration bonus</span><strong className="text-zinc-100">₹500</strong></div>
               <div className="rounded-lg bg-zinc-950/70 p-2"><span className="block text-zinc-500">First deposit bonus</span><strong className="text-zinc-100">₹500</strong></div>
             </div>
-            <p className="mt-2 text-xs text-zinc-400">{welcomeBonus.credited ? 'Your ₹1,000 welcome bonus has been added to your wallet.' : 'Make your first successful deposit of ₹1,000 or more to receive the full ₹1,000. It will not be added to your wallet before the deposit is approved.'}</p>
+            <p className="mt-2 text-xs text-zinc-400">{welcomeBonus.credited ? 'Your ₹1,000 welcome bonus has been added to your wallet.' : welcomeBonus.disqualified ? ('Your first approved deposit was ₹' + Number(welcomeBonus.firstApprovedDepositAmount || 0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}) + '. The first-deposit requirement was not met, so later deposits cannot qualify for this bonus.') : 'Make your first successful deposit of ₹1,000 or more to receive the full ₹1,000. It will not be added to your wallet before the deposit is approved.'}</p>
           </section>
         )}
         <section className="rounded-2xl border border-amber-500/25 bg-zinc-900/80 p-4">
