@@ -102,12 +102,29 @@ CREATE OR REPLACE FUNCTION public.get_referral_welcome_bonus_status(p_player_id 
 RETURNS JSONB
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp
 AS $function$
-DECLARE v_player public.users%ROWTYPE; v_bonus public.referral_welcome_bonuses%ROWTYPE;
+DECLARE
+  v_player public.users%ROWTYPE;
+  v_bonus public.referral_welcome_bonuses%ROWTYPE;
+  v_first_qualifying_request_id TEXT;
 BEGIN
   SELECT * INTO v_player FROM public.users WHERE id=p_player_id AND role='PLAYER';
   IF NOT FOUND THEN RAISE EXCEPTION 'PLAYER_NOT_FOUND'; END IF;
   IF v_player.referred_by IS NULL THEN
     RETURN jsonb_build_object('eligible',false,'credited',false,'amount',0);
+  END IF;
+  -- Retry a previously pending award when the first qualifying deposit has
+  -- already been approved (for example, after Treasury funding is restored).
+  SELECT id INTO v_first_qualifying_request_id
+  FROM public.token_requests
+  WHERE requester_id=p_player_id AND status='APPROVED' AND amount>=1000.00
+  ORDER BY created_at,id LIMIT 1;
+  IF v_first_qualifying_request_id IS NOT NULL THEN
+    BEGIN
+      PERFORM public.credit_referral_welcome_bonus(v_first_qualifying_request_id);
+    EXCEPTION WHEN OTHERS THEN
+      -- Keep the bonus visible as pending; a later status refresh retries it.
+      NULL;
+    END;
   END IF;
   SELECT * INTO v_bonus FROM public.referral_welcome_bonuses WHERE player_user_id=p_player_id;
   RETURN jsonb_build_object('eligible',true,'credited',FOUND,
