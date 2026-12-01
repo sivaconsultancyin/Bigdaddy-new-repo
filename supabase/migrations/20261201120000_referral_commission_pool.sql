@@ -319,15 +319,25 @@ BEGIN
 END;
 $function$;
 
--- Supabase Cron uses GMT. 18:30 GMT is 00:00 Asia/Kolkata.
-CREATE EXTENSION IF NOT EXISTS pg_cron WITH SCHEMA pg_catalog;
-GRANT USAGE ON SCHEMA cron TO postgres;
-GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA cron TO postgres;
-SELECT cron.schedule(
-  'referral-commission-midnight-ist',
-  '30 18 * * *',
-  'SELECT public.transfer_referral_commissions_to_main_wallet()'
-);
+-- Payouts are manual: only an authenticated Owner confirmation moves funds.
+CREATE OR REPLACE FUNCTION public.owner_confirm_referral_payout(p_owner_id TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp
+AS $function$
+DECLARE v_count INTEGER;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.users WHERE id=p_owner_id AND role='OWNER') THEN
+    RAISE EXCEPTION 'OWNER_ONLY';
+  END IF;
+  v_count := public.transfer_referral_commissions_to_main_wallet();
+  RETURN jsonb_build_object('playersPaid',v_count,
+    'totalPaid',COALESCE((SELECT sum(amount) FROM public.wallet_transactions
+      WHERE type='REFERRAL_COMMISSION_PAYOUT'
+      AND created_at >= date_trunc('day',NOW())),0),
+    'poolBalance',(SELECT balance FROM public.wallets WHERE id='wallet-system-referral-pool'),
+    'reservedBalance',(SELECT reserved_balance FROM public.wallets WHERE id='wallet-system-referral-pool'));
+END;
+$function$;
 
 REVOKE ALL ON FUNCTION public.fund_waiting_referral_commissions() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.accrue_referral_commission(TEXT,TEXT,TEXT,NUMERIC) FROM PUBLIC,anon,authenticated;
@@ -336,7 +346,7 @@ REVOKE ALL ON FUNCTION public.capture_aviator_settlement_referral_commission() F
 REVOKE ALL ON FUNCTION public.owner_allocate_referral_pool(NUMERIC,TEXT,TEXT) FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.get_referral_pool_summary() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.get_player_referral_commission_stats(TEXT) FROM PUBLIC,anon,authenticated;
-REVOKE ALL ON FUNCTION public.transfer_referral_commissions_to_main_wallet() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.transfer_referral_commissions_to_main_wallet() FROM PUBLIC,anon,authenticated;\nREVOKE ALL ON FUNCTION public.owner_confirm_referral_payout(TEXT) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.owner_allocate_referral_pool(NUMERIC,TEXT,TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.get_referral_pool_summary() TO service_role;
-GRANT EXECUTE ON FUNCTION public.get_player_referral_commission_stats(TEXT) TO service_role;
+GRANT EXECUTE ON FUNCTION public.get_player_referral_commission_stats(TEXT) TO service_role;\nGRANT EXECUTE ON FUNCTION public.owner_confirm_referral_payout(TEXT) TO service_role;
