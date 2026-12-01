@@ -22,3 +22,16 @@ test('welcome bonus is idempotent per referred player and recorded in wallet led
   assert.match(migration, /INSERT INTO public\.ledger_entries/i);
   assert.match(migration, /pg_advisory_xact_lock/i);
 });
+
+test('welcome bonus status RPC is read-only and never credits a wallet', () => {
+  const statusFunction = migration.split('CREATE OR REPLACE FUNCTION public.get_referral_welcome_bonus_status')[1] ?? '';
+  assert.match(statusFunction, /RETURNS JSONB[\s\S]*?LANGUAGE plpgsql/i);
+  assert.match(statusFunction, /pending',NOT v_credited/i);
+  assert.doesNotMatch(statusFunction, /credit_referral_welcome_bonus\s*\(/i);
+  assert.doesNotMatch(statusFunction, /UPDATE public\.wallets/i);
+});
+
+test('approved deposit is persisted before the welcome bonus RPC is called', async () => {
+  const route = await readFile(resolve(process.cwd(), 'backend/src/routes/tokenRequest.routes.ts'), 'utf8');
+  assert.match(route, /await postgresStore\.persistTokenRequestAndWait\(result\.request\)[\s\S]*?await postgresStore\.creditReferralWelcomeBonus\(result\.request\.id\)/);
+});
