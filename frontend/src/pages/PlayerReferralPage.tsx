@@ -11,6 +11,7 @@ export const PlayerReferralPage: React.FC<Props> = ({ onBack }) => {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [commission, setCommission] = useState<any>(null);
+  const [welcomeBonus, setWelcomeBonus] = useState<any>(null);
 
   const loadStats = useCallback(async () => {
     setLoading(true);
@@ -23,6 +24,7 @@ export const PlayerReferralPage: React.FC<Props> = ({ onBack }) => {
       setReferralCode(stats.referralCode);
       setTotalReferrals(Number.isFinite(Number(stats.totalReferrals)) ? Number(stats.totalReferrals) : 0);
       setCommission(commissionStats);
+      setWelcomeBonus(stats.welcomeBonus || null);
     } catch (err: any) {
       setError(err?.message || 'Could not load referral details.');
     } finally {
@@ -110,6 +112,20 @@ export const PlayerReferralPage: React.FC<Props> = ({ onBack }) => {
           <span className="pb-1 text-sm text-zinc-400">Players</span>
         </div>
         <p className="mt-2 text-xs text-zinc-500">Count updates from successful registrations using your referral code.</p>
+        {welcomeBonus?.eligible && (
+          <section className="rounded-2xl border border-emerald-500/30 bg-emerald-950/20 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-emerald-200">Referral Welcome Bonus</h2>
+              <span className={welcomeBonus.credited ? "text-xs font-bold text-emerald-300" : "text-xs font-bold text-amber-300"}>{welcomeBonus.credited ? 'Credited' : 'Pending'}</span>
+            </div>
+            <p className="mt-2 text-3xl font-black text-emerald-300">₹1,000</p>
+            <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
+              <div className="rounded-lg bg-zinc-950/70 p-2"><span className="block text-zinc-500">Registration bonus</span><strong className="text-zinc-100">₹500</strong></div>
+              <div className="rounded-lg bg-zinc-950/70 p-2"><span className="block text-zinc-500">First deposit bonus</span><strong className="text-zinc-100">₹500</strong></div>
+            </div>
+            <p className="mt-2 text-xs text-zinc-400">{welcomeBonus.credited ? 'Your ₹1,000 welcome bonus has been added to your wallet.' : 'Make your first successful deposit of ₹1,000 or more to receive the full ₹1,000. It will not be added to your wallet before the deposit is approved.'}</p>
+          </section>
+        )}
         <section className="rounded-2xl border border-amber-500/25 bg-zinc-900/80 p-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-amber-200">Referral Commission</h2>
