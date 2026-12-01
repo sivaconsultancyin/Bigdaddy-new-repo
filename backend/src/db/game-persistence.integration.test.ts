@@ -511,7 +511,7 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
     await pool.query("UPDATE public.users SET referred_by='user-2' WHERE id='user-1'");
     await pool.query("UPDATE public.wallets SET balance=0,reserved_balance=0 WHERE id='wallet-system-referral-pool'");
     await pool.query(
-      "INSERT INTO public.game_rounds(id,game_id,engine_key,round_number,status,state) VALUES ('referral-commission-round','game-roulette','ROULETTE',999999,'WAITING','{\\"betting_open\\":true}')"
+      "INSERT INTO public.game_rounds(id,game_id,engine_key,round_number,status,state) VALUES ('referral-commission-round','game-roulette','ROULETTE',999999,'WAITING','{\"betting_open\":true}')"
     );
     const lease = await pool.query(
       "SELECT acquire_game_worker_lease('game-roulette','referral-commission-worker',30) AS token"
