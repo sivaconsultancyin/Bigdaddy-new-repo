@@ -32,3 +32,8 @@ test('Tier bonus funding and distribution write wallet transactions and double-e
   assert.match(sql, /INSERT INTO public\.ledger_entries/);
   assert.match(sql, /wallet-system-tier-bonus-pool/);
 });
+
+test('Tier bonus pool preview excludes players already paid in the current IST week', () => {
+  assert.match(sql, /v_week DATE := date_trunc\('week', timezone\('Asia\/Kolkata',NOW\(\)\)\)::date/);
+  assert.match(sql, /d\.payout_week=v_week AND d\.player_user_id=tiered\.id/);
+});
