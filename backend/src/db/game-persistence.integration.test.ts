@@ -67,8 +67,22 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
   const roulettePaiseMigration = await readFile(resolve(process.cwd(), 'supabase/migrations/202611290002_roulette_paise_precision.sql'), 'utf8');
   await pool.query(roulettePaiseMigration);
 
+  // Minimal identity fields used by the referral commission migration.
   await pool.query(`
-    INSERT INTO users(id) VALUES ('user-1'),('user-2');
+    ALTER TABLE public.users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'PLAYER';
+    ALTER TABLE public.users ADD COLUMN IF NOT EXISTS username TEXT;
+    ALTER TABLE public.users ADD COLUMN IF NOT EXISTS referred_by TEXT;
+    ALTER TABLE public.wallets ADD COLUMN IF NOT EXISTS reserved_balance NUMERIC(30,2) NOT NULL DEFAULT 0;
+  `);
+  const referralMigration = await readFile(resolve(process.cwd(), 'supabase/migrations/20261201120000_referral_commission_pool.sql'), 'utf8');
+  await pool.query(referralMigration);
+
+  await pool.query(`
+    INSERT INTO users(id,role,username) VALUES
+      ('user-1','PLAYER','referred-player'),
+      ('user-2','PLAYER','referrer-player'),
+      ('owner-commission','OWNER','owner-commission');
+    UPDATE public.users SET referred_by='user-2' WHERE id='user-1';
     INSERT INTO games(id,pool_wallet_id,pool_balance) VALUES
       ('game-roulette','wallet-pool-roulette',100),
       ('game-dice','wallet-pool-dice',100),
@@ -490,6 +504,80 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
         /GAME_WORKER_FENCE_REJECTED/
       );
     }
+  });
+
+
+  await t.test('referral commissions wait for pool funds, exclude cancelled bets, and pay only after Owner confirmation', async () => {
+    await pool.query("UPDATE public.wallets SET balance=0,reserved_balance=0 WHERE id='wallet-system-referral-pool'");
+    await pool.query(
+      "INSERT INTO public.game_rounds(id,game_id,engine_key,round_number,status,state) VALUES ('referral-commission-round','game-roulette','ROULETTE',999999,'WAITING','{\\"betting_open\\":true}')"
+    );
+    const lease = await pool.query(
+      "SELECT acquire_game_worker_lease('game-roulette','referral-commission-worker',30) AS token"
+    );
+    const token = Number(lease.rows[0].token);
+    assert.ok(Number.isSafeInteger(token) && token > 0);
+
+    const placed = await pool.query(
+      'SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11) AS result',
+      ['referral-commission-bet','game-roulette','referral-commission-round','user-1','player-1',
+        'wallet-system-escrow','10.25','referral-commission-bet-key',JSON.stringify({selection:'red'}),
+        'referral-commission-worker',token],
+    );
+    assert.equal(placed.rows[0].result.duplicate,false);
+    await pool.query(
+      'SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6::jsonb,$7,$8)',
+      ['referral-commission-settlement','referral-commission-bet','referral-commission-settlement-key',
+        'WON','20.50',JSON.stringify({winningNumber:7}),'referral-commission-worker',token],
+    );
+
+    const waiting = await pool.query(
+      "SELECT status,commission_amount::text FROM public.referral_commissions WHERE source_game='game-roulette' AND bet_id='referral-commission-bet'"
+    );
+    assert.deepEqual([waiting.rows[0].status,waiting.rows[0].commission_amount],['WAITING_POOL','0.21']);
+    assert.equal((await pool.query("SELECT balance::text FROM public.wallets WHERE id='player-2'")).rows[0].balance,'100.00');
+
+    const cancelledBet = await pool.query(
+      'SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11) AS result',
+      ['referral-cancelled-bet','game-roulette','referral-commission-round','user-1','player-1',
+        'wallet-system-escrow','5.00','referral-cancelled-bet-key',JSON.stringify({selection:'black'}),
+        'referral-commission-worker',token],
+    );
+    assert.equal(cancelledBet.rows[0].result.duplicate,false);
+    await pool.query(
+      'SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6::jsonb,$7,$8)',
+      ['referral-cancelled-settlement','referral-cancelled-bet','referral-cancelled-settlement-key',
+        'CANCELLED','0.00',JSON.stringify({reason:'cancelled'}),'referral-commission-worker',token],
+    );
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM public.referral_commissions")).rows[0].n,1);
+
+    // A duplicate settlement retry cannot create a second commission.
+    const duplicate = await pool.query(
+      'SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6::jsonb,$7,$8) AS result',
+      ['referral-commission-settlement-retry','referral-commission-bet','referral-commission-settlement-key',
+        'WON','20.50',JSON.stringify({winningNumber:7}),'referral-commission-worker',token],
+    );
+    assert.equal(duplicate.rows[0].result.duplicate,true);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM public.referral_commissions")).rows[0].n,1);
+
+    await pool.query("UPDATE public.wallets SET balance=0.21 WHERE id='wallet-system-referral-pool'");
+    const funded = await pool.query('SELECT public.fund_waiting_referral_commissions() AS count');
+    assert.equal(funded.rows[0].count,1);
+    assert.equal((await pool.query("SELECT balance::text FROM public.referral_commission_accounts WHERE referrer_user_id='user-2'")).rows[0].balance,'0.21');
+
+    const summary = await pool.query('SELECT public.get_referral_pool_summary() AS result');
+    const eligible = summary.rows[0].result.eligiblePlayers;
+    assert.equal(eligible.length,1);
+    assert.equal(eligible[0].playerId,'user-2');
+    assert.equal(eligible[0].commissionBalance,'0.21');
+
+    const paid = await pool.query("SELECT public.owner_confirm_referral_payout('owner-commission') AS result");
+    assert.equal(paid.rows[0].result.playersPaid,1);
+    assert.equal(paid.rows[0].result.totalPaid,'0.21');
+    assert.equal((await pool.query("SELECT balance::text FROM public.wallets WHERE id='player-2'")).rows[0].balance,'100.21');
+    assert.equal((await pool.query("SELECT balance::text FROM public.referral_commission_accounts WHERE referrer_user_id='user-2'")).rows[0].balance,'0.00');
+    assert.equal((await pool.query("SELECT status FROM public.referral_commissions WHERE bet_id='referral-commission-bet'")).rows[0].status,'PAID');
+    assert.equal((await pool.query("SELECT reserved_balance::text FROM public.wallets WHERE id='wallet-system-referral-pool'")).rows[0].reserved_balance,'0.00');
   });
 
   await t.test('Roulette accepts, records and settles fractional rupee bets without losing paise', async () => {
