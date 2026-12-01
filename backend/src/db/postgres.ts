@@ -1396,7 +1396,13 @@ class SupabasePostgresStore {
     return result.rows[0]?.result ?? {};
   }
 
-  public async confirmReferralPayout(ownerId: string): Promise<any> {\n    if (!this.isReady()) throw new Error('DATABASE_NOT_READY');\n    const result = await this.getPool().query('SELECT public.owner_confirm_referral_payout($1) AS result',[ownerId]);\n    return result.rows[0]?.result ?? {};\n  }\n\n  public async getPlayerReferralCommissionStats(userId: string): Promise<any> {
+  public async confirmReferralPayout(ownerId: string): Promise<any> {
+    if (!this.isReady()) throw new Error('DATABASE_NOT_READY');
+    const result = await this.getPool().query('SELECT public.owner_confirm_referral_payout($1) AS result',[ownerId]);
+    return result.rows[0]?.result ?? {};
+  }
+
+  public async getPlayerReferralCommissionStats(userId: string): Promise<any> {
     if (!this.isReady()) throw new Error('DATABASE_NOT_READY');
     const result = await this.getPool().query(
       'SELECT public.get_player_referral_commission_stats($1) AS result',[userId]
@@ -1647,7 +1653,11 @@ class UnifiedSupabaseStore {
       ? this.httpsStore.allocateReferralPool(amount,idempotencyKey,ownerId)
       : this.pgStore.allocateReferralPool(amount,idempotencyKey,ownerId);
   }
-  public async confirmReferralPayout(ownerId: string): Promise<any> {\n    return this.useHttps() ? this.httpsStore.confirmReferralPayout(ownerId) : this.pgStore.confirmReferralPayout(ownerId);\n  }\n\n  public async getPlayerReferralCommissionStats(userId: string): Promise<any> {
+  public async confirmReferralPayout(ownerId: string): Promise<any> {
+    return this.useHttps() ? this.httpsStore.confirmReferralPayout(ownerId) : this.pgStore.confirmReferralPayout(ownerId);
+  }
+
+  public async getPlayerReferralCommissionStats(userId: string): Promise<any> {
     return this.useHttps()
       ? this.httpsStore.getPlayerReferralCommissionStats(userId)
       : this.pgStore.getPlayerReferralCommissionStats(userId);
