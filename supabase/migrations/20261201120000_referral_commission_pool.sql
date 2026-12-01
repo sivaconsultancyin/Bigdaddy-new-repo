@@ -265,7 +265,15 @@ DECLARE
   v_amount NUMERIC(30,2);
   v_count INTEGER:=0;
 BEGIN
-  -- Lock the pool first, matching the accrual/top-up lock order.
+  -- Lock player wallets first, in deterministic order, matching game settlement's
+  -- player-wallet -> Referral-Pool lock order and avoiding midnight deadlocks.
+  PERFORM 1
+    FROM public.wallets w
+    JOIN public.referral_commission_accounts a ON a.referrer_user_id=w.user_id
+    WHERE w.wallet_type='PLAYER' AND a.balance>0
+    ORDER BY w.id
+    FOR UPDATE OF w;
+
   SELECT * INTO v_pool FROM public.wallets
     WHERE id='wallet-system-referral-pool' FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'REFERRAL_POOL_NOT_INITIALIZED'; END IF;
@@ -275,7 +283,7 @@ BEGIN
     ORDER BY referrer_user_id FOR UPDATE
   LOOP
     SELECT * INTO v_wallet FROM public.wallets
-      WHERE user_id=v_account.referrer_user_id AND wallet_type='PLAYER' FOR UPDATE;
+      WHERE user_id=v_account.referrer_user_id AND wallet_type='PLAYER';
     IF NOT FOUND THEN CONTINUE; END IF;
     v_amount:=v_account.balance;
     IF v_pool.reserved_balance<v_amount THEN
