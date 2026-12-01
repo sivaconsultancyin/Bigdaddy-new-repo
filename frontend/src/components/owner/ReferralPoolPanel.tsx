@@ -14,7 +14,8 @@ export const ReferralPoolPanel: React.FC = () => {
   const [summary,setSummary] = useState<ReferralPoolSummary | null>(null);
   const [amount,setAmount] = useState('');
   const [loading,setLoading] = useState(true);
-  const [submitting,setSubmitting] = useState(false);\n  const [paying,setPaying] = useState(false);
+  const [submitting,setSubmitting] = useState(false);
+  const [paying,setPaying] = useState(false);
   const [notice,setNotice] = useState<string | null>(null);
 
   const refresh = async () => {
@@ -46,7 +47,20 @@ export const ReferralPoolPanel: React.FC = () => {
     }
   };
 
-  const handleConfirmPayout = async () => {\n    const amount = Number(summary?.fundedCommissionTotal || 0);\n    if (amount <= 0) { setNotice('No funded commission is ready for payout.'); return; }\n    if (!window.confirm(`Confirm payout of ₹${money(summary?.fundedCommissionTotal)} to eligible Player main wallets? This cannot be undone.`)) return;\n    setPaying(true); setNotice(null);\n    try {\n      const result:any = await ApiClient.confirmReferralPayout();\n      setNotice(`Payout confirmed. ${result?.playersPaid ?? 0} Player(s) paid.`);\n      await refresh();\n    } catch (error:any) { setNotice(error?.message || 'Referral payout failed.'); }\n    finally { setPaying(false); }\n  };\n\n  const money = (value?: string) => {
+  const handleConfirmPayout = async () => {
+    const amount = Number(summary?.fundedCommissionTotal || 0);
+    if (amount <= 0) { setNotice('No funded commission is ready for payout.'); return; }
+    if (!window.confirm(`Confirm payout of ₹${money(summary?.fundedCommissionTotal)} to eligible Player main wallets? This cannot be undone.`)) return;
+    setPaying(true); setNotice(null);
+    try {
+      const result:any = await ApiClient.confirmReferralPayout();
+      setNotice(`Payout confirmed. ${result?.playersPaid ?? 0} Player(s) paid.`);
+      await refresh();
+    } catch (error:any) { setNotice(error?.message || 'Referral payout failed.'); }
+    finally { setPaying(false); }
+  };
+
+  const money = (value?: string) => {
     const parsed = Number(value || 0);
     return Number.isFinite(parsed) ? parsed.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}) : '0.00';
   };
