@@ -1647,7 +1647,7 @@ class UnifiedSupabaseStore {
       ? this.httpsStore.allocateReferralPool(amount,idempotencyKey,ownerId)
       : this.pgStore.allocateReferralPool(amount,idempotencyKey,ownerId);
   }
-  public async getPlayerReferralCommissionStats(userId: string): Promise<any> {
+  public async confirmReferralPayout(ownerId: string): Promise<any> {\n    return this.useHttps() ? this.httpsStore.confirmReferralPayout(ownerId) : this.pgStore.confirmReferralPayout(ownerId);\n  }\n\n  public async getPlayerReferralCommissionStats(userId: string): Promise<any> {
     return this.useHttps()
       ? this.httpsStore.getPlayerReferralCommissionStats(userId)
       : this.pgStore.getPlayerReferralCommissionStats(userId);
