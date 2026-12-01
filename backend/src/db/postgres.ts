@@ -1057,6 +1057,15 @@ class SupabasePostgresStore {
     });
   }
 
+  public async persistTokenRequestAndWait(request: TokenRequest): Promise<void> {
+    if (!this.isReady()) throw new Error('DATABASE_NOT_READY');
+    await this.writeQueue;
+    const snapshot = { ...request };
+    await this.withTransaction(async (client) => {
+      await this.upsertTokenRequestWithClient(client, snapshot);
+    });
+  }
+
   public persistWithdrawalRequest(request: WithdrawalRequest) {
     const snapshot = { ...request };
     this.enqueue('withdrawal-request', async () => {
@@ -1598,6 +1607,13 @@ class UnifiedSupabaseStore {
       return this.httpsStore.persistTokenRequest(request);
     }
     return this.pgStore.persistTokenRequest(request);
+  }
+
+  public async persistTokenRequestAndWait(request: TokenRequest): Promise<void> {
+    if (this.useHttps()) {
+      return this.httpsStore.persistTokenRequestAndWait(request);
+    }
+    return this.pgStore.persistTokenRequestAndWait(request);
   }
 
   public persistWithdrawalRequest(request: WithdrawalRequest) {
