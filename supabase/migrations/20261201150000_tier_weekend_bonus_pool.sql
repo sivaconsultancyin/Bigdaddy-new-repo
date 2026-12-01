@@ -79,6 +79,8 @@ DECLARE
   v_tiers JSONB;
   v_required NUMERIC(30,2);
   v_players INTEGER;
+  v_eligible_players INTEGER;
+  v_total_players INTEGER;
   v_payout_completed BOOLEAN := false;
   v_week DATE := date_trunc('week', timezone('Asia/Kolkata',NOW()))::date;
 BEGIN
@@ -86,6 +88,7 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'TIER_BONUS_POOL_NOT_INITIALIZED'; END IF;
   SELECT EXISTS (SELECT 1 FROM public.tier_bonus_weekly_payouts WHERE payout_week=v_week)
     INTO v_payout_completed;
+  SELECT COUNT(*)::INTEGER INTO v_total_players FROM public.users WHERE role='PLAYER';
   WITH totals AS (
     SELECT u.id,u.username,COALESCE(SUM(tr.amount),0)::NUMERIC(30,2) AS deposit_total
     FROM public.users u
@@ -111,19 +114,21 @@ BEGIN
       WHERE d.payout_week=v_week AND d.player_user_id=tiered.id
     )
   )
-  SELECT COALESCE(SUM(bonus),0),COALESCE(SUM(player_count) FILTER (WHERE tier>=2),0)::INTEGER,
+  SELECT COALESCE(SUM(bonus),0),COALESCE(SUM(player_count) FILTER (WHERE tier>=1),0)::INTEGER,
+    COALESCE(SUM(player_count) FILTER (WHERE tier>=2),0)::INTEGER,
     COALESCE(jsonb_agg(jsonb_build_object('tier',tier,'playerCount',player_count,
       'bonusPerPlayer',bonus_per_player,'totalBonus',total_bonus)
       ORDER BY tier) FILTER (WHERE tier>=1),'[]'::jsonb)
-  INTO v_required,v_players,v_tiers
+  INTO v_required,v_players,v_eligible_players,v_tiers
   FROM (
     SELECT tier,COUNT(*)::INTEGER AS player_count,
       MAX(bonus) AS bonus_per_player,SUM(bonus) AS total_bonus
     FROM priced GROUP BY tier
   ) grouped;
-  RETURN jsonb_build_object('poolBalance',v_pool.balance,'eligiblePlayers',v_players,
+  RETURN jsonb_build_object('poolBalance',v_pool.balance,'totalPlayers',v_total_players,
+    'playersAwaitingWeeklyReview',v_players,'eligiblePlayers',v_eligible_players,
     'requiredForNextPayout',v_required,'remainingAfterPayout',v_pool.balance-v_required,
-    'canDistribute',v_players>0 AND v_pool.balance>=v_required AND NOT v_payout_completed
+    'canDistribute',v_eligible_players>0 AND v_pool.balance>=v_required AND NOT v_payout_completed
       AND EXTRACT(ISODOW FROM timezone('Asia/Kolkata',NOW()))=7,
     'isPayoutDay',EXTRACT(ISODOW FROM timezone('Asia/Kolkata',NOW()))=7,
     'payoutCompleted',v_payout_completed,'tiers',v_tiers,
