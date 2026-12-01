@@ -12,6 +12,7 @@ import {
 } from '../../../shared/src/types';
 import { CreateUserModal } from '../components/common/CreateUserModal';
 import { ApiHealthPanel } from '../components/owner/ApiHealthPanel';
+import { ReferralPoolPanel } from '../components/owner/ReferralPoolPanel';
 import { AllocatePoolModal } from '../components/common/AllocatePoolModal';
 import {
   Crown,
@@ -342,6 +343,8 @@ export const OwnerDashboard: React.FC = () => {
           ))}
         </div>
       </div>
+
+      <ReferralPoolPanel />
 
       {/* Pending Requests */}
       <div className="bg-zinc-950 border border-zinc-800 rounded-2xl p-3.5 shadow-xl">

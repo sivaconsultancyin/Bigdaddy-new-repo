@@ -1381,6 +1381,35 @@ class SupabasePostgresStore {
     return result.rows[0]?.released === true;
   }
 
+  public async getReferralPoolSummary(): Promise<any> {
+    if (!this.isReady()) throw new Error('DATABASE_NOT_READY');
+    const result = await this.getPool().query('SELECT public.get_referral_pool_summary() AS result');
+    return result.rows[0]?.result ?? {};
+  }
+
+  public async allocateReferralPool(amount: string, idempotencyKey: string, ownerId: string): Promise<any> {
+    if (!this.isReady()) throw new Error('DATABASE_NOT_READY');
+    const result = await this.getPool().query(
+      'SELECT public.owner_allocate_referral_pool($1::numeric,$2,$3) AS result',
+      [amount,idempotencyKey,ownerId]
+    );
+    return result.rows[0]?.result ?? {};
+  }
+
+  public async confirmReferralPayout(ownerId: string): Promise<any> {
+    if (!this.isReady()) throw new Error('DATABASE_NOT_READY');
+    const result = await this.getPool().query('SELECT public.owner_confirm_referral_payout($1) AS result',[ownerId]);
+    return result.rows[0]?.result ?? {};
+  }
+
+  public async getPlayerReferralCommissionStats(userId: string): Promise<any> {
+    if (!this.isReady()) throw new Error('DATABASE_NOT_READY');
+    const result = await this.getPool().query(
+      'SELECT public.get_player_referral_commission_stats($1) AS result',[userId]
+    );
+    return result.rows[0]?.result ?? {};
+  }
+
   public async fetchHealthFailures(limit = 100): Promise<HealthFailureRecord[] | null> {
     if (!this.isReady()) return null;
     try {
@@ -1614,6 +1643,24 @@ class UnifiedSupabaseStore {
   }
   public async releaseGameWorkerLease(key: string, workerId: string): Promise<boolean> {
     return this.useHttps() ? this.httpsStore.releaseGameWorkerLease(key, workerId) : this.pgStore.releaseGameWorkerLease(key, workerId);
+  }
+
+  public async getReferralPoolSummary(): Promise<any> {
+    return this.useHttps() ? this.httpsStore.getReferralPoolSummary() : this.pgStore.getReferralPoolSummary();
+  }
+  public async allocateReferralPool(amount: string, idempotencyKey: string, ownerId: string): Promise<any> {
+    return this.useHttps()
+      ? this.httpsStore.allocateReferralPool(amount,idempotencyKey,ownerId)
+      : this.pgStore.allocateReferralPool(amount,idempotencyKey,ownerId);
+  }
+  public async confirmReferralPayout(ownerId: string): Promise<any> {
+    return this.useHttps() ? this.httpsStore.confirmReferralPayout(ownerId) : this.pgStore.confirmReferralPayout(ownerId);
+  }
+
+  public async getPlayerReferralCommissionStats(userId: string): Promise<any> {
+    return this.useHttps()
+      ? this.httpsStore.getPlayerReferralCommissionStats(userId)
+      : this.pgStore.getPlayerReferralCommissionStats(userId);
   }
 
   public async fetchHealthFailures(limit = 100): Promise<HealthFailureRecord[] | null> {

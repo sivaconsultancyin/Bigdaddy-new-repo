@@ -4,6 +4,7 @@ import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middlewar
 import { directTransferSchema } from '../../../shared/src/schemas';
 import { UserRole, TransactionType } from '../../../shared/src/types';
 import { backendWalletService } from '../services/wallet.service';
+import { postgresStore } from '../db/postgres';
 
 export const walletRouter = Router();
 
@@ -32,6 +33,53 @@ walletRouter.get('/summary', authenticateJWT, requireRole(UserRole.OWNER), (req:
     return res.json(summary);
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/wallet/referral-pool (OWNER only)
+walletRouter.get('/referral-pool', authenticateJWT, requireRole(UserRole.OWNER), async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    return res.json(await postgresStore.getReferralPoolSummary());
+  } catch (err: any) {
+    console.error('[wallet] Referral pool summary failed:', err);
+    return res.status(503).json({ error: 'REFERRAL_POOL_UNAVAILABLE' });
+  }
+});
+
+// POST /api/wallet/referral-pool (OWNER only)
+walletRouter.post('/referral-pool', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res: Response) => {
+  const amount = String(req.body?.amount ?? '').trim();
+  if (!/^(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,2})?$/.test(amount) || Number(amount) <= 0) {
+    return res.status(400).json({ error: 'Amount must be greater than zero with up to 2 decimal places' });
+  }
+  const idempotencyKey = req.header('Idempotency-Key')?.trim();
+  if (!idempotencyKey) return res.status(400).json({ error: 'IDEMPOTENCY_KEY_REQUIRED' });
+  try {
+    const result = await postgresStore.allocateReferralPool(amount,idempotencyKey,req.user!.id);
+    db.logAudit({
+      actorId:req.user!.id,actorUsername:req.user!.username,actorRole:req.user!.role,
+      action:'REFERRAL_POOL_ALLOCATION',targetType:'WALLET',targetId:'wallet-system-referral-pool',
+      details:{amount,idempotencyKey,poolBalance:result?.poolBalance},
+    });
+    return res.json(result);
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message || 'REFERRAL_POOL_ALLOCATION_FAILED' });
+  }
+});
+
+// POST /api/wallet/referral-pool/confirm-payout (OWNER only)
+walletRouter.post('/referral-pool/confirm-payout', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const result = await postgresStore.confirmReferralPayout(req.user!.id);
+    db.logAudit({
+      actorId:req.user!.id,actorUsername:req.user!.username,actorRole:req.user!.role,
+      action:'REFERRAL_COMMISSION_PAYOUT_CONFIRMED',targetType:'WALLET',
+      targetId:'wallet-system-referral-pool',details:result,
+    });
+    return res.json(result);
+  } catch (err:any) {
+    console.error('[wallet] Owner-confirmed referral payout failed:',err);
+    return res.status(400).json({error:err.message || 'REFERRAL_PAYOUT_FAILED'});
   }
 });
 

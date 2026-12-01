@@ -831,6 +831,34 @@ export class SupabaseHttpsStore {
     return result === true;
   }
 
+  public async getReferralPoolSummary(): Promise<any> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const result = await this.request<any>('POST','rpc/get_referral_pool_summary',{body:{}});
+    return Array.isArray(result) ? result[0] ?? {} : result ?? {};
+  }
+
+  public async allocateReferralPool(amount: string, idempotencyKey: string, ownerId: string): Promise<any> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const result = await this.request<any>('POST','rpc/owner_allocate_referral_pool',{
+      body:{p_amount:amount,p_idempotency_key:idempotencyKey,p_owner_id:ownerId},
+    });
+    return Array.isArray(result) ? result[0] ?? {} : result ?? {};
+  }
+
+  public async confirmReferralPayout(ownerId: string): Promise<any> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const result = await this.request<any>('POST','rpc/owner_confirm_referral_payout',{body:{p_owner_id:ownerId}});
+    return Array.isArray(result) ? result[0] ?? {} : result ?? {};
+  }
+
+  public async getPlayerReferralCommissionStats(userId: string): Promise<any> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const result = await this.request<any>('POST','rpc/get_player_referral_commission_stats',{
+      body:{p_user_id:userId},
+    });
+    return Array.isArray(result) ? result[0] ?? {} : result ?? {};
+  }
+
   public async fetchHealthFailures(limit = 100): Promise<HealthFailureRecord[] | null> {
     if (!this.isReady()) return null;
     try {
