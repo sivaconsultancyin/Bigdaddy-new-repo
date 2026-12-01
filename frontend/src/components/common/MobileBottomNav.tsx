@@ -3,7 +3,7 @@ import { Home, Coins, Users, Activity, Settings2, ArrowDownToLine, ArrowUpFromLi
 import { useAuth } from '../../context/AuthContext';
 import { UserRole } from '../../../../shared/src/types';
 
-export type MobileTab = 'dashboard' | 'games' | 'leaderboard' | 'wallet' | 'profile' | 'management' | 'game-pools' | 'api-health' | 'engine' | 'deposit' | 'withdrawal' | 'referral' | 'history';
+export type MobileTab = 'dashboard' | 'games' | 'leaderboard' | 'wallet' | 'profile' | 'management' | 'game-pools' | 'api-health' | 'engine' | 'deposit' | 'withdrawal' | 'referral' | 'history' | 'referral-pool';
 
 interface MobileBottomNavProps {
   activeTab: MobileTab;
@@ -42,6 +42,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     ? [
         { id: 'management' as MobileTab, label: 'Management', icon: Users },
         { id: 'game-pools' as MobileTab, label: 'Game Pools', icon: Coins },
+        { id: 'referral-pool' as MobileTab, label: 'Referral Pool', icon: Coins },
         { id: 'api-health' as MobileTab, label: 'API Health', icon: Activity },
         { id: 'engine' as MobileTab, label: 'Engine', icon: Settings2 },
       ]
