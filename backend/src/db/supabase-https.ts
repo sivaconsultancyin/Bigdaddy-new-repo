@@ -845,7 +845,7 @@ export class SupabaseHttpsStore {
     return Array.isArray(result) ? result[0] ?? {} : result ?? {};
   }
 
-  public async getPlayerReferralCommissionStats(userId: string): Promise<any> {
+  public async confirmReferralPayout(ownerId: string): Promise<any> {\n    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');\n    const result = await this.request<any>('POST','rpc/owner_confirm_referral_payout',{body:{p_owner_id:ownerId}});\n    return Array.isArray(result) ? result[0] ?? {} : result ?? {};\n  }\n\n  public async getPlayerReferralCommissionStats(userId: string): Promise<any> {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
     const result = await this.request<any>('POST','rpc/get_player_referral_commission_stats',{
       body:{p_user_id:userId},
