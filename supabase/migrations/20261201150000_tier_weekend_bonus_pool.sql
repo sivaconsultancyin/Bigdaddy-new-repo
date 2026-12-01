@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS public.tier_bonus_distributions (
   id TEXT PRIMARY KEY DEFAULT ('tierbonus-' || gen_random_uuid()::text),
   payout_week DATE NOT NULL,
   player_user_id TEXT NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
-  tier INTEGER NOT NULL CHECK (tier BETWEEN 1 AND 10),
+  tier INTEGER NOT NULL CHECK (tier BETWEEN 2 AND 11),
   deposit_total NUMERIC(30,2) NOT NULL CHECK (deposit_total >= 5000),
   bonus_amount NUMERIC(30,2) NOT NULL CHECK (bonus_amount > 0),
   wallet_transaction_id TEXT,
@@ -41,11 +41,11 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp
 AS $function$
 DECLARE
   v_total NUMERIC(30,2);
-  v_tier INTEGER := 0;
+  v_tier INTEGER := 1;
   v_bonus NUMERIC(30,2) := 0;
   v_paid NUMERIC(30,2) := 0;
-  v_thresholds NUMERIC[] := ARRAY[5000,10000,20000,40000,80000,160000,320000,640000,1280000,2000000];
-  v_bonuses NUMERIC[] := ARRAY[50,100,200,300,500,750,1000,1500,2000,3000];
+  v_thresholds NUMERIC[] := ARRAY[0,5000,10000,20000,40000,80000,160000,320000,640000,1280000,2000000];
+  v_bonuses NUMERIC[] := ARRAY[0,50,100,200,300,500,750,1000,1500,2000,3000];
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.users WHERE id=p_player_id AND role='PLAYER') THEN
     RAISE EXCEPTION 'PLAYER_NOT_FOUND';
@@ -53,7 +53,7 @@ BEGIN
   SELECT COALESCE(SUM(amount),0) INTO v_total
     FROM public.token_requests
     WHERE requester_id=p_player_id AND requester_role='PLAYER' AND status='APPROVED';
-  FOR i IN 1..10 LOOP
+  FOR i IN 1..11 LOOP
     IF v_total >= v_thresholds[i] THEN
       v_tier := i;
       v_bonus := v_bonuses[i];
@@ -64,7 +64,7 @@ BEGIN
   RETURN jsonb_build_object(
     'playerId',p_player_id,'lifetimeSuccessfulDeposits',v_total,
     'tier',v_tier,'tierLabel',CASE WHEN v_tier=0 THEN 'No Tier' ELSE 'Tier '||v_tier END,
-    'nextTierDepositThreshold',CASE WHEN v_tier<10 THEN v_thresholds[v_tier+1] ELSE NULL END,
+    'nextTierDepositThreshold',CASE WHEN v_tier<11 THEN v_thresholds[v_tier+1] ELSE NULL END,
     'currentTierBonus',v_bonus,'totalWeekendBonusPaid',v_paid
   );
 END;
@@ -95,16 +95,16 @@ BEGIN
     GROUP BY u.id,u.username
   ), tiered AS (
     SELECT *, CASE
-      WHEN deposit_total>=2000000 THEN 10 WHEN deposit_total>=1280000 THEN 9
-      WHEN deposit_total>=640000 THEN 8 WHEN deposit_total>=320000 THEN 7
-      WHEN deposit_total>=160000 THEN 6 WHEN deposit_total>=80000 THEN 5
-      WHEN deposit_total>=40000 THEN 4 WHEN deposit_total>=20000 THEN 3
-      WHEN deposit_total>=10000 THEN 2 WHEN deposit_total>=5000 THEN 1 ELSE 0 END AS tier
+      WHEN deposit_total>=2000000 THEN 11 WHEN deposit_total>=1280000 THEN 10
+      WHEN deposit_total>=640000 THEN 9 WHEN deposit_total>=320000 THEN 8
+      WHEN deposit_total>=160000 THEN 7 WHEN deposit_total>=80000 THEN 6
+      WHEN deposit_total>=40000 THEN 5 WHEN deposit_total>=20000 THEN 4
+      WHEN deposit_total>=10000 THEN 3 WHEN deposit_total>=5000 THEN 2 ELSE 0 END AS tier
     FROM totals
   ), priced AS (
-    SELECT *, CASE tier WHEN 1 THEN 50 WHEN 2 THEN 100 WHEN 3 THEN 200
-      WHEN 4 THEN 300 WHEN 5 THEN 500 WHEN 6 THEN 750 WHEN 7 THEN 1000
-      WHEN 8 THEN 1500 WHEN 9 THEN 2000 WHEN 10 THEN 3000 ELSE 0 END::NUMERIC(30,2) AS bonus
+    SELECT *, CASE tier WHEN 2 THEN 50 WHEN 3 THEN 100 WHEN 4 THEN 200
+      WHEN 5 THEN 300 WHEN 6 THEN 500 WHEN 7 THEN 750 WHEN 8 THEN 1000
+      WHEN 9 THEN 1500 WHEN 10 THEN 2000 WHEN 11 THEN 3000 ELSE 0 END::NUMERIC(30,2) AS bonus
     FROM tiered
     WHERE NOT EXISTS (
       SELECT 1 FROM public.tier_bonus_distributions d
@@ -223,14 +223,14 @@ BEGIN
     GROUP BY u.id,u.username ORDER BY u.id
   LOOP
     v_tier := CASE
-      WHEN v_player.deposit_total>=2000000 THEN 10 WHEN v_player.deposit_total>=1280000 THEN 9
-      WHEN v_player.deposit_total>=640000 THEN 8 WHEN v_player.deposit_total>=320000 THEN 7
-      WHEN v_player.deposit_total>=160000 THEN 6 WHEN v_player.deposit_total>=80000 THEN 5
-      WHEN v_player.deposit_total>=40000 THEN 4 WHEN v_player.deposit_total>=20000 THEN 3
-      WHEN v_player.deposit_total>=10000 THEN 2 WHEN v_player.deposit_total>=5000 THEN 1 ELSE 0 END;
-    v_bonus := CASE v_tier WHEN 1 THEN 50 WHEN 2 THEN 100 WHEN 3 THEN 200
-      WHEN 4 THEN 300 WHEN 5 THEN 500 WHEN 6 THEN 750 WHEN 7 THEN 1000
-      WHEN 8 THEN 1500 WHEN 9 THEN 2000 WHEN 10 THEN 3000 ELSE 0 END;
+      WHEN v_player.deposit_total>=2000000 THEN 11 WHEN v_player.deposit_total>=1280000 THEN 10
+      WHEN v_player.deposit_total>=640000 THEN 9 WHEN v_player.deposit_total>=320000 THEN 8
+      WHEN v_player.deposit_total>=160000 THEN 7 WHEN v_player.deposit_total>=80000 THEN 6
+      WHEN v_player.deposit_total>=40000 THEN 5 WHEN v_player.deposit_total>=20000 THEN 4
+      WHEN v_player.deposit_total>=10000 THEN 3 WHEN v_player.deposit_total>=5000 THEN 2 ELSE 0 END;
+    v_bonus := CASE v_tier WHEN 2 THEN 50 WHEN 3 THEN 100 WHEN 4 THEN 200
+      WHEN 5 THEN 300 WHEN 6 THEN 500 WHEN 7 THEN 750 WHEN 8 THEN 1000
+      WHEN 9 THEN 1500 WHEN 10 THEN 2000 WHEN 11 THEN 3000 ELSE 0 END;
     IF v_tier=0 OR v_bonus=0 OR EXISTS (
       SELECT 1 FROM public.tier_bonus_distributions
       WHERE payout_week=v_week AND player_user_id=v_player.id
@@ -253,14 +253,14 @@ BEGIN
     GROUP BY u.id,u.username ORDER BY u.id
   LOOP
     v_tier := CASE
-      WHEN v_player.deposit_total>=2000000 THEN 10 WHEN v_player.deposit_total>=1280000 THEN 9
-      WHEN v_player.deposit_total>=640000 THEN 8 WHEN v_player.deposit_total>=320000 THEN 7
-      WHEN v_player.deposit_total>=160000 THEN 6 WHEN v_player.deposit_total>=80000 THEN 5
-      WHEN v_player.deposit_total>=40000 THEN 4 WHEN v_player.deposit_total>=20000 THEN 3
-      WHEN v_player.deposit_total>=10000 THEN 2 WHEN v_player.deposit_total>=5000 THEN 1 ELSE 0 END;
-    v_bonus := CASE v_tier WHEN 1 THEN 50 WHEN 2 THEN 100 WHEN 3 THEN 200
-      WHEN 4 THEN 300 WHEN 5 THEN 500 WHEN 6 THEN 750 WHEN 7 THEN 1000
-      WHEN 8 THEN 1500 WHEN 9 THEN 2000 WHEN 10 THEN 3000 ELSE 0 END;
+      WHEN v_player.deposit_total>=2000000 THEN 11 WHEN v_player.deposit_total>=1280000 THEN 10
+      WHEN v_player.deposit_total>=640000 THEN 9 WHEN v_player.deposit_total>=320000 THEN 8
+      WHEN v_player.deposit_total>=160000 THEN 7 WHEN v_player.deposit_total>=80000 THEN 6
+      WHEN v_player.deposit_total>=40000 THEN 5 WHEN v_player.deposit_total>=20000 THEN 4
+      WHEN v_player.deposit_total>=10000 THEN 3 WHEN v_player.deposit_total>=5000 THEN 2 ELSE 0 END;
+    v_bonus := CASE v_tier WHEN 2 THEN 50 WHEN 3 THEN 100 WHEN 4 THEN 200
+      WHEN 5 THEN 300 WHEN 6 THEN 500 WHEN 7 THEN 750 WHEN 8 THEN 1000
+      WHEN 9 THEN 1500 WHEN 10 THEN 2000 WHEN 11 THEN 3000 ELSE 0 END;
     IF v_tier=0 OR v_bonus=0 THEN CONTINUE; END IF;
     IF EXISTS (SELECT 1 FROM public.tier_bonus_distributions
       WHERE payout_week=v_week AND player_user_id=v_player.id) THEN CONTINUE; END IF;
