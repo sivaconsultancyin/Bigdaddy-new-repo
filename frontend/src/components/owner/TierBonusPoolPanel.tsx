@@ -10,6 +10,7 @@ type Summary = {
   remainingAfterPayout: string;
   canDistribute: boolean;
   isPayoutDay: boolean;
+  payoutCompleted: boolean;
   tiers: TierRow[];
   payoutWindow: string;
 };
@@ -99,7 +100,7 @@ export const TierBonusPoolPanel: React.FC = () => {
         <p className="text-[10px] text-zinc-300">Weekly distribution window: {summary?.payoutWindow || 'Sunday 00:00–23:59 IST (Owner confirms manually)'}. Nothing is paid until Owner confirms.</p>
         <p className="text-[10px] text-zinc-400">Pool balance after preview: ₹{money(summary?.remainingAfterPayout)}</p>
         <button type="button" onClick={() => void confirmDistribution()} disabled={loading || paying || !summary?.canDistribute} className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-3 py-3 text-xs font-black text-zinc-950 disabled:opacity-50"><CheckCircle className="h-4 w-4" />{paying ? 'Distributing...' : 'Confirm & Distribute Bonus'}</button>
-        {!summary?.canDistribute && <p className="text-[9px] text-rose-300">{summary && !summary.isPayoutDay ? 'Sunday (IST) roju matrame distribution confirm cheyyavachu.' : 'Pool balance saripokapothe distribution allow cheyyadu.'}</p>}
+        {!summary?.canDistribute && <p className="text-[9px] text-rose-300">{summary?.payoutCompleted ? 'Ee week bonus distribution already complete ayyindi.' : summary && !summary.isPayoutDay ? 'Sunday (IST) roju matrame distribution confirm cheyyavachu.' : 'Pool balance saripokapothe distribution allow cheyyadu.'}</p>}
       </div>
       {notice && <p role="status" className="rounded-lg border border-zinc-800 bg-zinc-900 p-2 text-[10px] text-zinc-200">{notice}</p>}
     </section>
