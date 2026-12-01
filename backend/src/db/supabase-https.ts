@@ -842,6 +842,32 @@ export class SupabaseHttpsStore {
     return result === true;
   }
 
+  public async getTierBonusPoolSummary(): Promise<any> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const result = await this.request<any>('POST','rpc/get_tier_bonus_pool_summary',{body:{}});
+    return Array.isArray(result) ? result[0] ?? {} : result ?? {};
+  }
+
+  public async getPlayerTierStatus(playerId: string): Promise<any> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const result = await this.request<any>('POST','rpc/get_player_tier_status',{body:{p_player_id:playerId}});
+    return Array.isArray(result) ? result[0] ?? {} : result ?? {};
+  }
+
+  public async allocateTierBonusPool(amount: string, idempotencyKey: string, ownerId: string): Promise<any> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const result = await this.request<any>('POST','rpc/owner_allocate_tier_bonus_pool',{
+      body:{p_amount:amount,p_idempotency_key:idempotencyKey,p_owner_id:ownerId},
+    });
+    return Array.isArray(result) ? result[0] ?? {} : result ?? {};
+  }
+
+  public async confirmTierBonusPayout(ownerId: string): Promise<any> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const result = await this.request<any>('POST','rpc/owner_confirm_tier_bonus_payout',{body:{p_owner_id:ownerId}});
+    return Array.isArray(result) ? result[0] ?? {} : result ?? {};
+  }
+
   public async getReferralPoolSummary(): Promise<any> {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
     const result = await this.request<any>('POST','rpc/get_referral_pool_summary',{body:{}});
