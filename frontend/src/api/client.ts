@@ -503,6 +503,36 @@ export class ApiClient {
     };
   }
 
+  public static async getReferralPoolSummary() {
+    const owner = this.requireCurrentUser();
+    if (owner.role !== UserRole.OWNER) throw new Error('Only Owner can view the Referral Pool');
+    return this.request('/wallet/referral-pool');
+  }
+
+  public static async allocateReferralPool(amount: string) {
+    const owner = this.requireCurrentUser();
+    if (owner.role !== UserRole.OWNER) throw new Error('Only Owner can fund the Referral Pool');
+    const cleanAmount = String(amount || '').trim();
+    if (!/^(?:0|[1-9][0-9]{0,14})(?:\\.[0-9]{1,2})?$/.test(cleanAmount) || Number(cleanAmount)<=0) {
+      throw new Error('Enter a valid amount with up to 2 decimal places');
+    }
+    const operation = `referral-pool-allocation:${cleanAmount}`;
+    const idempotencyKey = await this.pendingKey(operation,'REFERRAL_POOL_ALLOCATION');
+    const result = await this.request('/wallet/referral-pool',{
+      method:'POST',
+      headers:{'Idempotency-Key':idempotencyKey},
+      body:JSON.stringify({amount:cleanAmount}),
+    });
+    this.clearPendingKey(operation);
+    return result;
+  }
+
+  public static async getReferralCommissionStats() {
+    const player = this.requireCurrentUser();
+    if (player.role !== UserRole.PLAYER) throw new Error('Only Players can view referral commission stats');
+    return this.request('/auth/referral-commission-stats');
+  }
+
   public static async getPlayerGameHistory(gameCode: 'aviator' | 'roulette' | 'dice' | 'dragon-tiger' | 'andar-bahar') {
     return this.request<{ gameCode: string; entries: any[] }>(
       `/games/${encodeURIComponent(gameCode)}/history?limit=100`
