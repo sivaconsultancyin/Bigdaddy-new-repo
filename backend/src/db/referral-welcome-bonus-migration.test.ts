@@ -49,6 +49,6 @@ test('pending welcome bonuses are retried when the Owner funds the Referral Pool
   assert.match(migration, /CREATE OR REPLACE FUNCTION public\.process_pending_referral_welcome_bonuses\(\)/i);
   assert.match(migration, /PERFORM public\.credit_referral_welcome_bonus\(v_request_id\)/i);
   assert.match(migration, /CREATE OR REPLACE FUNCTION public\.owner_allocate_referral_pool[\s\S]*?fund_waiting_referral_commissions\(\)[\s\S]*?process_pending_referral_welcome_bonuses\(\)/i);
-  assert.match(migration, /welcomeBonusesProcessed/i);
+  assert.match(migration, /\\(earlier\\.created_at,earlier\\.id\\)\\s*<\\s*\\(first_deposit\\.created_at,first_deposit\\.id\\)/i);\n  assert.match(migration, /welcomeBonusesProcessed/i);
   assert.match(migration, /EXIT WHEN v_pool_balance < 1000\.00/i);
 });
