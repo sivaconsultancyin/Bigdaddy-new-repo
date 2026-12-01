@@ -537,7 +537,7 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
     const waiting = await pool.query(
       "SELECT status,commission_amount::text FROM public.referral_commissions WHERE source_game='game-roulette' AND bet_id='referral-commission-bet'"
     );
-    assert.deepEqual([waiting.rows[0].status,waiting.rows[0].commission_amount],['WAITING_POOL','0.21']);
+    assert.deepEqual([waiting.rows[0].status,String(waiting.rows[0].commission_amount)],['WAITING_POOL','0.21']);
     const referrerWalletBefore = (await pool.query("SELECT balance::text FROM public.wallets WHERE id='player-2'")).rows[0].balance;
     assert.equal((await pool.query("SELECT balance::text FROM public.wallets WHERE id='player-2'")).rows[0].balance,referrerWalletBefore);
 
@@ -598,6 +598,7 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
     const paiseLease = await pool.query("SELECT acquire_game_worker_lease('game-roulette','worker-b',30) AS token");
     const paiseWorkerToken = Number(paiseLease.rows[0].token);
     assert.ok(Number.isSafeInteger(paiseWorkerToken) && paiseWorkerToken > 0);
+    const roulettePoolBefore = Number((await pool.query("SELECT balance FROM public.wallets WHERE id='wallet-pool-roulette'")).rows[0].balance);
     const placed = await pool.query(
       'SELECT public.place_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11) AS result',
       ['roulette-paise-bet','game-roulette','roulette-paise-round','user-3','player-3','wallet-system-escrow',
@@ -617,7 +618,8 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
     assert.equal(settled.rows[0].result.duplicate,false);
     assert.equal((await pool.query("SELECT balance::text FROM public.wallets WHERE id='player-3'")).rows[0].balance,'110.25');
     assert.equal((await pool.query("SELECT balance::text FROM public.wallets WHERE id='wallet-system-escrow'")).rows[0].balance,'0.00');
-    assert.equal((await pool.query("SELECT balance::text FROM public.wallets WHERE id='wallet-pool-roulette'")).rows[0].balance,'399.75');
+    const roulettePoolAfter = Number((await pool.query("SELECT balance FROM public.wallets WHERE id='wallet-pool-roulette'")).rows[0].balance);
+    assert.equal(roulettePoolAfter,Number((roulettePoolBefore - 10.25).toFixed(2)));
     assert.equal((await pool.query("SELECT payout::text FROM public.game_bets WHERE id='roulette-paise-bet'")).rows[0].payout,'20.50');
     assert.equal((await pool.query("SELECT payout::text FROM public.game_settlements WHERE game_bet_id='roulette-paise-bet'")).rows[0].payout,'20.50');
   });
