@@ -15,6 +15,18 @@ CREATE TABLE IF NOT EXISTS public.tier_bonus_distributions (
 );
 CREATE INDEX IF NOT EXISTS idx_tier_bonus_distributions_player_paid
   ON public.tier_bonus_distributions(player_user_id, paid_at DESC);
+
+-- One Owner-confirmed batch closes the week after every eligible player is paid.
+CREATE TABLE IF NOT EXISTS public.tier_bonus_weekly_payouts (
+  payout_week DATE PRIMARY KEY,
+  players_paid INTEGER NOT NULL CHECK (players_paid > 0),
+  total_paid NUMERIC(30,2) NOT NULL CHECK (total_paid > 0),
+  confirmed_by TEXT NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
+  confirmed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE public.tier_bonus_weekly_payouts ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.tier_bonus_weekly_payouts FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.tier_bonus_weekly_payouts TO service_role;
 ALTER TABLE public.tier_bonus_distributions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.tier_bonus_distributions FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.tier_bonus_distributions TO service_role;
@@ -67,10 +79,13 @@ DECLARE
   v_tiers JSONB;
   v_required NUMERIC(30,2);
   v_players INTEGER;
+  v_payout_completed BOOLEAN := false;
   v_week DATE := date_trunc('week', timezone('Asia/Kolkata',NOW()))::date;
 BEGIN
   SELECT * INTO v_pool FROM public.wallets WHERE id='wallet-system-tier-bonus-pool';
   IF NOT FOUND THEN RAISE EXCEPTION 'TIER_BONUS_POOL_NOT_INITIALIZED'; END IF;
+  SELECT EXISTS (SELECT 1 FROM public.tier_bonus_weekly_payouts WHERE payout_week=v_week)
+    INTO v_payout_completed;
   WITH totals AS (
     SELECT u.id,u.username,COALESCE(SUM(tr.amount),0)::NUMERIC(30,2) AS deposit_total
     FROM public.users u
@@ -108,9 +123,10 @@ BEGIN
   ) grouped;
   RETURN jsonb_build_object('poolBalance',v_pool.balance,'eligiblePlayers',v_players,
     'requiredForNextPayout',v_required,'remainingAfterPayout',v_pool.balance-v_required,
-    'canDistribute',v_players>0 AND v_pool.balance>=v_required
+    'canDistribute',v_players>0 AND v_pool.balance>=v_required AND NOT v_payout_completed
       AND EXTRACT(ISODOW FROM timezone('Asia/Kolkata',NOW()))=7,
-    'isPayoutDay',EXTRACT(ISODOW FROM timezone('Asia/Kolkata',NOW()))=7,'tiers',v_tiers,
+    'isPayoutDay',EXTRACT(ISODOW FROM timezone('Asia/Kolkata',NOW()))=7,
+    'payoutCompleted',v_payout_completed,'tiers',v_tiers,
     'payoutTimeZone','Asia/Kolkata','payoutWindow','Sunday 00:00–23:59 IST (Owner confirms manually)');
 END;
 $function$;
@@ -193,6 +209,10 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('tier-bonus-payout:'||v_week::text,0));
   SELECT * INTO v_pool FROM public.wallets WHERE id='wallet-system-tier-bonus-pool' FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'TIER_BONUS_POOL_NOT_INITIALIZED'; END IF;
+  IF EXISTS (SELECT 1 FROM public.tier_bonus_weekly_payouts WHERE payout_week=v_week) THEN
+    RETURN jsonb_build_object('playersPaid',0,'totalPaid',0,'poolBalance',v_pool.balance,
+      'alreadyPaid',true,'payoutWeek',v_week);
+  END IF;
 
   FOR v_player IN
     SELECT u.id,u.username,COALESCE(SUM(tr.amount),0)::NUMERIC(30,2) AS deposit_total
@@ -270,6 +290,8 @@ BEGIN
     VALUES(v_week,v_player.id,v_tier,v_player.deposit_total,v_bonus,v_tx_id,NOW());
     v_paid := v_paid+1;
   END LOOP;
+  INSERT INTO public.tier_bonus_weekly_payouts(payout_week,players_paid,total_paid,confirmed_by,confirmed_at)
+  VALUES(v_week,v_paid,v_total,p_owner_id,NOW());
   RETURN jsonb_build_object('playersPaid',v_paid,'totalPaid',v_total,
     'poolBalance',v_pool.balance,'alreadyPaid',false,'payoutWeek',v_week);
 END;
