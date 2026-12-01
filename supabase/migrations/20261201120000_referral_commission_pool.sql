@@ -61,7 +61,8 @@ BEGIN
       EXIT;
     END IF;
     UPDATE public.wallets
-      SET balance=balance-v_commission.commission_amount,updated_at=NOW()
+      SET balance=balance-v_commission.commission_amount,
+          reserved_balance=reserved_balance+v_commission.commission_amount,updated_at=NOW()
       WHERE id=v_pool.id RETURNING * INTO v_pool;
     INSERT INTO public.referral_commission_accounts(referrer_user_id,balance,updated_at)
       VALUES(v_commission.referrer_user_id,v_commission.commission_amount,NOW())
@@ -226,6 +227,7 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'REFERRAL_POOL_NOT_INITIALIZED'; END IF;
   RETURN jsonb_build_object(
     'poolBalance',v_pool.balance,
+    'reservedBalance',v_pool.reserved_balance,
     'waitingCommissionTotal',COALESCE((SELECT sum(commission_amount) FROM public.referral_commissions WHERE status='WAITING_POOL'),0),
     'fundedCommissionTotal',COALESCE((SELECT sum(commission_amount) FROM public.referral_commissions WHERE status='READY'),0),
     'paidCommissionTotal',COALESCE((SELECT sum(commission_amount) FROM public.referral_commissions WHERE status='PAID'),0)
@@ -258,11 +260,16 @@ AS $function$
 DECLARE
   v_account public.referral_commission_accounts%ROWTYPE;
   v_wallet public.wallets%ROWTYPE;
+  v_pool public.wallets%ROWTYPE;
   v_tx_id TEXT;
-  v_entry_id TEXT;
   v_amount NUMERIC(30,2);
   v_count INTEGER:=0;
 BEGIN
+  -- Lock the pool first, matching the accrual/top-up lock order.
+  SELECT * INTO v_pool FROM public.wallets
+    WHERE id='wallet-system-referral-pool' FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'REFERRAL_POOL_NOT_INITIALIZED'; END IF;
+
   FOR v_account IN
     SELECT * FROM public.referral_commission_accounts WHERE balance>0
     ORDER BY referrer_user_id FOR UPDATE
@@ -271,23 +278,33 @@ BEGIN
       WHERE user_id=v_account.referrer_user_id AND wallet_type='PLAYER' FOR UPDATE;
     IF NOT FOUND THEN CONTINUE; END IF;
     v_amount:=v_account.balance;
+    IF v_pool.reserved_balance<v_amount THEN
+      RAISE EXCEPTION 'REFERRAL_POOL_RESERVED_BALANCE_MISMATCH';
+    END IF;
+
+    UPDATE public.wallets SET reserved_balance=reserved_balance-v_amount,updated_at=NOW()
+      WHERE id=v_pool.id RETURNING * INTO v_pool;
     UPDATE public.wallets SET balance=balance+v_amount,updated_at=NOW()
       WHERE id=v_wallet.id RETURNING * INTO v_wallet;
     UPDATE public.referral_commission_accounts SET balance=0,updated_at=NOW()
       WHERE referrer_user_id=v_account.referrer_user_id;
     UPDATE public.referral_commissions SET status='PAID',paid_at=NOW()
       WHERE referrer_user_id=v_account.referrer_user_id AND status='READY';
+
     v_tx_id:='tx-'||gen_random_uuid()::text;
-    v_entry_id:='led-'||gen_random_uuid()::text;
     INSERT INTO public.wallet_transactions
       (id,idempotency_key,type,amount,source_wallet_id,target_wallet_id,status,metadata,created_at)
     VALUES(v_tx_id,'REFERRAL_PAYOUT:'||v_account.referrer_user_id||':'||gen_random_uuid()::text,
-      'REFERRAL_COMMISSION_PAYOUT',v_amount,NULL,v_wallet.id,'COMPLETED',
-      jsonb_build_object('referrerUserId',v_account.referrer_user_id,'commissionBalanceBefore',v_amount),NOW());
+      'REFERRAL_COMMISSION_PAYOUT',v_amount,v_pool.id,v_wallet.id,'COMPLETED',
+      jsonb_build_object('referrerUserId',v_account.referrer_user_id,
+        'commissionBalanceBefore',v_amount,'poolReservedAfter',v_pool.reserved_balance),NOW());
     INSERT INTO public.ledger_entries
       (id,transaction_id,wallet_id,direction,amount,balance_after,description,timestamp)
-    VALUES(v_entry_id,v_tx_id,v_wallet.id,'CREDIT',v_amount,v_wallet.balance,
-      'Daily referral commission transfer to main wallet',NOW());
+    VALUES
+      ('led-'||gen_random_uuid()::text,v_tx_id,v_pool.id,'DEBIT',v_amount,
+        v_pool.balance,'Referral Pool reserved commission payout',NOW()),
+      ('led-'||gen_random_uuid()::text,v_tx_id,v_wallet.id,'CREDIT',v_amount,
+        v_wallet.balance,'Daily referral commission transfer to main wallet',NOW());
     v_count:=v_count+1;
   END LOOP;
   RETURN v_count;
