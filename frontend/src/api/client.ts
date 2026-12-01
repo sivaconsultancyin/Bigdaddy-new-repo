@@ -527,6 +527,12 @@ export class ApiClient {
     return result;
   }
 
+  public static async confirmReferralPayout() {
+    const owner = this.requireCurrentUser();
+    if (owner.role !== UserRole.OWNER) throw new Error('Only Owner can confirm referral payouts');
+    return this.request('/wallet/referral-pool/confirm-payout',{method:'POST',body:JSON.stringify({confirm:true})});
+  }
+
   public static async getReferralCommissionStats() {
     const player = this.requireCurrentUser();
     if (player.role !== UserRole.PLAYER) throw new Error('Only Players can view referral commission stats');
