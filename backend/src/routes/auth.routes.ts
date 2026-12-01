@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { db } from '../db/storage';
+import { postgresStore } from '../db/postgres';
 import { AuthService } from '../services/auth.service';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { loginSchema, createUserSchema, referralRegisterSchema, updatePaymentDetailsSchema } from '../../../shared/src/schemas';
@@ -208,6 +209,16 @@ authRouter.get('/referral-stats', authenticateJWT, requireRole(UserRole.PLAYER),
     return res.json(db.getPlayerReferralStats(req.user!.id));
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
+  }
+});
+
+// GET /api/auth/referral-commission-stats (PLAYER only)
+authRouter.get('/referral-commission-stats', authenticateJWT, requireRole(UserRole.PLAYER), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    return res.json(await postgresStore.getPlayerReferralCommissionStats(req.user!.id));
+  } catch (err: any) {
+    console.error('[auth] Referral commission stats failed:', err);
+    return res.status(503).json({ error: 'REFERRAL_COMMISSION_STATS_UNAVAILABLE' });
   }
 });
 
