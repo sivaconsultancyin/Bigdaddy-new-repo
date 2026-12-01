@@ -37,3 +37,18 @@ test('Tier bonus pool preview excludes players already paid in the current IST w
   assert.match(sql, /v_week DATE := date_trunc\('week', timezone\('Asia\/Kolkata',NOW\(\)\)\)::date/);
   assert.match(sql, /d\.payout_week=v_week AND d\.player_user_id=tiered\.id/);
 });
+
+
+test('Sunday distribution includes all eligible players and reports the correct player total', () => {
+  assert.match(sql, /COALESCE\(SUM\(player_count\) FILTER \(WHERE tier>0\),0\)::INTEGER/);
+  assert.match(sql, /EXTRACT\(ISODOW FROM timezone\('Asia\/Kolkata',NOW\(\)\)\)=7/);
+  assert.match(sql, /TIER_BONUS_PAYOUT_SUNDAY_ONLY/);
+  assert.match(sql, /'isPayoutDay'/);
+});
+
+test('Weekly tier payout is based on each player current lifetime deposit tier, not registration weekday', () => {
+  assert.match(sql, /FROM public\.users u[\s\S]*?LEFT JOIN public\.token_requests tr ON tr\.requester_id=u\.id/);
+  assert.match(sql, /tr\.requester_role='PLAYER' AND tr\.status='APPROVED'/);
+  assert.doesNotMatch(sql, /date_part\('dow',[^)]*created_at/i);
+  assert.match(sql, /UNIQUE \(payout_week, player_user_id\)/);
+});
