@@ -472,6 +472,8 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
     assert.equal(released.rows[0].ok, true);
     const third = await pool.query("SELECT acquire_game_worker_lease('game-roulette','worker-b',30) AS token");
     assert.equal(Number(third.rows[0].token), workerToken + 1);
+    const releasedSecond = await pool.query("SELECT release_game_worker_lease('game-roulette','worker-b') AS ok");
+    assert.equal(releasedSecond.rows[0].ok, true);
 
     await assert.rejects(
       pool.query(
