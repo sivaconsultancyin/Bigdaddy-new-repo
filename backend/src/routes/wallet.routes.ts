@@ -67,6 +67,22 @@ walletRouter.post('/referral-pool', authenticateJWT, requireRole(UserRole.OWNER)
   }
 });
 
+// POST /api/wallet/referral-pool/confirm-payout (OWNER only)
+walletRouter.post('/referral-pool/confirm-payout', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const result = await postgresStore.confirmReferralPayout(req.user!.id);
+    db.logAudit({
+      actorId:req.user!.id,actorUsername:req.user!.username,actorRole:req.user!.role,
+      action:'REFERRAL_COMMISSION_PAYOUT_CONFIRMED',targetType:'WALLET',
+      targetId:'wallet-system-referral-pool',details:result,
+    });
+    return res.json(result);
+  } catch (err:any) {
+    console.error('[wallet] Owner-confirmed referral payout failed:',err);
+    return res.status(400).json({error:err.message || 'REFERRAL_PAYOUT_FAILED'});
+  }
+});
+
 // GET /api/wallet/ledger
 // Double-entry ledger audit trail
 walletRouter.get('/ledger', authenticateJWT, (req: AuthenticatedRequest, res: Response) => {
