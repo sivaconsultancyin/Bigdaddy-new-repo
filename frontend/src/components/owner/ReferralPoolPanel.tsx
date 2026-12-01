@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Coins, RefreshCw, ArrowDownToLine } from 'lucide-react';
+import { Coins, RefreshCw, ArrowDownToLine, CheckCircle } from 'lucide-react';
 import { ApiClient } from '../../api/client';
 
 type ReferralPoolSummary = {
@@ -14,7 +14,7 @@ export const ReferralPoolPanel: React.FC = () => {
   const [summary,setSummary] = useState<ReferralPoolSummary | null>(null);
   const [amount,setAmount] = useState('');
   const [loading,setLoading] = useState(true);
-  const [submitting,setSubmitting] = useState(false);
+  const [submitting,setSubmitting] = useState(false);\n  const [paying,setPaying] = useState(false);
   const [notice,setNotice] = useState<string | null>(null);
 
   const refresh = async () => {
@@ -46,7 +46,7 @@ export const ReferralPoolPanel: React.FC = () => {
     }
   };
 
-  const money = (value?: string) => {
+  const handleConfirmPayout = async () => {\n    const amount = Number(summary?.fundedCommissionTotal || 0);\n    if (amount <= 0) { setNotice('No funded commission is ready for payout.'); return; }\n    if (!window.confirm(`Confirm payout of ₹${money(summary?.fundedCommissionTotal)} to eligible Player main wallets? This cannot be undone.`)) return;\n    setPaying(true); setNotice(null);\n    try {\n      const result:any = await ApiClient.confirmReferralPayout();\n      setNotice(`Payout confirmed. ${result?.playersPaid ?? 0} Player(s) paid.`);\n      await refresh();\n    } catch (error:any) { setNotice(error?.message || 'Referral payout failed.'); }\n    finally { setPaying(false); }\n  };\n\n  const money = (value?: string) => {
     const parsed = Number(value || 0);
     return Number.isFinite(parsed) ? parsed.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}) : '0.00';
   };
@@ -74,7 +74,7 @@ export const ReferralPoolPanel: React.FC = () => {
       </div>
 
       <div className="rounded-xl bg-zinc-900/80 border border-zinc-800 p-2 flex justify-between">
-        <span className="text-[9px] text-zinc-500">Reserved for player midnight payouts</span>
+        <span className="text-[9px] text-zinc-500">Reserved for confirmed player payouts</span>
         <strong className="text-sm font-mono text-emerald-300">₹{money(summary?.reservedBalance)}</strong>
       </div>
 
@@ -84,7 +84,7 @@ export const ReferralPoolPanel: React.FC = () => {
           <strong className="text-sm font-mono text-rose-300">₹{money(summary?.waitingCommissionTotal)}</strong>
         </div>
         <div className="rounded-xl bg-zinc-900/70 border border-zinc-800 p-2">
-          <span className="text-[9px] text-zinc-500 block">Player commission balance</span>
+          <span className="text-[9px] text-zinc-500 block">Ready for payout</span>
           <strong className="text-sm font-mono text-emerald-300">₹{money(summary?.fundedCommissionTotal)}</strong>
         </div>
         <div className="col-span-2 rounded-xl bg-zinc-900/70 border border-zinc-800 p-2 flex justify-between">
@@ -108,8 +108,21 @@ export const ReferralPoolPanel: React.FC = () => {
         </button>
       </form>
 
+      <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 space-y-2">
+        <div>
+          <span className="block text-[10px] font-bold uppercase text-zinc-400">Ready to transfer to Player wallets</span>
+          <strong className="text-xl font-mono text-emerald-300">₹{money(summary?.fundedCommissionTotal)}</strong>
+        </div>
+        <p className="text-[10px] text-zinc-400">Review the amount, then confirm. Nothing is transferred automatically.</p>
+        <button type="button" onClick={() => void handleConfirmPayout()}
+          disabled={loading || paying || Number(summary?.fundedCommissionTotal || 0) <= 0}
+          className="w-full rounded-xl bg-emerald-500 px-3 py-3 text-xs font-black text-zinc-950 disabled:opacity-50 flex items-center justify-center gap-2">
+          <CheckCircle className="h-4 w-4" />{paying ? 'Processing payout...' : 'Confirm Payout to Player Wallets'}
+        </button>
+      </div>
+
       {notice && <p className="text-[10px] text-zinc-300 bg-zinc-900 border border-zinc-800 rounded-lg p-2">{notice}</p>}
-      <p className="text-[9px] text-zinc-500">Commission is 2% of each referred Player's settled WIN/LOSS bet. Funded commission moves to the Player's main wallet at 12:00 AM IST. Cancelled bets do not earn commission.</p>
+      <p className="text-[9px] text-zinc-500">Commission is 2% of each referred Player's settled WIN/LOSS bet. Funded commission moves to the Player's main wallet only after Owner confirms payout. Cancelled bets do not earn commission.</p>
     </section>
   );
 };
