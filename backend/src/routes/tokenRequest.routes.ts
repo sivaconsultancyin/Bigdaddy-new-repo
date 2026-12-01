@@ -7,6 +7,7 @@ import {
   rejectTokenRequestSchema,
 } from '../../../shared/src/schemas';
 import { UserRole } from '../../../shared/src/types';
+import { postgresStore } from '../db/postgres';
 
 export const tokenRequestRouter = Router();
 
@@ -88,10 +89,23 @@ tokenRequestRouter.post('/:id/approve', authenticateJWT, async (req: Authenticat
       },
     });
 
+    let welcomeBonus: any = null;
+    if (user.role !== UserRole.PLAYER && postgresStore.isConfigured()) {
+      try {
+        welcomeBonus = await postgresStore.creditReferralWelcomeBonus(result.request.id);
+      } catch (bonusError: any) {
+        // Deposit approval is already committed. Keep that success visible and
+        // surface the bonus processing issue separately for safe retry/diagnosis.
+        console.error('[deposit] Referral welcome bonus credit failed:', bonusError);
+        welcomeBonus = { eligible: true, credited: false, pending: true };
+      }
+    }
+
     return res.json({
       message: `Token request approved. Transferred ${result.request.amount} tokens atomically.`,
       request: result.request,
       transaction: result.transaction,
+      welcomeBonus,
     });
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
