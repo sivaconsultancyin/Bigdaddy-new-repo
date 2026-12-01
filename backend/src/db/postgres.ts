@@ -1700,6 +1700,21 @@ class UnifiedSupabaseStore {
     return this.useHttps() ? this.httpsStore.releaseGameWorkerLease(key, workerId) : this.pgStore.releaseGameWorkerLease(key, workerId);
   }
 
+  public async getTierBonusPoolSummary(): Promise<any> {
+    return this.useHttps() ? this.httpsStore.getTierBonusPoolSummary() : this.pgStore.getTierBonusPoolSummary();
+  }
+  public async getPlayerTierStatus(playerId: string): Promise<any> {
+    return this.useHttps() ? this.httpsStore.getPlayerTierStatus(playerId) : this.pgStore.getPlayerTierStatus(playerId);
+  }
+  public async allocateTierBonusPool(amount: string, idempotencyKey: string, ownerId: string): Promise<any> {
+    return this.useHttps()
+      ? this.httpsStore.allocateTierBonusPool(amount,idempotencyKey,ownerId)
+      : this.pgStore.allocateTierBonusPool(amount,idempotencyKey,ownerId);
+  }
+  public async confirmTierBonusPayout(ownerId: string): Promise<any> {
+    return this.useHttps() ? this.httpsStore.confirmTierBonusPayout(ownerId) : this.pgStore.confirmTierBonusPayout(ownerId);
+  }
+
   public async getReferralPoolSummary(): Promise<any> {
     return this.useHttps() ? this.httpsStore.getReferralPoolSummary() : this.pgStore.getReferralPoolSummary();
   }
