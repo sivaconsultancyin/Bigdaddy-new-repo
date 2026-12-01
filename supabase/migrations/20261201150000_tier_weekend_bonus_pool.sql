@@ -96,7 +96,7 @@ BEGIN
       WHERE d.payout_week=v_week AND d.player_user_id=tiered.id
     )
   )
-  SELECT COALESCE(SUM(bonus),0),COUNT(*) FILTER (WHERE tier>0),
+  SELECT COALESCE(SUM(bonus),0),COALESCE(SUM(player_count) FILTER (WHERE tier>0),0)::INTEGER,
     COALESCE(jsonb_agg(jsonb_build_object('tier',tier,'playerCount',player_count,
       'bonusPerPlayer',bonus_per_player,'totalBonus',total_bonus)
       ORDER BY tier) FILTER (WHERE tier>0),'[]'::jsonb)
@@ -108,7 +108,9 @@ BEGIN
   ) grouped;
   RETURN jsonb_build_object('poolBalance',v_pool.balance,'eligiblePlayers',v_players,
     'requiredForNextPayout',v_required,'remainingAfterPayout',v_pool.balance-v_required,
-    'canDistribute',v_players>0 AND v_pool.balance>=v_required,'tiers',v_tiers,
+    'canDistribute',v_players>0 AND v_pool.balance>=v_required
+      AND EXTRACT(ISODOW FROM timezone('Asia/Kolkata',NOW()))=7,
+    'isPayoutDay',EXTRACT(ISODOW FROM timezone('Asia/Kolkata',NOW()))=7,'tiers',v_tiers,
     'payoutTimeZone','Asia/Kolkata','payoutWindow','Sunday 12:00 AM IST (Monday 00:00 IST)');
 END;
 $function$;
@@ -185,6 +187,9 @@ DECLARE
 BEGIN
   SELECT * INTO v_owner FROM public.users WHERE id=p_owner_id AND role='OWNER';
   IF NOT FOUND THEN RAISE EXCEPTION 'OWNER_ONLY'; END IF;
+  IF EXTRACT(ISODOW FROM timezone('Asia/Kolkata',NOW()))<>7 THEN
+    RAISE EXCEPTION 'TIER_BONUS_PAYOUT_SUNDAY_ONLY';
+  END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('tier-bonus-payout:'||v_week::text,0));
   SELECT * INTO v_pool FROM public.wallets WHERE id='wallet-system-tier-bonus-pool' FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'TIER_BONUS_POOL_NOT_INITIALIZED'; END IF;
