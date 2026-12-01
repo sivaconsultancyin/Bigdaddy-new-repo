@@ -64,3 +64,11 @@ test('Registration starts at Tier 1 without bonus; first successful deposit move
   assert.match(sql, /CHECK \(tier BETWEEN 2 AND 11\)/);
   assert.match(sql, /WHEN 2 THEN 50 WHEN 3 THEN 100/);
 });
+
+
+test('Registered players remain visible in Tier 1 without deposit but are not bonus eligible', () => {
+  assert.match(sql, /ELSE 1 END AS tier/);
+  assert.match(sql, /FILTER \(WHERE tier>=1\)/);
+  assert.match(sql, /FILTER \(WHERE tier>=2\)/);
+  assert.match(sql, /IF v_tier<2 OR v_bonus=0/);
+});
