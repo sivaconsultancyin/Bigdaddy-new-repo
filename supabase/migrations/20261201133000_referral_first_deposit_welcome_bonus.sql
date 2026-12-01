@@ -107,6 +107,7 @@ DECLARE
   v_bonus public.referral_welcome_bonuses%ROWTYPE;
   v_credited BOOLEAN := FALSE;
   v_qualifying_deposit_approved BOOLEAN := FALSE;
+  v_first_approved_deposit_amount NUMERIC(30,2);
 BEGIN
   SELECT * INTO v_player FROM public.users WHERE id=p_player_id AND role='PLAYER';
   IF NOT FOUND THEN RAISE EXCEPTION 'PLAYER_NOT_FOUND'; END IF;
@@ -116,20 +117,24 @@ BEGIN
 
   -- This is a read-only status endpoint. Wallet credits are performed only
   -- by the explicit deposit-approval flow, never by a GET/status request.
-  SELECT EXISTS (
-    SELECT 1 FROM public.token_requests
-    WHERE requester_id=p_player_id AND status='APPROVED' AND amount>=1000.00
-      AND NOT EXISTS (
-        SELECT 1 FROM public.token_requests earlier
-        WHERE earlier.requester_id=p_player_id AND earlier.status='APPROVED'
-          AND earlier.created_at < token_requests.created_at
-      )
-  ) INTO v_qualifying_deposit_approved;
+  -- The first approved deposit decides eligibility. A sub-₹1,000 first
+  -- approval permanently disqualifies later deposits; it must not appear Pending.
+  SELECT amount INTO v_first_approved_deposit_amount
+  FROM public.token_requests
+  WHERE requester_id=p_player_id AND status='APPROVED'
+  ORDER BY created_at,id
+  LIMIT 1;
+  v_qualifying_deposit_approved :=
+    v_first_approved_deposit_amount IS NOT NULL
+    AND v_first_approved_deposit_amount >= 1000.00;
 
   SELECT * INTO v_bonus FROM public.referral_welcome_bonuses WHERE player_user_id=p_player_id;
   v_credited := FOUND;
   RETURN jsonb_build_object('eligible',true,'credited',v_credited,
-    'pending',NOT v_credited,'qualifyingDepositApproved',v_qualifying_deposit_approved,
+    'pending',NOT v_credited AND NOT (v_first_approved_deposit_amount IS NOT NULL AND v_first_approved_deposit_amount < 1000.00),
+    'disqualified',v_first_approved_deposit_amount IS NOT NULL AND v_first_approved_deposit_amount < 1000.00,
+    'firstApprovedDepositAmount',v_first_approved_deposit_amount,
+    'qualifyingDepositApproved',v_qualifying_deposit_approved,
     'amount',1000.00,'registrationBonus',500.00,'firstDepositBonus',500.00,
     'creditedAt',CASE WHEN v_credited THEN v_bonus.credited_at ELSE NULL END);
 END;
