@@ -252,7 +252,7 @@ BEGIN
 END;
 $function$;
 
--- Move each player's funded commission balance into their main wallet at 00:00 IST.
+-- Move each player's funded commission balance into their main wallet only after explicit Owner confirmation.
 CREATE OR REPLACE FUNCTION public.transfer_referral_commissions_to_main_wallet()
 RETURNS INTEGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp
