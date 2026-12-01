@@ -82,7 +82,6 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
       ('user-1','PLAYER','referred-player'),
       ('user-2','PLAYER','referrer-player'),
       ('owner-commission','OWNER','owner-commission');
-    UPDATE public.users SET referred_by='user-2' WHERE id='user-1';
     INSERT INTO games(id,pool_wallet_id,pool_balance) VALUES
       ('game-roulette','wallet-pool-roulette',100),
       ('game-dice','wallet-pool-dice',100),
@@ -508,6 +507,8 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
 
 
   await t.test('referral commissions wait for pool funds, exclude cancelled bets, and pay only after Owner confirmation', async () => {
+    // Assign the referral only for this isolated test, after earlier game settlement cases.
+    await pool.query("UPDATE public.users SET referred_by='user-2' WHERE id='user-1'");
     await pool.query("UPDATE public.wallets SET balance=0,reserved_balance=0 WHERE id='wallet-system-referral-pool'");
     await pool.query(
       "INSERT INTO public.game_rounds(id,game_id,engine_key,round_number,status,state) VALUES ('referral-commission-round','game-roulette','ROULETTE',999999,'WAITING','{\\"betting_open\\":true}')"
