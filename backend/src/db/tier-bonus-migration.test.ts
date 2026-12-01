@@ -17,7 +17,7 @@ test('Tier bonus migration defines the agreed lifetime deposit thresholds and bo
 });
 
 test('Tier bonus payouts are weekly unique, Owner-only, and protected against insufficient funds', () => {
-  assert.match(sql, /UNIQUE \\(payout_week, player_user_id\\)/);
+  assert.match(sql, /UNIQUE \(payout_week, player_user_id\)/);
   assert.match(sql, /WHERE id=p_owner_id AND role='OWNER'/);
   assert.match(sql, /INSUFFICIENT_TIER_BONUS_POOL/);
   assert.match(sql, /TIER_WEEKEND_BONUS:/);
