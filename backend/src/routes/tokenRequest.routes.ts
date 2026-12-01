@@ -92,6 +92,9 @@ tokenRequestRouter.post('/:id/approve', authenticateJWT, async (req: Authenticat
     let welcomeBonus: any = null;
     if (postgresStore.isConfigured()) {
       try {
+        // Ensure the approved status is durably persisted before the RPC locks
+        // and validates this request in Supabase.
+        await postgresStore.persistTokenRequestAndWait(result.request);
         welcomeBonus = await postgresStore.creditReferralWelcomeBonus(result.request.id);
       } catch (bonusError: any) {
         // Deposit approval is already committed. Keep that success visible and
