@@ -8,8 +8,8 @@ type TierStatus = {
   nextTierDepositThreshold: string | number | null; currentTierBonus: string | number;
   totalWeekendBonusPaid: string | number;
 };
-const tiers = [50,100,200,300,500,750,1000,1500,2000,3000];
-const thresholds = [5000,10000,20000,40000,80000,160000,320000,640000,1280000,2000000];
+const tiers = [0,50,100,200,300,500,750,1000,1500,2000,3000];
+const thresholds = [0,5000,10000,20000,40000,80000,160000,320000,640000,1280000,2000000];
 const money = (value: unknown) => Number(value || 0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 
 export const PlayerTierPage: React.FC<Props> = ({ onBack }) => {
@@ -42,7 +42,7 @@ export const PlayerTierPage: React.FC<Props> = ({ onBack }) => {
       <section className="rounded-2xl border border-zinc-800 bg-zinc-950 p-3">
         <h2 className="mb-3 text-xs font-black uppercase tracking-wider text-zinc-300">Tier Bonus Levels</h2>
         <div className="space-y-2">{tiers.map((bonus,index) => <div key={index} className={`flex items-center justify-between rounded-xl border px-3 py-2 ${status?.tier===index+1?'border-amber-500/40 bg-amber-500/10':'border-zinc-800 bg-zinc-900/60'}`}>
-          <div><strong className="text-xs text-zinc-100">Tier {index+1}</strong><p className="text-[9px] text-zinc-500">Deposit ₹{thresholds[index].toLocaleString('en-IN')}+</p></div>
+          <div><strong className="text-xs text-zinc-100">Tier {index+1}</strong><p className="text-[9px] text-zinc-500">{index === 0 ? 'Registration · first deposit required for bonus' : `Deposit ₹${thresholds[index].toLocaleString('en-IN')}+`}</p></div>
           <strong className="font-mono text-sm text-emerald-300">₹{money(bonus)}</strong>
         </div>)}</div>
         <p className="mt-3 text-[9px] text-zinc-500">Tier is based only on your own lifetime successful deposits. Failed/cancelled deposits and referrals do not count. Bonus is credited after Owner confirms the weekly distribution.</p>
