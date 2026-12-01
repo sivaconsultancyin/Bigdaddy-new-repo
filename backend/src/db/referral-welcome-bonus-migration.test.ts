@@ -35,3 +35,10 @@ test('approved deposit is persisted before the welcome bonus RPC is called', asy
   const route = await readFile(resolve(process.cwd(), 'backend/src/routes/tokenRequest.routes.ts'), 'utf8');
   assert.match(route, /await postgresStore\.persistTokenRequestAndWait\(result\.request\)[\s\S]*?await postgresStore\.creditReferralWelcomeBonus\(result\.request\.id\)/);
 });
+
+test('welcome bonus is funded only by the dedicated Referral Pool wallet', () => {
+  assert.match(migration, /wallet-system-referral-pool/i);
+  assert.match(migration, /REFERRAL_POOL_WALLET_NOT_FOUND/i);
+  assert.match(migration, /INSUFFICIENT_REFERRAL_POOL_FOR_WELCOME_BONUS/i);
+  assert.doesNotMatch(migration, /wallet-system-treasury/i);
+});
