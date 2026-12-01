@@ -4,6 +4,7 @@ import { ApiClient } from '../../api/client';
 
 type ReferralPoolSummary = {
   poolBalance: string;
+  reservedBalance: string;
   waitingCommissionTotal: string;
   fundedCommissionTotal: string;
   paidCommissionTotal: string;
@@ -70,6 +71,11 @@ export const ReferralPoolPanel: React.FC = () => {
       <div className="rounded-xl bg-zinc-900/80 border border-zinc-800 p-3">
         <span className="text-[9px] text-zinc-500 uppercase font-bold block">Available Referral Pool</span>
         <div className="text-2xl font-black font-mono text-amber-300">₹{loading ? '...' : money(summary?.poolBalance)}</div>
+      </div>
+
+      <div className="rounded-xl bg-zinc-900/80 border border-zinc-800 p-2 flex justify-between">
+        <span className="text-[9px] text-zinc-500">Reserved for player midnight payouts</span>
+        <strong className="text-sm font-mono text-emerald-300">₹{money(summary?.reservedBalance)}</strong>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
