@@ -83,6 +83,58 @@ walletRouter.post('/referral-pool/confirm-payout', authenticateJWT, requireRole(
   }
 });
 
+// Owner-managed Tier Bonus Pool. The Player tier endpoint is session-scoped.
+walletRouter.get('/tier-bonus-pool', authenticateJWT, requireRole(UserRole.OWNER), async (_req: AuthenticatedRequest, res: Response) => {
+  try { return res.json(await postgresStore.getTierBonusPoolSummary()); }
+  catch (err: any) {
+    console.error('[wallet] Tier bonus pool summary failed:', err);
+    return res.status(503).json({ error: 'TIER_BONUS_POOL_UNAVAILABLE' });
+  }
+});
+
+walletRouter.post('/tier-bonus-pool', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res: Response) => {
+  const amount = String(req.body?.amount ?? '').trim();
+  if (!/^(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,2})?$/.test(amount) || Number(amount) <= 0) {
+    return res.status(400).json({ error: 'Amount must be greater than zero with up to 2 decimal places' });
+  }
+  const idempotencyKey = req.header('Idempotency-Key')?.trim();
+  if (!idempotencyKey) return res.status(400).json({ error: 'IDEMPOTENCY_KEY_REQUIRED' });
+  try {
+    const result = await postgresStore.allocateTierBonusPool(amount,idempotencyKey,req.user!.id);
+    db.logAudit({
+      actorId:req.user!.id,actorUsername:req.user!.username,actorRole:req.user!.role,
+      action:'TIER_BONUS_POOL_ALLOCATION',targetType:'WALLET',targetId:'wallet-system-tier-bonus-pool',
+      details:{amount,idempotencyKey,poolBalance:result?.poolBalance},
+    });
+    return res.json(result);
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message || 'TIER_BONUS_POOL_ALLOCATION_FAILED' });
+  }
+});
+
+walletRouter.post('/tier-bonus-pool/confirm-distribute', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const result = await postgresStore.confirmTierBonusPayout(req.user!.id);
+    db.logAudit({
+      actorId:req.user!.id,actorUsername:req.user!.username,actorRole:req.user!.role,
+      action:'TIER_WEEKEND_BONUS_DISTRIBUTION_CONFIRMED',targetType:'WALLET',
+      targetId:'wallet-system-tier-bonus-pool',details:result,
+    });
+    return res.json(result);
+  } catch (err: any) {
+    console.error('[wallet] Tier weekend bonus distribution failed:',err);
+    return res.status(400).json({ error:err.message || 'TIER_BONUS_DISTRIBUTION_FAILED' });
+  }
+});
+
+walletRouter.get('/my-tier', authenticateJWT, requireRole(UserRole.PLAYER), async (req: AuthenticatedRequest, res: Response) => {
+  try { return res.json(await postgresStore.getPlayerTierStatus(req.user!.id)); }
+  catch (err: any) {
+    console.error('[wallet] Player tier status failed:',err);
+    return res.status(503).json({ error:'PLAYER_TIER_STATUS_UNAVAILABLE' });
+  }
+});
+
 // GET /api/wallet/ledger
 // Double-entry ledger audit trail
 walletRouter.get('/ledger', authenticateJWT, (req: AuthenticatedRequest, res: Response) => {

@@ -18,6 +18,7 @@ import { TokenRequestModal } from '../components/common/TokenRequestModal';
 import { ApiHealthPanel } from '../components/owner/ApiHealthPanel';
 import { AviatorEngineControl } from '../components/owner/AviatorEngineControl';
 import { ReferralPoolPanel } from '../components/owner/ReferralPoolPanel';
+import { TierBonusPoolPanel } from '../components/owner/TierBonusPoolPanel';
 import { CreateUserModal } from '../components/common/CreateUserModal';
 import { getFrontendGameModule } from '../games';
 import { MobileTab } from '../components/common/MobileBottomNav';
@@ -374,6 +375,7 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
   const showOwnerManagementCard = isOwner && activeTab === 'management';
   const showOwnerGamePoolsCard = isOwner && activeTab === 'game-pools';
   const showOwnerReferralPoolCard = isOwner && activeTab === 'referral-pool';
+  const showOwnerTierBonusPoolCard = isOwner && activeTab === 'tier-bonus-pool';
   const showOwnerProfileCard = isOwner && activeTab === 'profile';
   const showWalletCard = isPlayer && (activeTab === 'dashboard' || activeTab === 'wallet');
   const showProfileCard = false;
@@ -444,6 +446,7 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
       ) : null}
 
       {showOwnerReferralPoolCard ? <ReferralPoolPanel /> : null}
+      {showOwnerTierBonusPoolCard ? <TierBonusPoolPanel /> : null}
 
       {isOwner && activeTab === 'engine' ? (
         <AviatorEngineControl />

@@ -533,6 +533,42 @@ export class ApiClient {
     return this.request('/wallet/referral-pool/confirm-payout',{method:'POST',body:JSON.stringify({confirm:true})});
   }
 
+  public static async getTierBonusPoolSummary() {
+    const owner = this.requireCurrentUser();
+    if (owner.role !== UserRole.OWNER) throw new Error('Only Owner can view the Tier Bonus Pool');
+    return this.request('/wallet/tier-bonus-pool');
+  }
+
+  public static async allocateTierBonusPool(amount: string) {
+    const owner = this.requireCurrentUser();
+    if (owner.role !== UserRole.OWNER) throw new Error('Only Owner can fund the Tier Bonus Pool');
+    const cleanAmount = String(amount || '').trim();
+    if (!/^(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,2})?$/.test(cleanAmount) || Number(cleanAmount)<=0) {
+      throw new Error('Enter a valid amount with up to 2 decimal places');
+    }
+    const operation = `tier-bonus-pool-allocation:${owner.id}:${cleanAmount}`;
+    const idempotencyKey = await this.pendingKey(operation,'TIER_BONUS_POOL_ALLOCATION');
+    const result = await this.request('/wallet/tier-bonus-pool',{
+      method:'POST',
+      headers:{'Idempotency-Key':idempotencyKey},
+      body:JSON.stringify({amount:cleanAmount}),
+    });
+    this.clearPendingKey(operation);
+    return result;
+  }
+
+  public static async confirmTierBonusDistribution() {
+    const owner = this.requireCurrentUser();
+    if (owner.role !== UserRole.OWNER) throw new Error('Only Owner can confirm Tier bonus distribution');
+    return this.request('/wallet/tier-bonus-pool/confirm-distribute',{method:'POST',body:JSON.stringify({confirm:true})});
+  }
+
+  public static async getMyTierStatus() {
+    const player = this.requireCurrentUser();
+    if (player.role !== UserRole.PLAYER) throw new Error('Only Players can view Tier status');
+    return this.request('/wallet/my-tier');
+  }
+
   public static async getReferralCommissionStats() {
     const player = this.requireCurrentUser();
     if (player.role !== UserRole.PLAYER) throw new Error('Only Players can view referral commission stats');

@@ -1390,6 +1390,33 @@ class SupabasePostgresStore {
     return result.rows[0]?.released === true;
   }
 
+  public async getTierBonusPoolSummary(): Promise<any> {
+    if (!this.isReady()) throw new Error('DATABASE_NOT_READY');
+    const result = await this.getPool().query('SELECT public.get_tier_bonus_pool_summary() AS result');
+    return result.rows[0]?.result ?? {};
+  }
+
+  public async getPlayerTierStatus(playerId: string): Promise<any> {
+    if (!this.isReady()) throw new Error('DATABASE_NOT_READY');
+    const result = await this.getPool().query('SELECT public.get_player_tier_status($1) AS result',[playerId]);
+    return result.rows[0]?.result ?? {};
+  }
+
+  public async allocateTierBonusPool(amount: string, idempotencyKey: string, ownerId: string): Promise<any> {
+    if (!this.isReady()) throw new Error('DATABASE_NOT_READY');
+    const result = await this.getPool().query(
+      'SELECT public.owner_allocate_tier_bonus_pool($1::numeric,$2,$3) AS result',
+      [amount,idempotencyKey,ownerId]
+    );
+    return result.rows[0]?.result ?? {};
+  }
+
+  public async confirmTierBonusPayout(ownerId: string): Promise<any> {
+    if (!this.isReady()) throw new Error('DATABASE_NOT_READY');
+    const result = await this.getPool().query('SELECT public.owner_confirm_tier_bonus_payout($1) AS result',[ownerId]);
+    return result.rows[0]?.result ?? {};
+  }
+
   public async getReferralPoolSummary(): Promise<any> {
     if (!this.isReady()) throw new Error('DATABASE_NOT_READY');
     const result = await this.getPool().query('SELECT public.get_referral_pool_summary() AS result');
@@ -1671,6 +1698,21 @@ class UnifiedSupabaseStore {
   }
   public async releaseGameWorkerLease(key: string, workerId: string): Promise<boolean> {
     return this.useHttps() ? this.httpsStore.releaseGameWorkerLease(key, workerId) : this.pgStore.releaseGameWorkerLease(key, workerId);
+  }
+
+  public async getTierBonusPoolSummary(): Promise<any> {
+    return this.useHttps() ? this.httpsStore.getTierBonusPoolSummary() : this.pgStore.getTierBonusPoolSummary();
+  }
+  public async getPlayerTierStatus(playerId: string): Promise<any> {
+    return this.useHttps() ? this.httpsStore.getPlayerTierStatus(playerId) : this.pgStore.getPlayerTierStatus(playerId);
+  }
+  public async allocateTierBonusPool(amount: string, idempotencyKey: string, ownerId: string): Promise<any> {
+    return this.useHttps()
+      ? this.httpsStore.allocateTierBonusPool(amount,idempotencyKey,ownerId)
+      : this.pgStore.allocateTierBonusPool(amount,idempotencyKey,ownerId);
+  }
+  public async confirmTierBonusPayout(ownerId: string): Promise<any> {
+    return this.useHttps() ? this.httpsStore.confirmTierBonusPayout(ownerId) : this.pgStore.confirmTierBonusPayout(ownerId);
   }
 
   public async getReferralPoolSummary(): Promise<any> {
