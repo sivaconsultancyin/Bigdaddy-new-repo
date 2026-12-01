@@ -547,7 +547,7 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
     await pool.query(
       'SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6::jsonb,$7,$8)',
       ['referral-cancelled-settlement','referral-cancelled-bet','referral-cancelled-settlement-key',
-        'CANCELLED','0.00',JSON.stringify({reason:'cancelled'}),'referral-commission-worker',token],
+        'CANCELLED','5.00',JSON.stringify({reason:'cancelled'}),'referral-commission-worker',token],
     );
     assert.equal((await pool.query("SELECT count(*)::int AS n FROM public.referral_commissions")).rows[0].n,1);
 
