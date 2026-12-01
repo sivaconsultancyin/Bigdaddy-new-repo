@@ -543,7 +543,7 @@ export class ApiClient {
     const owner = this.requireCurrentUser();
     if (owner.role !== UserRole.OWNER) throw new Error('Only Owner can fund the Tier Bonus Pool');
     const cleanAmount = String(amount || '').trim();
-    if (!/^(?:0|[1-9][0-9]{0,14})(?:\\.[0-9]{1,2})?$/.test(cleanAmount) || Number(cleanAmount)<=0) {
+    if (!/^(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,2})?$/.test(cleanAmount) || Number(cleanAmount)<=0) {
       throw new Error('Enter a valid amount with up to 2 decimal places');
     }
     const operation = `tier-bonus-pool-allocation:${owner.id}:${cleanAmount}`;
