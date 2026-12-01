@@ -40,7 +40,7 @@ test('Tier bonus pool preview excludes players already paid in the current IST w
 
 
 test('Sunday distribution includes all eligible players and reports the correct player total', () => {
-  assert.match(sql, /COALESCE\(SUM\(player_count\) FILTER \(WHERE tier>0\),0\)::INTEGER/);
+  assert.match(sql, /COALESCE\(SUM\(player_count\) FILTER \(WHERE tier>=1\),0\)::INTEGER/);
   assert.match(sql, /EXTRACT\(ISODOW FROM timezone\('Asia\/Kolkata',NOW\(\)\)\)=7/);
   assert.match(sql, /TIER_BONUS_PAYOUT_SUNDAY_ONLY/);
   assert.match(sql, /'isPayoutDay'/);
