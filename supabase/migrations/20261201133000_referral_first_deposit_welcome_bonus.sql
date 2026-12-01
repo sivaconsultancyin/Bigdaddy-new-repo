@@ -53,7 +53,7 @@ BEGIN
   IF EXISTS (
     SELECT 1 FROM public.token_requests
     WHERE requester_id=v_player.id AND status='APPROVED'
-      AND id<>v_request.id AND created_at < v_request.created_at
+      AND id<>v_request.id AND (created_at,id) < (v_request.created_at,v_request.id)
   ) THEN
     RETURN jsonb_build_object('eligible',false,'credited',false,'reason','NOT_FIRST_DEPOSIT');
   END IF;
@@ -174,7 +174,7 @@ BEGIN
         SELECT 1 FROM public.token_requests earlier
         WHERE earlier.requester_id=first_deposit.requester_id
           AND earlier.status='APPROVED'
-          AND earlier.created_at < first_deposit.created_at
+          AND (earlier.created_at,earlier.id) < (first_deposit.created_at,first_deposit.id)
       )
       AND NOT EXISTS (
         SELECT 1 FROM public.referral_welcome_bonuses b
