@@ -14,6 +14,7 @@ const PlayerProfilePage = lazy(() => import('../frontend/src/pages/PlayerProfile
 const PlayerDepositPage = lazy(() => import('../frontend/src/pages/PlayerDepositPage').then((module) => ({ default: module.PlayerDepositPage })));
 const PlayerWithdrawalPage = lazy(() => import('../frontend/src/pages/PlayerWithdrawalPage').then((module) => ({ default: module.PlayerWithdrawalPage })));
 const PlayerReferralPage = lazy(() => import('../frontend/src/pages/PlayerReferralPage').then((module) => ({ default: module.PlayerReferralPage })));
+const PlayerTierPage = lazy(() => import('../frontend/src/pages/PlayerTierPage').then((module) => ({ default: module.PlayerTierPage })));
 const PlayerHistoryPage = lazy(() => import('../frontend/src/pages/PlayerHistoryPage').then((module) => ({ default: module.PlayerHistoryPage })));
 const Login = lazy(() => import('../frontend/src/pages/Login').then((module) => ({ default: module.Login })));
 
@@ -93,6 +94,8 @@ const MainLayout: React.FC = () => {
               <PlayerHistoryPage onBack={() => playerNavigate('games')} />
             ) : isPlayer && activeTab === 'referral' ? (
               <PlayerReferralPage onBack={() => playerNavigate('games')} />
+            ) : isPlayer && activeTab === 'tier' ? (
+              <PlayerTierPage onBack={() => playerNavigate('games')} />
             ) : isPlayer && activeTab === 'deposit' ? (
               <PlayerDepositPage onBack={() => playerNavigate('games')} onOpenRequest={() => setIsTokenRequestOpen(true)} />
             ) : isPlayer && activeTab === 'withdrawal' ? (
