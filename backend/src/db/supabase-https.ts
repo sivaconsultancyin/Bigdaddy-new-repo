@@ -566,6 +566,17 @@ export class SupabaseHttpsStore {
     });
   }
 
+  public async persistTokenRequestAndWait(request: TokenRequest): Promise<void> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    await this.writeQueue;
+    await this.upsertChunked(
+      'token_requests',
+      [toTokenRequestDbRow({ ...request })],
+      'id',
+      'merge-duplicates'
+    );
+  }
+
   public persistWithdrawalRequest(request: WithdrawalRequest) {
     const snapshot = { ...request };
     this.enqueue('withdrawal-request', async () => {
