@@ -1,0 +1,34 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const migrationPath = path.resolve('supabase/migrations/20261201150000_tier_weekend_bonus_pool.sql');
+const sql = fs.readFileSync(migrationPath, 'utf8');
+
+test('Tier bonus migration defines the agreed lifetime deposit thresholds and bonuses', () => {
+  for (const threshold of ['5000','10000','20000','40000','80000','160000','320000','640000','1280000','2000000']) {
+    assert.match(sql, new RegExp('\\\\b' + threshold + '\\\\b'));
+  }
+  for (const bonus of ['50','100','200','300','500','750','1000','1500','2000','3000']) {
+    assert.match(sql, new RegExp('\\\\b' + bonus + '\\\\b'));
+  }
+  assert.match(sql, /requester_role='PLAYER' AND status='APPROVED'/);
+});
+
+test('Tier bonus payouts are weekly unique, Owner-only, and protected against insufficient funds', () => {
+  assert.match(sql, /UNIQUE \\(payout_week, player_user_id\\)/);
+  assert.match(sql, /WHERE id=p_owner_id AND role='OWNER'/);
+  assert.match(sql, /INSUFFICIENT_TIER_BONUS_POOL/);
+  assert.match(sql, /TIER_WEEKEND_BONUS:/);
+  assert.match(sql, /pg_advisory_xact_lock/);
+  assert.match(sql, /ENABLE ROW LEVEL SECURITY/);
+});
+
+test('Tier bonus funding and distribution write wallet transactions and double-entry ledger rows', () => {
+  assert.match(sql, /TIER_BONUS_POOL_ALLOCATION/);
+  assert.match(sql, /TIER_WEEKEND_BONUS/);
+  assert.match(sql, /INSERT INTO public\.wallet_transactions/);
+  assert.match(sql, /INSERT INTO public\.ledger_entries/);
+  assert.match(sql, /wallet-system-tier-bonus-pool/);
+});
