@@ -346,7 +346,9 @@ REVOKE ALL ON FUNCTION public.capture_aviator_settlement_referral_commission() F
 REVOKE ALL ON FUNCTION public.owner_allocate_referral_pool(NUMERIC,TEXT,TEXT) FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.get_referral_pool_summary() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.get_player_referral_commission_stats(TEXT) FROM PUBLIC,anon,authenticated;
-REVOKE ALL ON FUNCTION public.transfer_referral_commissions_to_main_wallet() FROM PUBLIC,anon,authenticated;\nREVOKE ALL ON FUNCTION public.owner_confirm_referral_payout(TEXT) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.transfer_referral_commissions_to_main_wallet() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.owner_confirm_referral_payout(TEXT) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.owner_allocate_referral_pool(NUMERIC,TEXT,TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.get_referral_pool_summary() TO service_role;
-GRANT EXECUTE ON FUNCTION public.get_player_referral_commission_stats(TEXT) TO service_role;\nGRANT EXECUTE ON FUNCTION public.owner_confirm_referral_payout(TEXT) TO service_role;
+GRANT EXECUTE ON FUNCTION public.get_player_referral_commission_stats(TEXT) TO service_role;
+GRANT EXECUTE ON FUNCTION public.owner_confirm_referral_payout(TEXT) TO service_role;
