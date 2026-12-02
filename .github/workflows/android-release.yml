@@ -32,6 +32,11 @@ jobs:
       - name: Install dependencies
         run: npm install --include=dev
 
+      - name: Apply non-breaking dependency security fixes
+        run: |
+          npm audit fix
+          npm audit --audit-level=high
+
       - name: Build web frontend
         run: npm run build
 
