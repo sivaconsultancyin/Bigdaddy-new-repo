@@ -43,7 +43,7 @@ export function toPublicBet<T extends PublicBetInput>(bet: T): Partial<T> & { pu
   }
   const winAmount = source.winAmount;
   if ((typeof winAmount === 'string' || typeof winAmount === 'number') &&
-      /^\\d{1,30}(?:\\.\\d{1,2})?$/.test(String(winAmount))) {
+      /^\d{1,30}(?:\.\d{1,2})?$/.test(String(winAmount))) {
     output.winAmount = String(winAmount);
   }
   return output as unknown as Partial<T> & { publicBetId?: string };
