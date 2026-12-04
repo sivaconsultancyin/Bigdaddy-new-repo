@@ -103,7 +103,7 @@ gameRouter.get(
   async (req: AuthenticatedRequest, res: Response) => {
     const rawLimit = Number(req.query.limit ?? 10);
     const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 10) : 10;
-    const leaderboard = db.getGlobalPlayerLeaderboard(req.user!.id, limit);
+    const leaderboard = await db.getGlobalPlayerLeaderboardAsync(req.user!.id, limit);
     return res.json(leaderboard);
   }
 );
