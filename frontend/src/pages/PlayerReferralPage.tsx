@@ -12,6 +12,7 @@ export const PlayerReferralPage: React.FC<Props> = ({ onBack }) => {
   const [copied, setCopied] = useState(false);
   const [commission, setCommission] = useState<any>(null);
   const [welcomeBonus, setWelcomeBonus] = useState<any>(null);
+  const [referrerBonus, setReferrerBonus] = useState<any>(null);
 
   const loadStats = useCallback(async () => {
     setLoading(true);
@@ -25,6 +26,7 @@ export const PlayerReferralPage: React.FC<Props> = ({ onBack }) => {
       setTotalReferrals(Number.isFinite(Number(stats.totalReferrals)) ? Number(stats.totalReferrals) : 0);
       setCommission(commissionStats);
       setWelcomeBonus(stats.welcomeBonus || null);
+      setReferrerBonus(stats.referrerBonus || null);
     } catch (err: any) {
       setError(err?.message || 'Could not load referral details.');
     } finally {
@@ -126,6 +128,28 @@ export const PlayerReferralPage: React.FC<Props> = ({ onBack }) => {
             <p className="mt-2 text-xs text-zinc-400">{welcomeBonus.credited ? 'Your ₹1,000 welcome bonus has been added to your wallet.' : welcomeBonus.disqualified ? ('Your first approved deposit was ₹' + Number(welcomeBonus.firstApprovedDepositAmount || 0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}) + '. The first-deposit requirement was not met, so later deposits cannot qualify for this bonus.') : 'Make your first successful deposit of ₹1,000 or more to receive the full ₹1,000. It will not be added to your wallet before the deposit is approved.'}</p>
           </section>
         )}
+        <section className="rounded-2xl border border-violet-500/25 bg-violet-950/10 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-violet-200">Your Referral Rewards</h2>
+            <span className="text-[10px] font-bold text-violet-300">₹1,000 per qualifying referral</span>
+          </div>
+          <p className="mt-3 text-[10px] uppercase tracking-wider text-zinc-500">Total referrer bonus credited</p>
+          <p className="mt-1 text-3xl font-black font-mono text-violet-300">₹{Number(referrerBonus?.totalCredited || 0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}</p>
+          <p className="mt-1 text-xs text-zinc-400">{Number(referrerBonus?.creditedCount || 0)} qualifying referral{Number(referrerBonus?.creditedCount || 0) === 1 ? '' : 's'} credited</p>
+          <p className="mt-2 text-xs text-zinc-500">You receive ₹1,000 in your main wallet when a Player who joined with your code completes their first approved deposit of ₹1,000 or more and their welcome bonus is credited.</p>
+          {Array.isArray(referrerBonus?.history) && referrerBonus.history.length > 0 && (
+            <div className="mt-3 space-y-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">Bonus history</p>
+              {referrerBonus.history.map((item: any) => (
+                <div key={item.referredPlayerUserId} className="flex items-center justify-between gap-3 rounded-lg bg-zinc-950/70 p-2 text-xs">
+                  <span className="min-w-0 break-all text-zinc-400">Player {item.referredPlayerUserId.slice(0, 12)}</span>
+                  <span className="shrink-0 font-mono font-bold text-emerald-300">+₹{Number(item.amount || 0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
         <section className="rounded-2xl border border-amber-500/25 bg-zinc-900/80 p-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-amber-200">Referral Commission</h2>
