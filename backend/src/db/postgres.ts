@@ -1576,6 +1576,12 @@ class UnifiedSupabaseStore {
     return this.pgStore.checkConnection();
   }
 
+  public async fetchGlobalLeaderboardStats(): Promise<Array<{ user_id: string; username: string; created_at: string; total_winnings: string; win_count: number }>> {
+    return this.useHttps()
+      ? this.httpsStore.fetchGlobalLeaderboardStats()
+      : this.pgStore.fetchGlobalLeaderboardStats();
+  }
+
   public async fetchWalletById(walletId: string): Promise<Wallet | null> {
     return this.useHttps()
       ? this.httpsStore.fetchWalletById(walletId)
