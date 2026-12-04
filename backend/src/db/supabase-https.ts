@@ -302,6 +302,12 @@ export class SupabaseHttpsStore {
     }
   }
 
+  public async fetchGlobalLeaderboardStats(): Promise<Array<{ user_id: string; username: string; created_at: string; total_winnings: string; win_count: number }>> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const result = await this.request<any>('POST', 'rpc/get_global_player_leaderboard', { body: {} });
+    return Array.isArray(result) ? result : [];
+  }
+
   public async fetchWalletById(walletId: string): Promise<Wallet | null> {
     if (!this.isReady()) return null;
     const rows = await this.request<any[]>(
