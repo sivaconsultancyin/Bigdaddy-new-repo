@@ -1450,6 +1450,23 @@ class SupabasePostgresStore {
     return result.rows[0]?.result ?? {};
   }
 
+  public async getPlayerReferrerBonusHistory(userId: string): Promise<Array<{ referredPlayerUserId: string; amount: string; creditedAt: string }>> {
+    if (!this.isReady()) throw new Error('DATABASE_NOT_READY');
+    const result = await this.getPool().query(
+      `SELECT referred_player_user_id, amount, credited_at
+       FROM public.referral_referrer_bonuses
+       WHERE referrer_user_id = $1
+       ORDER BY credited_at DESC
+       LIMIT 100`,
+      [userId]
+    );
+    return result.rows.map((row: any) => ({
+      referredPlayerUserId: String(row.referred_player_user_id),
+      amount: String(row.amount ?? '0'),
+      creditedAt: new Date(row.credited_at).toISOString(),
+    }));
+  }
+
   public async getPlayerReferralCommissionStats(userId: string): Promise<any> {
     if (!this.isReady()) throw new Error('DATABASE_NOT_READY');
     const result = await this.getPool().query(
@@ -1732,6 +1749,11 @@ class UnifiedSupabaseStore {
   }
   public async getReferralWelcomeBonusStatus(playerId: string): Promise<any> {
     return this.useHttps() ? this.httpsStore.getReferralWelcomeBonusStatus(playerId) : this.pgStore.getReferralWelcomeBonusStatus(playerId);
+  }
+  public async getPlayerReferrerBonusHistory(userId: string): Promise<Array<{ referredPlayerUserId: string; amount: string; creditedAt: string }>> {
+    return this.useHttps()
+      ? this.httpsStore.getPlayerReferrerBonusHistory(userId)
+      : this.pgStore.getPlayerReferrerBonusHistory(userId);
   }
 
   public async getPlayerReferralCommissionStats(userId: string): Promise<any> {

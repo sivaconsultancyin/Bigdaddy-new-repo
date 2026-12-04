@@ -210,7 +210,15 @@ authRouter.get('/referral-stats', authenticateJWT, requireRole(UserRole.PLAYER),
     const welcomeBonus = postgresStore.isConfigured()
       ? await postgresStore.getReferralWelcomeBonusStatus(req.user!.id)
       : { eligible: false, credited: false, amount: 0 };
-    return res.json({ ...stats, welcomeBonus });
+    const referrerBonusHistory = postgresStore.isConfigured()
+      ? await postgresStore.getPlayerReferrerBonusHistory(req.user!.id)
+      : [];
+    const referrerBonus = {
+      totalCredited: referrerBonusHistory.reduce((sum: number, item: { amount: string }) => sum + Number(item.amount || 0), 0),
+      creditedCount: referrerBonusHistory.length,
+      history: referrerBonusHistory,
+    };
+    return res.json({ ...stats, welcomeBonus, referrerBonus });
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }

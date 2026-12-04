@@ -900,6 +900,19 @@ export class SupabaseHttpsStore {
     return Array.isArray(result) ? result[0] ?? {} : result ?? {};
   }
 
+  public async getPlayerReferrerBonusHistory(userId: string): Promise<Array<{ referredPlayerUserId: string; amount: string; creditedAt: string }>> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const rows = await this.request<any[]>(
+      'GET',
+      `referral_referrer_bonuses?select=referred_player_user_id,amount,credited_at&referrer_user_id=eq.${encodeURIComponent(userId)}&order=credited_at.desc&limit=100`
+    );
+    return (Array.isArray(rows) ? rows : []).map((row) => ({
+      referredPlayerUserId: String(row.referred_player_user_id),
+      amount: String(row.amount ?? '0'),
+      creditedAt: String(row.credited_at),
+    }));
+  }
+
   public async getPlayerReferralCommissionStats(userId: string): Promise<any> {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
     const result = await this.request<any>('POST','rpc/get_player_referral_commission_stats',{
