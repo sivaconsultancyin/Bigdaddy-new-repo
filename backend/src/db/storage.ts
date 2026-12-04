@@ -1883,7 +1883,7 @@ export class StorageEngine {
       rank: index + 1,
       userId: row.user_id,
       username: row.username,
-      totalWinnings: fromPaise(BigInt(row.total_winnings || '0')),
+      totalWinnings: String(row.total_winnings || '0'),
       winCount: Number(row.win_count || 0),
       isCurrentUser: currentUserId ? row.user_id === currentUserId : false,
     }));
