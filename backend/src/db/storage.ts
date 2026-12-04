@@ -1873,6 +1873,40 @@ export class StorageEngine {
     });
   }
 
+  public async getGlobalPlayerLeaderboardAsync(currentUserId?: string, limit = 10): Promise<GlobalLeaderboardResponse> {
+    if (!postgresStore.isConfigured() || !postgresStore.isReady()) {
+      return this.getGlobalPlayerLeaderboard(currentUserId, limit);
+    }
+    const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 10);
+    const rows = await postgresStore.fetchGlobalLeaderboardStats();
+    const ranked = rows.map((row, index) => ({
+      rank: index + 1,
+      userId: row.user_id,
+      username: row.username,
+      totalWinnings: fromPaise(BigInt(row.total_winnings || '0')),
+      winCount: Number(row.win_count || 0),
+      isCurrentUser: currentUserId ? row.user_id === currentUserId : false,
+    }));
+    const toEntry = (item: typeof ranked[number]): LeaderboardEntry => ({
+      rank: item.rank,
+      previousRank: item.rank,
+      rankChange: 0,
+      trend: 'SAME' as LeaderboardTrend,
+      userId: item.userId,
+      username: item.username,
+      totalWinnings: item.totalWinnings,
+      winCount: item.winCount,
+      isCurrentUser: item.isCurrentUser,
+    });
+    const currentItem = currentUserId ? ranked.find((item) => item.userId === currentUserId) : undefined;
+    return {
+      entries: ranked.slice(0, safeLimit).map(toEntry),
+      currentPlayerRank: currentItem ? toEntry(currentItem) : null,
+      totalPlayers: ranked.length,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
   public getGlobalPlayerLeaderboard(currentUserId?: string, limit = 10): GlobalLeaderboardResponse {
     const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 10);
     const ranked = this.refreshLeaderboardRankSnapshots(false);
