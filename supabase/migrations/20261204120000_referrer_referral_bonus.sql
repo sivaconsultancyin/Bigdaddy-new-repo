@@ -204,6 +204,59 @@ $function$;
 REVOKE ALL ON FUNCTION public.process_pending_referrer_referral_bonuses() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.process_pending_referrer_referral_bonuses() TO service_role;
 
+
+-- A first-deposit welcome bonus and its matching referrer bonus must be funded
+-- together. Require ₹2,000 before starting each pending welcome credit so an
+-- underfunded pool does not abort the Owner's funding transaction.
+CREATE OR REPLACE FUNCTION public.process_pending_referral_welcome_bonuses()
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+DECLARE
+  v_request_id TEXT;
+  v_pool_balance NUMERIC(30,2);
+  v_processed INTEGER := 0;
+BEGIN
+  SELECT balance INTO v_pool_balance
+  FROM public.wallets
+  WHERE id = 'wallet-system-referral-pool'
+  FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'REFERRAL_POOL_WALLET_NOT_FOUND'; END IF;
+
+  FOR v_request_id IN
+    SELECT first_deposit.id
+    FROM public.token_requests first_deposit
+    JOIN public.users u ON u.id = first_deposit.requester_id
+    WHERE u.role = 'PLAYER' AND u.referred_by IS NOT NULL
+      AND first_deposit.status = 'APPROVED'
+      AND first_deposit.amount >= 1000.00
+      AND NOT EXISTS (
+        SELECT 1 FROM public.token_requests earlier
+        WHERE earlier.requester_id = first_deposit.requester_id
+          AND earlier.status = 'APPROVED'
+          AND (earlier.created_at, earlier.id) < (first_deposit.created_at, first_deposit.id)
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM public.referral_welcome_bonuses b
+        WHERE b.player_user_id = first_deposit.requester_id
+      )
+    ORDER BY first_deposit.created_at, first_deposit.id
+  LOOP
+    SELECT balance INTO v_pool_balance
+    FROM public.wallets WHERE id = 'wallet-system-referral-pool';
+    EXIT WHEN v_pool_balance < 2000.00;
+    PERFORM public.credit_referral_welcome_bonus(v_request_id);
+    v_processed := v_processed + 1;
+  END LOOP;
+  RETURN v_processed;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.process_pending_referral_welcome_bonuses() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.process_pending_referral_welcome_bonuses() TO service_role;
+
 -- Extend Referral Pool funding so previously unpaid referrer bonuses retry
 -- automatically after the Owner adds more funds.
 CREATE OR REPLACE FUNCTION public.owner_allocate_referral_pool(
