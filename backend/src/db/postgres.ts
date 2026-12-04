@@ -575,6 +575,27 @@ class SupabasePostgresStore {
     }
   }
 
+  public async fetchGlobalLeaderboardStats(): Promise<Array<{ user_id: string; username: string; created_at: string; total_winnings: string; win_count: number }>> {
+    if (!this.isReady()) throw new Error('GAME_DATABASE_NOT_READY');
+    const result = await this.getPool().query(
+      `SELECT u.id AS user_id, u.username, u.created_at,
+              COALESCE(SUM(wt.amount), 0)::text AS total_winnings,
+              COUNT(DISTINCT COALESCE(wt.metadata->>'bet_id', wt.metadata->>'betId', wt.id))::int AS win_count
+       FROM public.users u
+       LEFT JOIN public.wallets w ON w.user_id = u.id
+       LEFT JOIN public.wallet_transactions wt
+         ON wt.target_wallet_id = w.id
+        AND wt.type = 'BET_WIN_PAYOUT'
+        AND wt.status = 'COMPLETED'
+       WHERE u.role = 'PLAYER'
+       GROUP BY u.id, u.username, u.created_at
+       ORDER BY COALESCE(SUM(wt.amount), 0) DESC,
+                COUNT(DISTINCT COALESCE(wt.metadata->>'bet_id', wt.metadata->>'betId', wt.id)) DESC,
+                u.created_at ASC, u.username ASC`
+    );
+    return result.rows;
+  }
+
   public async fetchWalletById(walletId: string): Promise<Wallet | null> {
     if (!this.isReady()) return null;
     const result = await this.getPool().query(
