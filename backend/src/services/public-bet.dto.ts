@@ -10,11 +10,12 @@ export function toPublicBetId(internalId: unknown): string | undefined {
 }
 
 const PUBLIC_BET_FIELDS = ['username', 'type', 'numbers', 'amount', 'betAmount'] as const;
+const PUBLIC_BET_STATUSES = new Set(['PENDING', 'WON', 'LOST', 'CANCELLED']);
 
 /**
  * Only fields required by the public live-bet UI cross this boundary.
- * In particular, userId, payout data, idempotency keys and arbitrary metadata
- * are deliberately excluded. Authenticated my-bets routes keep their own DTOs.
+ * In particular, userId, generic payout data, idempotency keys and arbitrary metadata
+ * are deliberately excluded. Only validated Aviator settlement fields are exposed. Authenticated my-bets routes keep their own DTOs.
  */
 export function toPublicBet<T extends PublicBetInput>(bet: T): Partial<T> & { publicBetId?: string } {
   const source = bet as Record<string, unknown>;
@@ -28,6 +29,22 @@ export function toPublicBet<T extends PublicBetInput>(bet: T): Partial<T> & { pu
     } else if (typeof value === 'string' && value.length <= 128) {
       output[field] = value;
     }
+  }
+  // Aviator's public All Bets feed needs settlement outcome details. These are
+  // explicitly allowlisted and validated; private identifiers and metadata stay redacted.
+  if (typeof source.status === 'string' && PUBLIC_BET_STATUSES.has(source.status)) {
+    output.status = source.status;
+  }
+  if (typeof source.cashedOutMultiplier === 'number' &&
+      Number.isFinite(source.cashedOutMultiplier) &&
+      source.cashedOutMultiplier >= 1 &&
+      source.cashedOutMultiplier <= 100000) {
+    output.cashedOutMultiplier = source.cashedOutMultiplier;
+  }
+  const winAmount = source.winAmount;
+  if ((typeof winAmount === 'string' || typeof winAmount === 'number') &&
+      /^\d{1,30}(?:\.\d{1,2})?$/.test(String(winAmount))) {
+    output.winAmount = String(winAmount);
   }
   return output as unknown as Partial<T> & { publicBetId?: string };
 }

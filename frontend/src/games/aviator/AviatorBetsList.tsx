@@ -139,10 +139,12 @@ export const AviatorBetsList: React.FC<AviatorBetsListProps> = ({
       </div>
 
       {/* Column Headers */}
-      <div className="grid grid-cols-3 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 border-b border-zinc-800/80">
+      <div className="grid grid-cols-5 gap-1 px-2 py-1 text-[9px] font-semibold uppercase tracking-wider text-zinc-500 border-b border-zinc-800/80">
         <span>Player</span>
         <span className="text-right">Bet</span>
         <span className="text-right">Multiplier</span>
+        <span className="text-right">Win</span>
+        <span className="text-right">Status</span>
       </div>
 
       {/* Rows */}
@@ -158,7 +160,7 @@ export const AviatorBetsList: React.FC<AviatorBetsListProps> = ({
               return (
                 <div
                   key={bet.id ?? `${roundId}:${bet.username}:${bet.betAmount}:${index}`}
-                  className={`grid grid-cols-3 items-center px-2 py-1.5 rounded-lg text-[11px] border ${
+                  className={`grid grid-cols-5 gap-1 items-center px-2 py-1.5 rounded-lg text-[11px] border ${
                     isWon
                       ? 'bg-emerald-950/35 border-emerald-500/35 text-emerald-200'
                       : isMine
@@ -172,14 +174,16 @@ export const AviatorBetsList: React.FC<AviatorBetsListProps> = ({
                   </span>
                   <span className="text-right font-mono font-bold">
                     {isWon && bet.cashedOutMultiplier ? (
-                      <span className="text-emerald-400">
-                        {bet.cashedOutMultiplier.toFixed(2)}x
-                      </span>
-                    ) : isLost || isCrashState ? (
-                      <span className="text-zinc-500">-</span>
-                    ) : (
-                      <span className="text-zinc-400">-</span>
-                    )}
+                      <span className="text-emerald-400">{bet.cashedOutMultiplier.toFixed(2)}x</span>
+                    ) : <span className="text-zinc-500">-</span>}
+                  </span>
+                  <span className="text-right font-mono font-semibold text-emerald-300">
+                    {isWon ? formatINR(bet.winAmount || '0') : isLost ? formatINR('0') : '-'}
+                  </span>
+                  <span className={`text-right text-[9px] font-black uppercase ${
+                    isWon ? 'text-emerald-400' : isLost ? 'text-rose-400' : bet.status === BetStatus.CANCELLED ? 'text-zinc-500' : 'text-amber-300'
+                  }`}>
+                    {isWon ? 'WON' : isLost ? 'LOST' : bet.status === BetStatus.CANCELLED ? 'CANCELLED' : 'ACTIVE'}
                   </span>
                 </div>
               );
@@ -194,7 +198,7 @@ export const AviatorBetsList: React.FC<AviatorBetsListProps> = ({
               return (
                 <div
                   key={p.id}
-                  className={`grid grid-cols-3 items-center px-2 py-1.5 rounded-lg text-[11px] border ${
+                  className={`grid grid-cols-5 gap-1 items-center px-2 py-1.5 rounded-lg text-[11px] border ${
                     cashedOut
                       ? 'bg-emerald-950/25 border-emerald-500/25 text-emerald-200'
                       : 'bg-zinc-950/50 border-zinc-800/60 text-zinc-300'
@@ -205,13 +209,13 @@ export const AviatorBetsList: React.FC<AviatorBetsListProps> = ({
                     {formatINR(p.betAmount)}
                   </span>
                   <span className="text-right font-mono font-bold">
-                    {cashedOut ? (
-                      <span className="text-purple-300">
-                        {p.targetMultiplier.toFixed(2)}x
-                      </span>
-                    ) : (
-                      <span className="text-zinc-500">-</span>
-                    )}
+                    {cashedOut ? <span className="text-purple-300">{p.targetMultiplier.toFixed(2)}x</span> : <span className="text-zinc-500">-</span>}
+                  </span>
+                  <span className="text-right font-mono text-emerald-300">
+                    {cashedOut ? formatINR(p.betAmount * p.targetMultiplier) : isCrashState ? formatINR('0') : '-'}
+                  </span>
+                  <span className={`text-right text-[9px] font-black uppercase ${cashedOut ? 'text-emerald-400' : isCrashState ? 'text-rose-400' : 'text-amber-300'}`}>
+                    {cashedOut ? 'WON' : isCrashState ? 'LOST' : 'ACTIVE'}
                   </span>
                 </div>
               );
@@ -233,7 +237,7 @@ export const AviatorBetsList: React.FC<AviatorBetsListProps> = ({
             return (
               <div
                 key={bet.id}
-                className={`grid grid-cols-3 items-center px-2 py-1.5 rounded-lg text-[11px] border ${
+                className={`grid grid-cols-5 gap-1 items-center px-2 py-1.5 rounded-lg text-[11px] border ${
                   isWon
                     ? 'bg-emerald-950/35 border-emerald-500/35 text-emerald-200'
                     : isLost
@@ -251,15 +255,13 @@ export const AviatorBetsList: React.FC<AviatorBetsListProps> = ({
                   {formatINR(bet.betAmount)}
                 </span>
                 <span className="text-right font-mono font-bold">
-                  {isWon && bet.cashedOutMultiplier ? (
-                    <span className="text-emerald-400">
-                      {bet.cashedOutMultiplier.toFixed(2)}x
-                    </span>
-                  ) : isLost ? (
-                    <span className="text-rose-400">Lost</span>
-                  ) : (
-                    <span className="text-amber-300">Active</span>
-                  )}
+                  {isWon && bet.cashedOutMultiplier ? <span className="text-emerald-400">{bet.cashedOutMultiplier.toFixed(2)}x</span> : <span className="text-zinc-500">-</span>}
+                </span>
+                <span className="text-right font-mono font-semibold text-emerald-300">
+                  {isWon ? formatINR(bet.winAmount || '0') : isLost ? formatINR('0') : '-'}
+                </span>
+                <span className={`text-right text-[9px] font-black uppercase ${isWon ? 'text-emerald-400' : isLost ? 'text-rose-400' : 'text-amber-300'}`}>
+                  {isWon ? 'WON' : isLost ? 'LOST' : 'ACTIVE'}
                 </span>
               </div>
             );

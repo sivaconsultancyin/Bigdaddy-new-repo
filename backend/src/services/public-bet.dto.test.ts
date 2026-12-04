@@ -12,6 +12,8 @@ test('public bet projection keeps display fields and removes private identifiers
     betAmount: '250',
     payout: '500',
     winAmount: '500',
+    status: 'WON',
+    cashedOutMultiplier: 2,
     idempotencyKey: 'secret-idempotency-key',
     metadata: { internal: true },
   });
@@ -22,6 +24,9 @@ test('public bet projection keeps display fields and removes private identifiers
     type: 'dragon',
     amount: '250',
     betAmount: '250',
+    status: 'WON',
+    cashedOutMultiplier: 2,
+    winAmount: '500',
   });
   assert.equal('userId' in result, false);
   assert.equal('id' in result, false);
@@ -69,4 +74,34 @@ test('public bet identifier is stable and does not expose the internal identifie
   assert.equal(first, toPublicBetId('bet-123'));
   assert.notEqual(first, toPublicBetId('bet-456'));
   assert.equal(first?.includes('bet-123'), false);
+});
+
+
+test('public Aviator settlement fields are validated and private data remains redacted', () => {
+  const result = toPublicBet({
+    id: 'aviator-bet',
+    username: 'aviator-player',
+    betAmount: '100.00',
+    status: 'WON',
+    cashedOutMultiplier: 2.5,
+    winAmount: '250.00',
+    userId: 'private-user',
+    idempotencyKey: 'private-key',
+  });
+  assert.deepEqual(result, {
+    publicBetId: toPublicBetId('aviator-bet'),
+    username: 'aviator-player',
+    betAmount: '100.00',
+    status: 'WON',
+    cashedOutMultiplier: 2.5,
+    winAmount: '250.00',
+  });
+
+  const invalid = toPublicBet({
+    username: 'bad-values',
+    status: 'INTERNAL',
+    cashedOutMultiplier: 0,
+    winAmount: '1e99',
+  });
+  assert.deepEqual(invalid, { username: 'bad-values' });
 });
