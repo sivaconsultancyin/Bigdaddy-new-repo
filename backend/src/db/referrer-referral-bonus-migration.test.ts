@@ -42,5 +42,6 @@ test('bonus is once per referred Player and both bonuses are atomic', () => {
 test('previously qualified referrals retry after Referral Pool funding', () => {
   assert.match(migration, /process_pending_referrer_referral_bonuses/i);
   assert.match(migration, /referrerBonusesProcessed/i);
+  assert.match(migration, /EXIT WHEN v_pool_balance < 2000\.00/i);
   assert.match(migration, /SELECT public\.process_pending_referrer_referral_bonuses\(\)/i);
 });
