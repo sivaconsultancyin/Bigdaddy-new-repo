@@ -214,7 +214,7 @@ authRouter.get('/referral-stats', authenticateJWT, requireRole(UserRole.PLAYER),
       ? await postgresStore.getPlayerReferrerBonusHistory(req.user!.id)
       : [];
     const referrerBonus = {
-      totalCredited: referrerBonusHistory.reduce((sum, item) => sum + Number(item.amount || 0), 0),
+      totalCredited: referrerBonusHistory.reduce((sum: number, item: { amount: string }) => sum + Number(item.amount || 0), 0),
       creditedCount: referrerBonusHistory.length,
       history: referrerBonusHistory,
     };
