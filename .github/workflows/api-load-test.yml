@@ -60,7 +60,7 @@ jobs:
             -v "$PWD/load-results:/results" \
             grafana/k6:0.54.0 run \
             --summary-export=/results/summary.json \
-            /scripts/health.js
+            /scripts/health.k6
       - name: Upload load test summary
         if: always()
         uses: actions/upload-artifact@v4
