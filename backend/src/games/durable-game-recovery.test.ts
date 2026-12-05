@@ -180,6 +180,71 @@ test('Dragon Tiger refuses SETTLING recovery without persisted cards and winner'
   });
 });
 
+test('Andar Bahar resumes RUNNING recovery from the last persisted card checkpoint', async () => {
+  const engine: any = new AndarBaharEngine();
+  const baseRound = engine.currentRound;
+  const dealt = [
+    { side: 'bahar', card: { suit: 'H', rank: 2 } },
+    { side: 'andar', card: { suit: 'S', rank: 5 } },
+    { side: 'bahar', card: { suit: 'D', rank: 7 } },
+  ];
+  const remainingQueue = [
+    ...dealt,
+    { side: 'andar', card: { suit: 'C', rank: 9 } },
+    { side: 'bahar', card: { suit: 'H', rank: 8 } },
+  ];
+  const round = {
+    ...baseRound,
+    id: 'andar-bahar-running-recovery-round',
+    roundNumber: 9902,
+    status: 'DEALING',
+    dealCards: dealt,
+    totalCardsDealt: dealt.length,
+    jokerCard: { suit: 'S', rank: 8 },
+    bettingEndsAt: Date.now() - 1,
+  };
+  const persistedStatuses: string[] = [];
+  const restore = replaceMethods(postgresStore as any, {
+    acquireGameWorkerLease: async () => 8,
+    releaseGameWorkerLease: async () => true,
+    fetchLatestGameRound: async (gameId: string) => {
+      assert.equal(gameId, 'game-andar-bahar');
+      return {
+        id: round.id,
+        gameId: 'game-andar-bahar',
+        engineKey: 'ANDAR_BAHAR',
+        roundNumber: round.roundNumber,
+        status: 'RUNNING',
+        state: {
+          round,
+          remainingDeck: [],
+          fullDealQueue: remainingQueue,
+          winningCard: { suit: 'H', rank: 8 },
+          winningSide: 'bahar',
+        },
+        startsAt: null,
+        bettingClosesAt: new Date(round.bettingEndsAt).toISOString(),
+        endsAt: null,
+        updatedAt: new Date().toISOString(),
+      };
+    },
+    fetchDurableGameBets: async () => [],
+    persistGameRound: async (payload: any) => { persistedStatuses.push(payload.status); },
+  });
+
+  try {
+    await engine.initialize();
+    assert.equal(engine.getPublicRoundState().id, round.id);
+    assert.equal(engine.getPublicRoundState().totalCardsDealt, dealt.length);
+    assert.deepEqual(engine.getPublicRoundState().dealCards, dealt);
+    assert.ok(persistedStatuses.includes('RUNNING'), 'recovery must durably persist the resumed dealing phase');
+    assert.ok(engine.dealTimer, 'recovery must restart the card-dealing timer');
+  } finally {
+    await engine.shutdown();
+    restore();
+  }
+});
+
 test('Andar Bahar refuses SETTLING recovery without its authoritative winning card and side', async () => {
   await assertRoundRecovery({
     engine: new AndarBaharEngine(),
