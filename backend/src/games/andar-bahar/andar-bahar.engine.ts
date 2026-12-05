@@ -45,6 +45,8 @@ export class AndarBaharEngine {
   });
   private dealTimer: NodeJS.Timeout | null = null;
   private simBetTimeouts: NodeJS.Timeout[] = [];
+  // Serialize durable writes so a slower earlier checkpoint cannot overwrite a newer snapshot.
+  private persistenceQueue: Promise<void> = Promise.resolve();
   private roundCount = 301;
 
   private BETTING_DURATION_MS = 13000; // 13 seconds betting phase
@@ -136,17 +138,34 @@ export class AndarBaharEngine {
   }
 
   private async persistDurableRound(status:'WAITING'|'RUNNING'|'SETTLING'|'SETTLED',bettingOpen:boolean):Promise<void> {
-    await postgresStore.persistGameRound({
-      id:this.currentRound.id,gameId:'game-andar-bahar',engineKey:'ANDAR_BAHAR',
-      roundNumber:this.currentRound.roundNumber,status,
-      state:{
-        round:this.currentRound,remainingDeck:this.remainingDeck,fullDealQueue:this.fullDealQueue,
-        winningCard:this.winningCard,winningSide:this.winningSide,
-        bets:Array.from(this.currentBets.values()).filter((bet)=>!bet.userId.startsWith('sim-')),
-        betting_open:bettingOpen,
-      },
-      bettingClosesAt:new Date(this.currentRound.bettingEndsAt).toISOString(),
-    },this.durableWorker.id,this.durableWorker.token);
+    // Capture an immutable checkpoint now; the queued write may run after the live
+    // round has advanced to another card or phase.
+    const round = {
+      ...this.currentRound,
+      dealCards: [...this.currentRound.dealCards],
+    };
+    const state = {
+      round,
+      remainingDeck: [...this.remainingDeck],
+      fullDealQueue: [...this.fullDealQueue],
+      winningCard: this.winningCard,
+      winningSide: this.winningSide,
+      bets: Array.from(this.currentBets.values())
+        .filter((bet)=>!bet.userId.startsWith('sim-'))
+        .map((bet)=>({...bet})),
+      betting_open:bettingOpen,
+    };
+    const payload = {
+      id:round.id,gameId:'game-andar-bahar',engineKey:'ANDAR_BAHAR' as const,
+      roundNumber:round.roundNumber,status,state,
+      bettingClosesAt:new Date(round.bettingEndsAt).toISOString(),
+    };
+    const workerId = this.durableWorker.id;
+    const fencingToken = this.durableWorker.token;
+    const persist = this.persistenceQueue.then(() =>
+      postgresStore.persistGameRound(payload,workerId,fencingToken));
+    this.persistenceQueue = persist.catch(() => undefined);
+    await persist;
   }
 
   private async initializeDurableRound():Promise<void> {
@@ -310,7 +329,12 @@ export class AndarBaharEngine {
 
       const isMatch = nextCardItem.card.rank === this.currentRound.jokerCard!.rank;
 
-      void this.persistDurableRound('RUNNING',false).catch((error)=>console.error('Andar Bahar card checkpoint failed:',error));
+      // The complete deterministic deal queue is already durable. Checkpoint every
+      // third card (and always the winning/final card); after a crash, recovery can
+      // safely replay at most two already-dealt cards from the last checkpoint.
+      if ((dealIndex + 1) % 3 === 0 || isMatch || dealIndex === totalToDeal - 1) {
+        void this.persistDurableRound('RUNNING',false).catch((error)=>console.error('Andar Bahar card checkpoint failed:',error));
+      }
 
       this.emit('andar_bahar:card_dealt', {
         roundId: this.currentRound.id,
