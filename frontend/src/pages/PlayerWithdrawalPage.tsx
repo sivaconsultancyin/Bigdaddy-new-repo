@@ -26,6 +26,17 @@ type PayoutMethod = 'upiNumber' | 'upiId' | 'qrCode';
 
 const QUICK_AMOUNTS = ['100', '500', '1000', '5000'];
 
+// Wallet balances may contain decimal rupees (e.g. "1250.50"). Convert exactly to paise.
+const toPaise = (value: unknown): bigint => {
+  const raw = String(value ?? '0').trim();
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(raw);
+  if (!match) return 0n;
+  return BigInt(match[1]) * 100n + BigInt((match[2] || '').padEnd(2, '0') || '0');
+};
+
+const formatRupees = (paise: bigint): string =>
+  '₹' + (paise / 100n).toLocaleString('en-IN') + '.' + (paise % 100n).toString().padStart(2, '0');
+
 export const PlayerWithdrawalPage: React.FC<Props> = ({ onBack }) => {
   const { wallet, refreshWallet } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -61,13 +72,7 @@ export const PlayerWithdrawalPage: React.FC<Props> = ({ onBack }) => {
     void loadWithdrawals();
   }, []);
 
-  const availableBalance = (() => {
-    try {
-      return BigInt(wallet?.balance || '0');
-    } catch {
-      return 0n;
-    }
-  })();
+  const availableBalancePaise = toPaise(wallet?.balance);
 
   const handleQrFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -109,8 +114,8 @@ export const PlayerWithdrawalPage: React.FC<Props> = ({ onBack }) => {
       setFormError('Enter a valid positive whole token amount.');
       return;
     }
-    if (BigInt(cleanAmount) > availableBalance) {
-      setFormError(`Insufficient balance. Available: ${availableBalance.toLocaleString()} tokens.`);
+    if (BigInt(cleanAmount) * 100n > availableBalancePaise) {
+      setFormError(`Insufficient balance. Available: ${formatRupees(availableBalancePaise)}.`);
       return;
     }
 
@@ -188,7 +193,7 @@ export const PlayerWithdrawalPage: React.FC<Props> = ({ onBack }) => {
             <span>Available Wallet Balance</span>
           </div>
           <p className="mt-1.5 text-2xl font-black tabular-nums font-mono text-amber-300">
-            {availableBalance.toLocaleString()} <span className="text-xs font-semibold text-zinc-400">tokens</span>
+            {formatRupees(availableBalancePaise)}
           </p>
         </div>
         <button
@@ -263,10 +268,10 @@ export const PlayerWithdrawalPage: React.FC<Props> = ({ onBack }) => {
                   {Number(val).toLocaleString()}
                 </button>
               ))}
-              {availableBalance > 0n && (
+              {availableBalancePaise >= 100n && (
                 <button
                   type="button"
-                  onClick={() => setAmount(availableBalance.toString())}
+                  onClick={() => setAmount((availableBalancePaise / 100n).toString())}
                   className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-xs font-mono font-semibold text-rose-300 hover:bg-rose-500/20 transition"
                 >
                   MAX
@@ -435,7 +440,7 @@ export const PlayerWithdrawalPage: React.FC<Props> = ({ onBack }) => {
 
           <button
             type="submit"
-            disabled={submitting || availableBalance <= 0n}
+            disabled={submitting || availableBalancePaise <= 0n}
             className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 via-amber-600 to-yellow-600 hover:from-amber-400 hover:to-yellow-500 px-4 py-3 text-sm font-black text-zinc-950 shadow-lg shadow-amber-500/20 transition active:scale-[0.98] disabled:opacity-50"
           >
             <ArrowUpFromLine className="h-4 w-4" />
