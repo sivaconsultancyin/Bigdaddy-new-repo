@@ -127,6 +127,9 @@ export class SupabaseHttpsStore {
   private ready = false;
   private lastError: string | null = null;
   private writeQueue: Promise<void> = Promise.resolve();
+  private connectionCheckAt = 0;
+  private connectionCheckResult = false;
+  private connectionCheckInFlight: Promise<boolean> | null = null;
 
   public isConfigured(): boolean {
     return parseSupabaseHttpsConfig().configured;
@@ -291,15 +294,35 @@ export class SupabaseHttpsStore {
 
   public async checkConnection(): Promise<boolean> {
     if (!this.isConfigured()) return false;
-    try {
-      await this.request('GET', 'users?select=id&limit=1');
-      this.ready = true;
-      this.lastError = null;
-      return true;
-    } catch (err) {
-      this.lastError = err instanceof Error ? err.message : String(err);
-      return false;
+
+    // Health probes can arrive more frequently than the database needs to be queried.
+    // Coalesce concurrent probes and briefly reuse the last result; failed checks have
+    // a shorter cache so database recovery is detected quickly.
+    const now = Date.now();
+    const cacheTtlMs = this.connectionCheckResult ? 5_000 : 1_000;
+    if (now - this.connectionCheckAt < cacheTtlMs) {
+      return this.connectionCheckResult;
     }
+    if (this.connectionCheckInFlight) return this.connectionCheckInFlight;
+
+    this.connectionCheckInFlight = (async () => {
+      try {
+        await this.request('GET', 'users?select=id&limit=1');
+        this.ready = true;
+        this.lastError = null;
+        this.connectionCheckResult = true;
+      } catch (err) {
+        this.ready = false;
+        this.lastError = err instanceof Error ? err.message : String(err);
+        this.connectionCheckResult = false;
+      } finally {
+        this.connectionCheckAt = Date.now();
+        this.connectionCheckInFlight = null;
+      }
+      return this.connectionCheckResult;
+    })();
+
+    return this.connectionCheckInFlight;
   }
 
   public async fetchGlobalLeaderboardStats(): Promise<Array<{ user_id: string; username: string; created_at: string; total_winnings: string; win_count: number }>> {
