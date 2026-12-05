@@ -66,6 +66,8 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
   await pool.query(rupeePaiseMigration);
   const roulettePaiseMigration = await readFile(resolve(process.cwd(), 'supabase/migrations/202611290002_roulette_paise_precision.sql'), 'utf8');
   await pool.query(roulettePaiseMigration);
+  const settlementLinkMigration = await readFile(resolve(process.cwd(), 'supabase/migrations/20261206090000_fix_roulette_settlement_transaction_link.sql'), 'utf8');
+  await pool.query(settlementLinkMigration);
 
   // Minimal identity fields used by the referral commission migration.
   await pool.query(`
@@ -240,6 +242,13 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='player-1'")).rows[0].balance, '160.00');
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='wallet-system-escrow'")).rows[0].balance, '0.00');
     assert.equal((await pool.query("SELECT balance::text FROM wallets WHERE id='wallet-pool-roulette'")).rows[0].balance, '25.00');
+    const linkedTransaction = await pool.query(
+      `SELECT wt.type, wt.amount::text FROM game_settlements gs
+       JOIN wallet_transactions wt ON wt.id = gs.wallet_transaction_id
+       WHERE gs.game_bet_id = 'bet-1'`,
+    );
+    assert.equal(linkedTransaction.rows[0].type, 'BET_WIN_PAYOUT');
+    assert.equal(linkedTransaction.rows[0].amount, '40.00');
     const duplicate = await pool.query(
       `SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8) AS result`,
       ['settlement-1','bet-1','settle-key-1','WON',90,JSON.stringify({result:'red'}),'worker-a',workerToken]
