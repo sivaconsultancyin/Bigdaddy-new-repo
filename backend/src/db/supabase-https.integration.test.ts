@@ -196,6 +196,29 @@ test('Supabase HTTPS adapter surfaces PostgREST RPC errors instead of hiding fai
 });
 
 
+test('Supabase HTTPS health checks coalesce concurrent probes and reuse a short success cache', async () => {
+  await withMockedSupabase(async (store, requests) => {
+    const countUsersChecks = () => requests.filter((request) =>
+      new URL(request.url).pathname.endsWith('/users')
+    ).length;
+
+    // connectAndVerifySchema performs the initial probe.
+    assert.equal(countUsersChecks(), 1);
+
+    const [first, second] = await Promise.all([
+      store.checkConnection(),
+      store.checkConnection(),
+    ]);
+    assert.equal(first, true);
+    assert.equal(second, true);
+    assert.equal(countUsersChecks(), 2);
+
+    // A subsequent health request within the cache window must not hit Supabase again.
+    assert.equal(await store.checkConnection(), true);
+    assert.equal(countUsersChecks(), 2);
+  });
+});
+
 test('Supabase HTTPS credentials reject anon and generic keys for privileged server access', () => {
   const names = ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SECRET_KEY', 'SUPABASE_KEY', 'SUPABASE_ANON_KEY'] as const;
   const saved = Object.fromEntries(names.map((name) => [name, process.env[name]]));
