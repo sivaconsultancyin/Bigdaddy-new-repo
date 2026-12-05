@@ -138,17 +138,32 @@ export class AndarBaharEngine {
   }
 
   private async persistDurableRound(status:'WAITING'|'RUNNING'|'SETTLING'|'SETTLED',bettingOpen:boolean):Promise<void> {
-    const persist = this.persistenceQueue.then(() => postgresStore.persistGameRound({
-      id:this.currentRound.id,gameId:'game-andar-bahar',engineKey:'ANDAR_BAHAR',
-      roundNumber:this.currentRound.roundNumber,status,
-      state:{
-        round:this.currentRound,remainingDeck:this.remainingDeck,fullDealQueue:this.fullDealQueue,
-        winningCard:this.winningCard,winningSide:this.winningSide,
-        bets:Array.from(this.currentBets.values()).filter((bet)=>!bet.userId.startsWith('sim-')),
-        betting_open:bettingOpen,
-      },
-      bettingClosesAt:new Date(this.currentRound.bettingEndsAt).toISOString(),
-    },this.durableWorker.id,this.durableWorker.token));
+    // Capture an immutable checkpoint now; the queued write may run after the live
+    // round has advanced to another card or phase.
+    const round = {
+      ...this.currentRound,
+      dealCards: [...this.currentRound.dealCards],
+    };
+    const state = {
+      round,
+      remainingDeck: [...this.remainingDeck],
+      fullDealQueue: [...this.fullDealQueue],
+      winningCard: this.winningCard,
+      winningSide: this.winningSide,
+      bets: Array.from(this.currentBets.values())
+        .filter((bet)=>!bet.userId.startsWith('sim-'))
+        .map((bet)=>({...bet})),
+      betting_open:bettingOpen,
+    };
+    const payload = {
+      id:round.id,gameId:'game-andar-bahar',engineKey:'ANDAR_BAHAR' as const,
+      roundNumber:round.roundNumber,status,state,
+      bettingClosesAt:new Date(round.bettingEndsAt).toISOString(),
+    };
+    const workerId = this.durableWorker.id;
+    const fencingToken = this.durableWorker.token;
+    const persist = this.persistenceQueue.then(() =>
+      postgresStore.persistGameRound(payload,workerId,fencingToken));
     this.persistenceQueue = persist.catch(() => undefined);
     await persist;
   }
