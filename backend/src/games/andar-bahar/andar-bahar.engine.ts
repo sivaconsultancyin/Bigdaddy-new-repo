@@ -45,6 +45,8 @@ export class AndarBaharEngine {
   });
   private dealTimer: NodeJS.Timeout | null = null;
   private simBetTimeouts: NodeJS.Timeout[] = [];
+  // Serialize durable writes so a slower earlier checkpoint cannot overwrite a newer snapshot.
+  private persistenceQueue: Promise<void> = Promise.resolve();
   private roundCount = 301;
 
   private BETTING_DURATION_MS = 13000; // 13 seconds betting phase
@@ -136,7 +138,7 @@ export class AndarBaharEngine {
   }
 
   private async persistDurableRound(status:'WAITING'|'RUNNING'|'SETTLING'|'SETTLED',bettingOpen:boolean):Promise<void> {
-    await postgresStore.persistGameRound({
+    const persist = this.persistenceQueue.then(() => postgresStore.persistGameRound({
       id:this.currentRound.id,gameId:'game-andar-bahar',engineKey:'ANDAR_BAHAR',
       roundNumber:this.currentRound.roundNumber,status,
       state:{
@@ -146,7 +148,9 @@ export class AndarBaharEngine {
         betting_open:bettingOpen,
       },
       bettingClosesAt:new Date(this.currentRound.bettingEndsAt).toISOString(),
-    },this.durableWorker.id,this.durableWorker.token);
+    },this.durableWorker.id,this.durableWorker.token));
+    this.persistenceQueue = persist.catch(() => undefined);
+    await persist;
   }
 
   private async initializeDurableRound():Promise<void> {
@@ -310,7 +314,12 @@ export class AndarBaharEngine {
 
       const isMatch = nextCardItem.card.rank === this.currentRound.jokerCard!.rank;
 
-      void this.persistDurableRound('RUNNING',false).catch((error)=>console.error('Andar Bahar card checkpoint failed:',error));
+      // The complete deterministic deal queue is already durable. Checkpoint every
+      // third card (and always the winning/final card); after a crash, recovery can
+      // safely replay at most two already-dealt cards from the last checkpoint.
+      if ((dealIndex + 1) % 3 === 0 || isMatch || dealIndex === totalToDeal - 1) {
+        void this.persistDurableRound('RUNNING',false).catch((error)=>console.error('Andar Bahar card checkpoint failed:',error));
+      }
 
       this.emit('andar_bahar:card_dealt', {
         roundId: this.currentRound.id,
