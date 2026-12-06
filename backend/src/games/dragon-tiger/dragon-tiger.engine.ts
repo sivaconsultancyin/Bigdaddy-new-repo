@@ -254,7 +254,6 @@ export class DragonTigerEngine {
     let settlementsComplete = true;
 
     const winners: any[] = [];
-    const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.DRAGON_TIGER_POOL).catch(() => null);
 
     for (const bet of this.currentBets.values()) {
       let won = false;
