@@ -243,7 +243,6 @@ export class DiceEngine {
 
     const rolled = this.winningNumber;
     const winners: any[] = [];
-    const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.DICE_POOL).catch(() => null);
 
     for (const bet of this.currentBets.values()) {
       let won = false;
