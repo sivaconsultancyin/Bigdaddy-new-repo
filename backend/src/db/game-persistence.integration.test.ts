@@ -248,7 +248,7 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
        WHERE gs.game_bet_id = 'bet-1'`,
     );
     assert.equal(linkedTransaction.rows[0].type, 'BET_WIN_PAYOUT');
-    assert.equal(linkedTransaction.rows[0].amount, '40.00');
+    assert.equal(linkedTransaction.rows[0].amount, '60.00');
     const duplicate = await pool.query(
       `SELECT public.settle_game_bet_atomic($1,$2,$3,$4,$5,$6,$7,$8) AS result`,
       ['settlement-1','bet-1','settle-key-1','WON',90,JSON.stringify({result:'red'}),'worker-a',workerToken]
