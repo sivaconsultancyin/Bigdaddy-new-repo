@@ -106,6 +106,26 @@ class AndarBaharAudioController {
     }
   }
 
+  // Spoken winner announcement, matching the Dragon Tiger voice behavior.
+  public announceWinner(winner: 'andar' | 'bahar') {
+    if (!this.enabled || typeof window === 'undefined') return;
+    try {
+      const speech = window.speechSynthesis;
+      if (!speech || typeof SpeechSynthesisUtterance === 'undefined') return;
+      speech.cancel();
+      const announcement = new SpeechSynthesisUtterance(
+        winner === 'andar' ? 'Andar wins!' : 'Bahar wins!',
+      );
+      announcement.lang = 'en-IN';
+      announcement.rate = 0.92;
+      announcement.pitch = winner === 'andar' ? 0.9 : 1.08;
+      announcement.volume = 0.9;
+      speech.speak(announcement);
+    } catch {
+      // Speech synthesis is optional; keep the existing game sound effects.
+    }
+  }
+
   public playWinFanfare() {
     if (!this.enabled) return;
     try {
