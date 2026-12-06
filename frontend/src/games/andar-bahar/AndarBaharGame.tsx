@@ -83,6 +83,9 @@ export const AndarBaharGame: React.FC<{ onBackToLobby: () => void }> = ({ onBack
 
   useEffect(() => {
     andarBaharAudio.enabled = soundEnabled;
+    if (!soundEnabled && typeof window !== 'undefined' && window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
   }, [soundEnabled]);
 
   // Sync personal myBets on mount, round transitions, and as a safety refresh
@@ -219,6 +222,7 @@ export const AndarBaharGame: React.FC<{ onBackToLobby: () => void }> = ({ onBack
     ) {
       lastResultFiredRef.current = andarBaharRound.id;
       andarBaharAudio.playMatchSound();
+      andarBaharAudio.announceWinner(andarBaharRound.winningSide);
 
       const currentBets = myBetsRef.current;
       const jokerColor = andarBaharRound.jokerCard ? SUIT_COLORS[andarBaharRound.jokerCard.suit] : null;
