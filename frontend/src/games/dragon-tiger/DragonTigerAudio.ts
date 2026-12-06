@@ -182,6 +182,26 @@ class DragonTigerAudioController {
     }
   }
 
+  // Spoken result announcement, separate from the side-specific victory effect.
+  public announceWinner(winner: 'dragon' | 'tiger') {
+    if (!this.enabled || typeof window === 'undefined') return;
+    try {
+      const speech = window.speechSynthesis;
+      if (!speech || typeof SpeechSynthesisUtterance === 'undefined') return;
+      speech.cancel();
+      const announcement = new SpeechSynthesisUtterance(
+        winner === 'dragon' ? 'Dragon wins!' : 'Tiger wins!',
+      );
+      announcement.lang = 'en-IN';
+      announcement.rate = 0.92;
+      announcement.pitch = winner === 'dragon' ? 0.85 : 1.08;
+      announcement.volume = 0.9;
+      speech.speak(announcement);
+    } catch {
+      // Speech synthesis is optional; keep the existing game sound effects.
+    }
+  }
+
   // 6. Tie Harmonious Chime
   public playTieSound() {
     if (!this.enabled) return;
