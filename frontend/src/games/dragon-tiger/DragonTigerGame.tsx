@@ -126,6 +126,9 @@ export const DragonTigerGame: React.FC<{ onBackToLobby: () => void }> = ({ onBac
 
   useEffect(() => {
     dragonTigerAudio.enabled = soundEnabled;
+    if (!soundEnabled && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
   }, [soundEnabled]);
 
   // Sync personal myBets and fallback state on mount, round changes, and every 3s
@@ -297,8 +300,10 @@ export const DragonTigerGame: React.FC<{ onBackToLobby: () => void }> = ({ onBac
 
       if (dragonTigerRound.winner === 'dragon') {
         dragonTigerAudio.playDragonVictory();
+        dragonTigerAudio.announceWinner('dragon');
       } else if (dragonTigerRound.winner === 'tiger') {
         dragonTigerAudio.playTigerVictory();
+        dragonTigerAudio.announceWinner('tiger');
       } else {
         dragonTigerAudio.playTieSound();
       }
