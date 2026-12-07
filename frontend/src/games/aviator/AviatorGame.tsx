@@ -234,7 +234,7 @@ export const AviatorGame: React.FC<AviatorGameProps> = ({ onBackToLobby }) => {
       : 'blue';
 
   return (
-    <div className="w-full px-2.5 py-2 space-y-2.5 text-zinc-100 pb-6 relative">
+    <div className="w-full px-2.5 py-2 space-y-2.5 text-zinc-100 pb-6 relative" onPointerDown={() => aviatorAudio.unlock()}>
       {/* Left & Right Screen Edge Ambient Glows (smooth transitions across blue / purple / pink) */}
       <div
         aria-hidden="true"
