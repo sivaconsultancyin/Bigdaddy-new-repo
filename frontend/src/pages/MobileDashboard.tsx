@@ -710,7 +710,7 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
                   <div className="relative -mx-2.5 -mt-2.5 mb-2 h-24 sm:h-28 overflow-hidden rounded-t-xl bg-zinc-950">
                     <img
                       src={({
-                        aviator: 'https://images.unsplash.com/photo-1436491865332-7a61a109cc05?auto=format&fit=crop&w=720&q=80',
+                        aviator: '/images/aviator-generated-thumbnail.svg',
                         roulette: 'https://images.unsplash.com/photo-1606167668584-78701c57f13d?auto=format&fit=crop&w=720&q=80',
                         dice: 'https://images.unsplash.com/photo-1596838132731-3301c3fd4317?auto=format&fit=crop&w=720&q=80',
                         'dragon-tiger': 'https://images.unsplash.com/photo-1511193311914-0346f16efe90?auto=format&fit=crop&w=720&q=80',
