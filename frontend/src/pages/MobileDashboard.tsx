@@ -707,29 +707,41 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
                   onClick={() => setActiveGameCode(g.code)}
                   className="bg-zinc-900/70 border border-zinc-800 hover:border-amber-500/40 rounded-xl p-2.5 text-left transition flex flex-col justify-between active:scale-[0.98] group relative overflow-hidden"
                 >
-                  <div className="flex items-center justify-between mb-2">
-                    <div
-                      className={`w-7 h-7 rounded-lg flex items-center justify-center border ${
-                        g.code === 'aviator'
-                          ? 'bg-gradient-to-br from-red-600 via-rose-600 to-amber-600 border-red-500/40 text-white shadow-sm'
-                          : 'bg-zinc-800 border-zinc-700/50'
-                      }`}
-                    >
-                      {getGameIcon(g.iconName)}
+                  <div className="relative -mx-2.5 -mt-2.5 mb-2 h-24 sm:h-28 overflow-hidden rounded-t-xl bg-zinc-950">
+                    <img
+                      src={({
+                        aviator: 'https://images.unsplash.com/photo-1436491865332-7a61a109cc05?auto=format&fit=crop&w=720&q=80',
+                        roulette: 'https://images.unsplash.com/photo-1606167668584-78701c57f13d?auto=format&fit=crop&w=720&q=80',
+                        dice: 'https://images.unsplash.com/photo-1596838132731-3301c3fd4317?auto=format&fit=crop&w=720&q=80',
+                        'dragon-tiger': 'https://images.unsplash.com/photo-1511193311914-0346f16efe90?auto=format&fit=crop&w=720&q=80',
+                        'andar-bahar': 'https://images.unsplash.com/photo-1541278107931-e006523892df?auto=format&fit=crop&w=720&q=80',
+                      } as Record<string, string>)[g.code] || 'https://images.unsplash.com/photo-1511193311914-0346f16efe90?auto=format&fit=crop&w=720&q=80'}
+                      alt={`${g.name} game artwork`}
+                      loading="lazy"
+                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/15 to-black/10" />
+                    <div className="absolute top-2 right-2">
+                      <span
+                        className={`text-[8px] uppercase font-bold px-1.5 py-0.5 rounded ${
+                          isLive
+                            ? 'bg-emerald-500/90 text-emerald-950 border border-emerald-300/40'
+                            : 'bg-zinc-900/85 text-zinc-300 border border-zinc-700'
+                        }`}
+                      >
+                        {isLive ? '● LIVE' : 'Preview'}
+                      </span>
                     </div>
-                    <span
-                      className={`text-[8px] uppercase font-bold px-1.5 py-0.2 rounded ${
-                        isLive
-                          ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                          : 'bg-zinc-800 text-zinc-400'
-                      }`}
-                    >
-                      {isLive ? '● LIVE' : 'Preview'}
-                    </span>
+                    <div className="absolute bottom-2 left-2 flex items-center gap-1.5">
+                      <div className="w-7 h-7 rounded-lg flex items-center justify-center border border-amber-400/40 bg-black/65 text-amber-300 shadow-lg backdrop-blur-sm">
+                        {getGameIcon(g.iconName)}
+                      </div>
+                      <span className="text-[10px] font-semibold text-white/80 tracking-wide">BIGDADDY GAMES</span>
+                    </div>
                   </div>
 
-                  <div>
-                    <span className="text-xs font-bold text-zinc-200 block truncate leading-tight group-hover:text-amber-300">
+                  <div className="w-full">
+                    <span className="text-xs font-bold text-zinc-100 block truncate leading-tight group-hover:text-amber-300">
                       {g.name}
                     </span>
                     <div className="flex items-center justify-between gap-1 mt-1 pt-1 border-t border-zinc-800/60 text-[9px] text-zinc-500 font-mono">
