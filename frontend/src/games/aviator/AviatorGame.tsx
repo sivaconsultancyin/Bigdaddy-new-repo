@@ -360,7 +360,7 @@ export const AviatorGame: React.FC<AviatorGameProps> = ({ onBackToLobby }) => {
           {soundEnabled ? <Volume2 className="w-4 h-4 text-amber-300" /> : <VolumeX className="w-4 h-4 text-zinc-500" />}
         </button>
         <button
-          onClick={() => setShowFairnessModal(true)
+          onClick={() => setShowFairnessModal(true)}
           className="p-1.5 text-zinc-400 hover:text-amber-300 transition-colors rounded-lg hover:bg-zinc-800/60 shrink-0"
           title="Provably Fair"
         >
