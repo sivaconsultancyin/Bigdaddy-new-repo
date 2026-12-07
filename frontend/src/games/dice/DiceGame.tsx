@@ -57,8 +57,6 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
   const [lastRoundBets, setLastRoundBets] = useState<Record<string, number>>({});
   const [isSubmittingBet, setIsSubmittingBet] = useState<boolean>(false);
 
-  // Rapid rolling animation cycle state
-  const [cycleDisplayNumber, setCycleDisplayNumber] = useState<number | null>(null);
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -99,7 +97,7 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
         const hydrated: Record<string, number> = {};
         for (const bet of data.myBets) {
           const amt = Number(bet.amount) || 0;
-          if (amt > 0 && bet.type) {
+          if (amt > 0 && /^[1-9]$|^10$/.test(String(bet.type))) {
             hydrated[String(bet.type)] = (hydrated[String(bet.type)] || 0) + amt;
           }
         }
@@ -148,49 +146,26 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
           setLastRoundBets(myBets);
         }
         setMyBets({});
-        setCycleDisplayNumber(null);
         lastResultFiredRef.current = null;
       }
     }
 
     // When betting starts: STRICTLY CLEAR ANY PREVIOUS OR FUTURE NUMBERS
     if (roundState.status === 'BETTING') {
-      setCycleDisplayNumber(null);
       lastResultFiredRef.current = null;
     }
 
-    // Rolling animation state: Rapid cycling simulation
-    if (roundState.status === 'ROLLING') {
-      diceAudio.playShakeSound();
-      const cycleInterval = setInterval(() => {
-        setCycleDisplayNumber((previous) => ((previous ?? 0) % 10) + 1);
-      }, 60);
-
-      const timeout = setTimeout(() => {
-        clearInterval(cycleInterval);
-      }, 4200);
-
-      return () => {
-        clearInterval(cycleInterval);
-        clearTimeout(timeout);
-      };
-    }
+    // The 3D arena owns the smooth roll animation; avoid 60ms React re-renders.
 
     // Result announcement: ONLY reveal winning number in RESULT phase
     if (roundState.status === 'RESULT' && roundState.rolledNumber && lastResultFiredRef.current !== roundState.id) {
       lastResultFiredRef.current = roundState.id;
       const winNum = roundState.rolledNumber;
-      setCycleDisplayNumber(winNum);
       diceAudio.playRollSound();
 
       // Check if user placed a winning bet
       const myExactBet = myBets[winNum.toString()] || 0;
-      const mySmallBet = winNum <= 5 ? myBets['small'] || 0 : 0;
-      const myBigBet = winNum >= 6 ? myBets['big'] || 0 : 0;
-      const myEvenBet = winNum % 2 === 0 ? myBets['even'] || 0 : 0;
-      const myOddBet = winNum % 2 !== 0 ? myBets['odd'] || 0 : 0;
-
-      const userWon = myExactBet > 0 || mySmallBet > 0 || myBigBet > 0 || myEvenBet > 0 || myOddBet > 0;
+      const userWon = myExactBet > 0;
 
       if (userWon) {
         diceAudio.playWinFanfare();
@@ -230,6 +205,7 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
 
   // Place bet on a specific number (1..10) or group in the synchronized round
   const handlePlaceBet = async (type: string) => {
+    if (!/^[1-9]$|^10$/.test(type)) return;
     if (roundState.status !== 'BETTING') {
       setErrorMessage('రౌండ్ బెట్టింగ్ ముగిసింది. తదుపరి రౌండ్ కోసం వేచి ఉండండి (Betting closed).');
       setTimeout(() => setErrorMessage(null), 2500);
@@ -645,84 +621,7 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
             })}
           </div>
 
-          {/* QUICK GROUP BETS: SMALL (1-5), BIG (6-10), EVEN, ODD (2x Payout) */}
-          <div className="grid grid-cols-4 gap-1.5 pt-1 border-t border-zinc-850">
-            {/* Small (1-5) */}
-            <button
-              onClick={() => handlePlaceBet('small')}
-              disabled={roundState.status !== 'BETTING' || isSubmittingBet}
-              className={`p-1.5 rounded-xl border flex flex-col items-center justify-center transition active:scale-95 ${
-                (myBets['small'] || 0) > 0
-                  ? 'bg-blue-950/70 border-blue-500 text-blue-300 ring-1 ring-blue-500/50'
-                  : 'bg-zinc-900/80 hover:bg-zinc-800 border-zinc-800 text-zinc-300'
-              } ${roundState.status !== 'BETTING' ? 'opacity-80 cursor-not-allowed' : 'cursor-pointer'}`}
-            >
-              <span className="text-[11px] font-bold">1 - 5 (Small)</span>
-              <span className="text-[9px] font-mono text-zinc-400">2x Payout</span>
-              {(myBets['small'] || 0) > 0 && (
-                <span className="text-[9px] font-mono font-bold text-amber-300">
-                  ₹{myBets['small']}
-                </span>
-              )}
-            </button>
 
-            {/* Big (6-10) */}
-            <button
-              onClick={() => handlePlaceBet('big')}
-              disabled={roundState.status !== 'BETTING' || isSubmittingBet}
-              className={`p-1.5 rounded-xl border flex flex-col items-center justify-center transition active:scale-95 ${
-                (myBets['big'] || 0) > 0
-                  ? 'bg-orange-950/70 border-orange-500 text-orange-300 ring-1 ring-orange-500/50'
-                  : 'bg-zinc-900/80 hover:bg-zinc-800 border-zinc-800 text-zinc-300'
-              } ${roundState.status !== 'BETTING' ? 'opacity-80 cursor-not-allowed' : 'cursor-pointer'}`}
-            >
-              <span className="text-[11px] font-bold">6 - 10 (Big)</span>
-              <span className="text-[9px] font-mono text-zinc-400">2x Payout</span>
-              {(myBets['big'] || 0) > 0 && (
-                <span className="text-[9px] font-mono font-bold text-amber-300">
-                  ₹{myBets['big']}
-                </span>
-              )}
-            </button>
-
-            {/* Even */}
-            <button
-              onClick={() => handlePlaceBet('even')}
-              disabled={roundState.status !== 'BETTING' || isSubmittingBet}
-              className={`p-1.5 rounded-xl border flex flex-col items-center justify-center transition active:scale-95 ${
-                (myBets['even'] || 0) > 0
-                  ? 'bg-purple-950/70 border-purple-500 text-purple-300 ring-1 ring-purple-500/50'
-                  : 'bg-zinc-900/80 hover:bg-zinc-800 border-zinc-800 text-zinc-300'
-              } ${roundState.status !== 'BETTING' ? 'opacity-80 cursor-not-allowed' : 'cursor-pointer'}`}
-            >
-              <span className="text-[11px] font-bold">EVEN</span>
-              <span className="text-[9px] font-mono text-zinc-400">2x Payout</span>
-              {(myBets['even'] || 0) > 0 && (
-                <span className="text-[9px] font-mono font-bold text-amber-300">
-                  ₹{myBets['even']}
-                </span>
-              )}
-            </button>
-
-            {/* Odd */}
-            <button
-              onClick={() => handlePlaceBet('odd')}
-              disabled={roundState.status !== 'BETTING' || isSubmittingBet}
-              className={`p-1.5 rounded-xl border flex flex-col items-center justify-center transition active:scale-95 ${
-                (myBets['odd'] || 0) > 0
-                  ? 'bg-emerald-950/70 border-emerald-500 text-emerald-300 ring-1 ring-emerald-500/50'
-                  : 'bg-zinc-900/80 hover:bg-zinc-800 border-zinc-800 text-zinc-300'
-              } ${roundState.status !== 'BETTING' ? 'opacity-80 cursor-not-allowed' : 'cursor-pointer'}`}
-            >
-              <span className="text-[11px] font-bold">ODD</span>
-              <span className="text-[9px] font-mono text-zinc-400">2x Payout</span>
-              {(myBets['odd'] || 0) > 0 && (
-                <span className="text-[9px] font-mono font-bold text-amber-300">
-                  ₹{myBets['odd']}
-                </span>
-              )}
-            </button>
-          </div>
         </div>
       </div>
 
