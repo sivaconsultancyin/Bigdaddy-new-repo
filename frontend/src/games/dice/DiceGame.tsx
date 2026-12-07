@@ -361,7 +361,7 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
   const currentWinNum = isResult ? roundState.rolledNumber : null;
 
   return (
-    <div className="w-full min-h-screen bg-gradient-to-b from-zinc-950 via-zinc-900 to-black text-zinc-100 flex flex-col justify-between pb-12 select-none relative overflow-x-hidden">
+    <div className="w-full min-h-screen bg-gradient-to-b from-zinc-950 via-zinc-900 to-black text-zinc-100 flex flex-col gap-2 pb-4 select-none relative overflow-x-hidden">
       {/* Background Ambience */}
       <div className="absolute inset-0 pointer-events-none opacity-20 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-amber-600/30 via-zinc-950 to-black" />
 
@@ -534,7 +534,7 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
       )}
 
       {/* 4. CENTRAL 3D CSS DICE ANIMATION ARENA */}
-      <div className="relative z-10 px-3 py-1 flex-1 flex flex-col justify-center space-y-2">
+      <div className="relative z-10 px-3 py-1 flex flex-col justify-start gap-2">
         <CssDiceArena
           isRolling={isRolling}
           rollValue={currentWinNum}
