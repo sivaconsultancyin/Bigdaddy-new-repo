@@ -9,12 +9,15 @@ import { AviatorBetsList } from './AviatorBetsList';
 import { AviatorBet, BetStatus } from '../../../../shared/src/types';
 import { AviatorApi } from './aviator.api';
 import confetti from 'canvas-confetti';
+import { aviatorAudio } from './AviatorAudio';
 import {
   ShieldCheck,
   ArrowLeft,
   X,
   CheckCircle2,
   AlertTriangle,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 
 interface AviatorGameProps {
@@ -36,6 +39,8 @@ export const AviatorGame: React.FC<AviatorGameProps> = ({ onBackToLobby }) => {
   const [bet2, setBet2] = useState<AviatorBet | null>(null);
   const [showFairnessModal, setShowFairnessModal] = useState(false);
   const [resultNotice, setResultNotice] = useState<BetResultNotice | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const crashSoundRoundRef = useRef<string | null>(null);
   const seenLossRoundsRef = useRef<Set<string>>(new Set());
   const seenWinBetIdsRef = useRef<Set<string>>(new Set());
   const hydratedKeyRef = useRef<string | null>(null);
@@ -46,6 +51,25 @@ export const AviatorGame: React.FC<AviatorGameProps> = ({ onBackToLobby }) => {
     setResultNotice(notice);
     noticeTimerRef.current = setTimeout(() => setResultNotice(null), 3500);
   }, []);
+
+  // Keep engine audio synchronized with the authoritative round lifecycle.
+  useEffect(() => {
+    if (roundState.status === 'RUNNING') {
+      aviatorAudio.startFlight();
+    } else {
+      aviatorAudio.stopFlight();
+    }
+    if (['CRASHED', 'SETTLED'].includes(roundState.status) && roundState.id && crashSoundRoundRef.current !== roundState.id) {
+      crashSoundRoundRef.current = roundState.id;
+      aviatorAudio.playCrash();
+    }
+  }, [roundState.status, roundState.id]);
+
+  useEffect(() => {
+    aviatorAudio.updateFlight(multiplier);
+  }, [multiplier]);
+
+  useEffect(() => () => aviatorAudio.stopFlight(), []);
 
   // Fetch initial round bets
   useEffect(() => {
@@ -84,6 +108,7 @@ export const AviatorGame: React.FC<AviatorGameProps> = ({ onBackToLobby }) => {
         !seenWinBetIdsRef.current.has(latest.id)
       ) {
         seenWinBetIdsRef.current.add(latest.id);
+        aviatorAudio.playCashout();
         void refreshWallet().catch(() => undefined);
         showResultNotice({
           id: `win-${latest.id}`,
@@ -139,6 +164,7 @@ export const AviatorGame: React.FC<AviatorGameProps> = ({ onBackToLobby }) => {
     if (lostBets.length === 0) return;
 
     seenLossRoundsRef.current.add(roundState.id);
+    aviatorAudio.playLoss();
     const totalLost = lostBets.reduce((sum, bet) => sum + Math.max(0, Number(bet.betAmount) || 0), 0);
     showResultNotice({
       id: `loss-${roundState.id}`,
@@ -155,6 +181,7 @@ export const AviatorGame: React.FC<AviatorGameProps> = ({ onBackToLobby }) => {
   }, [roundState.id]);
 
   const handleBetPlaced = (bet: AviatorBet, panel: 1 | 2) => {
+    aviatorAudio.playBetPlaced();
     if (panel === 1) setBet1(bet);
     else setBet2(bet);
     setBets((prev) => [
@@ -174,6 +201,7 @@ export const AviatorGame: React.FC<AviatorGameProps> = ({ onBackToLobby }) => {
 
     if (bet.status === BetStatus.WON && !seenWinBetIdsRef.current.has(bet.id)) {
       seenWinBetIdsRef.current.add(bet.id);
+      aviatorAudio.playCashout();
       showResultNotice({
         id: `win-${bet.id}`,
         kind: 'win',
@@ -206,7 +234,7 @@ export const AviatorGame: React.FC<AviatorGameProps> = ({ onBackToLobby }) => {
       : 'blue';
 
   return (
-    <div className="w-full px-2.5 py-2 space-y-2.5 text-zinc-100 pb-6 relative">
+    <div className="w-full px-2.5 py-2 space-y-2.5 text-zinc-100 pb-6 relative" onPointerDown={() => aviatorAudio.unlock()}>
       {/* Left & Right Screen Edge Ambient Glows (smooth transitions across blue / purple / pink) */}
       <div
         aria-hidden="true"
@@ -318,6 +346,19 @@ export const AviatorGame: React.FC<AviatorGameProps> = ({ onBackToLobby }) => {
           </AnimatePresence>
         </div>
 
+        <button
+          type="button"
+          onClick={() => {
+            const nextEnabled = !soundEnabled;
+            setSoundEnabled(nextEnabled);
+            aviatorAudio.setEnabled(nextEnabled);
+          }}
+          className="p-1.5 text-zinc-400 hover:text-amber-300 transition-colors rounded-lg hover:bg-zinc-800/60 shrink-0"
+          title={soundEnabled ? 'Mute game sounds' : 'Enable game sounds'}
+          aria-label={soundEnabled ? 'Mute game sounds' : 'Enable game sounds'}
+        >
+          {soundEnabled ? <Volume2 className="w-4 h-4 text-amber-300" /> : <VolumeX className="w-4 h-4 text-zinc-500" />}
+        </button>
         <button
           onClick={() => setShowFairnessModal(true)}
           className="p-1.5 text-zinc-400 hover:text-amber-300 transition-colors rounded-lg hover:bg-zinc-800/60 shrink-0"
