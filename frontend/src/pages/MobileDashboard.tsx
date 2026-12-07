@@ -710,12 +710,12 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
                   <div className="relative -mx-2.5 -mt-2.5 mb-2 h-24 sm:h-28 overflow-hidden rounded-t-xl bg-zinc-950">
                     <img
                       src={({
-                        aviator: '/images/aviator-game-thumbnail.svg',
-                        roulette: '/images/roulette-game-thumbnail.svg',
-                        dice: '/images/dice-game-thumbnail.svg',
-                        'dragon-tiger': '/images/dragon-tiger-game-thumbnail.svg',
-                        'andar-bahar': '/images/andar-bahar-game-thumbnail.svg',
-                      } as Record<string, string>)[g.code] || '/images/aviator-game-thumbnail.svg'}
+                        aviator: '/images/aviator-game-thumbnail.png',
+                        roulette: '/images/roulette-game-thumbnail.png',
+                        dice: '/images/dice-game-thumbnail.png',
+                        'dragon-tiger': '/images/dragon-tiger-game-thumbnail.png',
+                        'andar-bahar': '/images/andar-bahar-game-thumbnail.png',
+                      } as Record<string, string>)[g.code] || '/images/aviator-game-thumbnail.png'}
                       alt={`${g.name} game artwork`}
                       loading="lazy"
                       className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
