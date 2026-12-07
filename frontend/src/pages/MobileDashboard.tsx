@@ -710,12 +710,12 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
                   <div className="relative -mx-2.5 -mt-2.5 mb-2 h-24 sm:h-28 overflow-hidden rounded-t-xl bg-zinc-950">
                     <img
                       src={({
-                        aviator: '/images/aviator-generated-thumbnail.svg',
-                        roulette: 'https://images.unsplash.com/photo-1606167668584-78701c57f13d?auto=format&fit=crop&w=720&q=80',
-                        dice: 'https://images.unsplash.com/photo-1596838132731-3301c3fd4317?auto=format&fit=crop&w=720&q=80',
-                        'dragon-tiger': 'https://images.unsplash.com/photo-1511193311914-0346f16efe90?auto=format&fit=crop&w=720&q=80',
-                        'andar-bahar': 'https://images.unsplash.com/photo-1541278107931-e006523892df?auto=format&fit=crop&w=720&q=80',
-                      } as Record<string, string>)[g.code] || 'https://images.unsplash.com/photo-1511193311914-0346f16efe90?auto=format&fit=crop&w=720&q=80'}
+                        aviator: '/images/aviator-game-thumbnail.svg',
+                        roulette: '/images/roulette-game-thumbnail.svg',
+                        dice: '/images/dice-game-thumbnail.svg',
+                        'dragon-tiger': '/images/dragon-tiger-game-thumbnail.svg',
+                        'andar-bahar': '/images/andar-bahar-game-thumbnail.svg',
+                      } as Record<string, string>)[g.code] || '/images/aviator-game-thumbnail.svg'}
                       alt={`${g.name} game artwork`}
                       loading="lazy"
                       className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
