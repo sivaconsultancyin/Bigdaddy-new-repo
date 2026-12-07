@@ -210,6 +210,7 @@ export const CssDiceArena: React.FC<CssDiceArenaProps> = ({
   const shadowMotionClass = isRolling ? 'lucky10-shadow-bounce' : 'lucky10-shadow-idle';
 
   return (
+    <div className="w-full relative overflow-hidden rounded-2xl border border-amber-500/30 bg-gradient-to-b from-zinc-950 via-zinc-900 to-black p-4 sm:p-5 shadow-2xl flex flex-col items-center justify-center min-h-[205px]">
     <style>{`
         @keyframes lucky10-die-smooth-roll {
           0% { transform: rotateX(0deg) rotateY(0deg) rotateZ(0deg) translateY(0); }
@@ -232,7 +233,6 @@ export const CssDiceArena: React.FC<CssDiceArenaProps> = ({
           .lucky10-die-cube { animation-duration: 2.5s !important; }
         }
       `}</style>
-      <div className="w-full relative overflow-hidden rounded-2xl border border-amber-500/30 bg-gradient-to-b from-zinc-950 via-zinc-900 to-black p-4 sm:p-5 shadow-2xl flex flex-col items-center justify-center min-h-[205px]">
       {/* Colourful Ambient Stage Halo */}
       <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
         <div className={`w-64 h-40 rounded-full blur-2xl transition-colors duration-300 ${auraClass}`} />
