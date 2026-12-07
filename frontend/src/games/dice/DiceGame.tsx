@@ -156,6 +156,9 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
     }
 
     // The 3D arena owns the smooth roll animation; avoid 60ms React re-renders.
+    if (roundState.status === 'ROLLING') {
+      diceAudio.playShakeSound();
+    }
 
     // Result announcement: ONLY reveal winning number in RESULT phase
     if (roundState.status === 'RESULT' && roundState.rolledNumber && lastResultFiredRef.current !== roundState.id) {
@@ -203,7 +206,7 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
     setTimeout(() => setNoticeMessage(null), 3000);
   };
 
-  // Place bet on a specific number (1..10) or group in the synchronized round
+  // Place a bet on one exact number (1..10) in the synchronized round
   const handlePlaceBet = async (type: string) => {
     if (!/^[1-9]$|^10$/.test(type)) return;
     if (roundState.status !== 'BETTING') {
@@ -816,15 +819,6 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
                     </p>
                   </div>
 
-                  <div className="p-3 rounded-xl bg-zinc-900/80 border border-zinc-800">
-                    <h4 className="font-bold text-amber-400 mb-1">4. గ్రూప్ బెట్స్ (Small, Big, Even, Odd - 2x Payout)</h4>
-                    <p className="leading-relaxed text-zinc-300 text-[11px]">
-                      • <strong>1 - 5 (Small)</strong>: 1, 2, 3, 4, 5 లలో ఏ నంబర్ వచ్చినా 2x పేమెంట్.<br />
-                      • <strong>6 - 10 (Big)</strong>: 6, 7, 8, 9, 10 లలో ఏ నంబర్ వచ్చినా 2x పేమెంట్.<br />
-                      • <strong>EVEN</strong>: 2, 4, 6, 8, 10 సరి సంఖ్యలు వస్తే 2x పేమెంట్.<br />
-                      • <strong>ODD</strong>: 1, 3, 5, 7, 9 బేసి సంఖ్యలు వస్తే 2x పేమెంట్.
-                    </p>
-                  </div>
                 </div>
               )}
 
@@ -842,29 +836,6 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
                     <span className="text-zinc-300">మీరు ఎంచుకున్న ఖచ్చితమైన నంబర్</span>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-blue-950/40 border border-blue-900/40 text-[11px] items-center">
-                    <span className="font-bold text-blue-400">1 - 5 (Small)</span>
-                    <span className="font-mono font-bold text-white">2 : 1 (2x)</span>
-                    <span className="text-zinc-300">1, 2, 3, 4, 5</span>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-orange-950/40 border border-orange-900/40 text-[11px] items-center">
-                    <span className="font-bold text-orange-400">6 - 10 (Big)</span>
-                    <span className="font-mono font-bold text-white">2 : 1 (2x)</span>
-                    <span className="text-zinc-300">6, 7, 8, 9, 10</span>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-purple-950/40 border border-purple-900/40 text-[11px] items-center">
-                    <span className="font-bold text-purple-400">EVEN</span>
-                    <span className="font-mono font-bold text-white">2 : 1 (2x)</span>
-                    <span className="text-zinc-300">2, 4, 6, 8, 10</span>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-emerald-950/40 border border-emerald-900/40 text-[11px] items-center">
-                    <span className="font-bold text-emerald-400">ODD</span>
-                    <span className="font-mono font-bold text-white">2 : 1 (2x)</span>
-                    <span className="text-zinc-300">1, 3, 5, 7, 9</span>
-                  </div>
                 </div>
               )}
 
