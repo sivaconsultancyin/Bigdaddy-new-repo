@@ -192,19 +192,11 @@ export const AndarBaharDealerTable: React.FC<AndarBaharDealerTableProps> = ({
   const visibleBaharCards = baharCards.slice(-6);
 
   return (
-    <div
-      className="relative w-full select-none overflow-hidden rounded-[28px]"
-      style={{
-        backgroundImage: "url('/images/andar-bahar-table.png')",
-        backgroundSize: '100% 100%',
-        backgroundPosition: 'center',
-        backgroundRepeat: 'no-repeat',
-      }}
-    >
+    <div className="relative w-full select-none">
       {/* =====================================================================
           1. HUMAN CASINO DEALER AT HEAD OF TABLE
           ===================================================================== */}
-      <div className="relative z-10 flex flex-col items-center -mb-7 pointer-events-none opacity-0" aria-hidden="true">
+      <div className="relative z-10 flex flex-col items-center -mb-7 pointer-events-none">
         <div className="relative w-[220px] h-[126px] flex items-end justify-center">
           {/* Warm ambient casino spotlight behind dealer */}
           <div
@@ -399,7 +391,8 @@ export const AndarBaharDealerTable: React.FC<AndarBaharDealerTableProps> = ({
       <div
         className="relative rounded-t-[86px] rounded-b-[28px] p-[9px] shadow-[0_18px_40px_rgba(0,0,0,0.85)]"
         style={{
-          background: 'transparent',
+          background:
+            'linear-gradient(160deg, #6b3b20 0%, #3d1f0f 45%, #2a1409 100%)',
           border: '1px solid rgba(245, 158, 11, 0.35)',
         }}
       >
@@ -407,7 +400,8 @@ export const AndarBaharDealerTable: React.FC<AndarBaharDealerTableProps> = ({
         <div
           className="relative rounded-t-[78px] rounded-b-[20px] p-3 pt-7 overflow-hidden"
           style={{
-            background: 'transparent',
+            background:
+              'radial-gradient(ellipse at 50% 24%, #146c43 0%, #0d5031 52%, #072e1c 100%)',
             boxShadow:
               'inset 0 8px 24px rgba(0,0,0,0.68), inset 0 0 0 2px rgba(251, 191, 36, 0.24)',
           }}
