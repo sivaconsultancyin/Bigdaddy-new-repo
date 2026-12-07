@@ -12,13 +12,14 @@ class AviatorAudioController {
       const AudioContextClass = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (AudioContextClass) this.ctx = new AudioContextClass();
     }
-    if (this.ctx?.state === 'suspended') void this.ctx.resume().catch(() => undefined);
     return this.ctx;
   }
 
+  // Call directly from a user gesture (tap/click) to satisfy mobile autoplay policies.
   public unlock() {
     if (!this.enabled) return;
-    this.initContext();
+    const ctx = this.initContext();
+    if (ctx?.state === 'suspended') void ctx.resume().catch(() => undefined);
   }
 
   public setEnabled(enabled: boolean) {
@@ -31,6 +32,7 @@ class AviatorAudioController {
     if (!this.enabled) return;
     const ctx = this.initContext();
     if (!ctx) return;
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -49,15 +51,19 @@ class AviatorAudioController {
     if (!this.enabled || this.engineOsc) return;
     const ctx = this.initContext();
     if (!ctx) return;
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
+
     const osc = ctx.createOscillator();
     const filter = ctx.createBiquadFilter();
     const gain = ctx.createGain();
+    // Keep the fundamental and its harmonics in the range phone speakers can reproduce.
     osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(82, ctx.currentTime);
+    osc.frequency.setValueAtTime(132, ctx.currentTime);
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(210, ctx.currentTime);
+    filter.frequency.setValueAtTime(1450, ctx.currentTime);
+    filter.Q.setValueAtTime(0.7, ctx.currentTime);
     gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-    gain.gain.linearRampToValueAtTime(0.035, ctx.currentTime + 0.7);
+    gain.gain.linearRampToValueAtTime(0.11, ctx.currentTime + 0.35);
     osc.connect(filter);
     filter.connect(gain);
     gain.connect(ctx.destination);
@@ -70,9 +76,10 @@ class AviatorAudioController {
   public updateFlight(multiplier: number) {
     if (!this.enabled || !this.engineOsc || !this.ctx) return;
     const now = this.ctx.currentTime;
-    const pitch = Math.min(210, 82 + Math.max(0, multiplier - 1) * 9);
+    const progress = Math.max(0, multiplier - 1);
+    const pitch = Math.min(285, 132 + progress * 13);
     this.engineOsc.frequency.setTargetAtTime(pitch, now, 0.12);
-    this.engineFilter?.frequency.setTargetAtTime(Math.min(620, 210 + Math.max(0, multiplier - 1) * 24), now, 0.15);
+    this.engineFilter?.frequency.setTargetAtTime(Math.min(3000, 1450 + progress * 85), now, 0.15);
   }
 
   public stopFlight() {
@@ -95,6 +102,7 @@ class AviatorAudioController {
     if (!this.enabled) return;
     const ctx = this.initContext();
     if (!ctx) return;
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
     const now = ctx.currentTime;
     [660, 880, 1108.73].forEach((frequency, index) => {
       const start = now + index * 0.075;
@@ -116,6 +124,7 @@ class AviatorAudioController {
     if (!this.enabled) return;
     const ctx = this.initContext();
     if (!ctx) return;
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const toneGain = ctx.createGain();
@@ -152,6 +161,7 @@ class AviatorAudioController {
     if (!this.enabled) return;
     const ctx = this.initContext();
     if (!ctx) return;
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
