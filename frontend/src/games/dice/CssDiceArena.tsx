@@ -210,7 +210,29 @@ export const CssDiceArena: React.FC<CssDiceArenaProps> = ({
   const shadowMotionClass = isRolling ? 'lucky10-shadow-bounce' : 'lucky10-shadow-idle';
 
   return (
-    <div className="w-full relative overflow-hidden rounded-2xl border border-amber-500/30 bg-gradient-to-b from-zinc-950 via-zinc-900 to-black p-4 sm:p-5 shadow-2xl flex flex-col items-center justify-center min-h-[205px]">
+    <style>{`
+        @keyframes lucky10-die-smooth-roll {
+          0% { transform: rotateX(0deg) rotateY(0deg) rotateZ(0deg) translateY(0); }
+          25% { transform: rotateX(190deg) rotateY(150deg) rotateZ(45deg) translateY(-18px); }
+          50% { transform: rotateX(380deg) rotateY(330deg) rotateZ(90deg) translateY(-4px); }
+          75% { transform: rotateX(560deg) rotateY(510deg) rotateZ(135deg) translateY(-20px); }
+          100% { transform: rotateX(720deg) rotateY(690deg) rotateZ(180deg) translateY(0); }
+        }
+        @keyframes lucky10-die-smooth-land {
+          0% { transform: rotateX(0deg) rotateY(0deg) scale(1.04); }
+          55% { transform: rotateX(360deg) rotateY(270deg) scale(0.94); }
+          78% { transform: rotateX(350deg) rotateY(355deg) scale(1.025); }
+          100% { transform: rotateX(360deg) rotateY(360deg) scale(1); }
+        }
+        @keyframes lucky10-die-smooth-idle {
+          0%, 100% { transform: rotateX(-7deg) rotateY(-10deg) translateY(0); }
+          50% { transform: rotateX(7deg) rotateY(10deg) translateY(-5px); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .lucky10-die-cube { animation-duration: 2.5s !important; }
+        }
+      `}</style>
+      <div className="w-full relative overflow-hidden rounded-2xl border border-amber-500/30 bg-gradient-to-b from-zinc-950 via-zinc-900 to-black p-4 sm:p-5 shadow-2xl flex flex-col items-center justify-center min-h-[205px]">
       {/* Colourful Ambient Stage Halo */}
       <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
         <div className={`w-64 h-40 rounded-full blur-2xl transition-colors duration-300 ${auraClass}`} />
@@ -254,6 +276,15 @@ export const CssDiceArena: React.FC<CssDiceArenaProps> = ({
           <div
             key={hasAuthoritativeResult ? `land-${rollValue}` : isRolling ? 'rolling' : 'idle'}
             className={`lucky10-die-cube ${cubeMotionClass}`}
+            style={{
+              animation: isRolling
+                ? 'lucky10-die-smooth-roll 1.15s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite'
+                : hasAuthoritativeResult
+                ? 'lucky10-die-smooth-land 900ms cubic-bezier(0.16, 1, 0.3, 1) both'
+                : 'lucky10-die-smooth-idle 5s ease-in-out infinite',
+              transformStyle: 'preserve-3d',
+              willChange: isRolling ? 'transform' : 'auto',
+            }}
             role="img"
             aria-label={
               hasAuthoritativeResult
