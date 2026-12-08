@@ -14,7 +14,6 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useGameState } from '../../context/GameStateContext';
 import { AndarBaharApi } from './andarBahar.api';
-import { SUIT_COLORS } from '../../../../shared/src/utils/cards';
 import {
   AndarBaharHistoryItem,
   AndarBaharRound,
@@ -226,15 +225,11 @@ export const AndarBaharGame: React.FC<{ onBackToLobby: () => void }> = ({ onBack
       andarBaharAudio.announceWinner(andarBaharRound.winningSide);
 
       const currentBets = myBetsRef.current;
-      const jokerColor = andarBaharRound.jokerCard ? SUIT_COLORS[andarBaharRound.jokerCard.suit] : null;
-      const wonJokerColorBet =
-        (jokerColor === 'red' && (currentBets.joker_red ?? 0) > 0) ||
-        (jokerColor === 'black' && (currentBets.joker_black ?? 0) > 0);
       const myWonBet = currentBets[andarBaharRound.winningSide] ?? 0;
       const hasPersonalBets = Object.values(currentBets).some((amount) => amount > 0);
-      if (hasPersonalBets) emitGameResultPopup({ game: 'Andar Bahar', kind: myWonBet > 0 || wonJokerColorBet ? 'win' : 'loss' });
+      if (hasPersonalBets) emitGameResultPopup({ game: 'Andar Bahar', kind: myWonBet > 0 ? 'win' : 'loss' });
 
-      if (myWonBet > 0 || wonJokerColorBet) {
+      if (myWonBet > 0) {
         andarBaharAudio.playWinFanfare();
         confetti({
           particleCount: 85,
@@ -284,8 +279,6 @@ export const AndarBaharGame: React.FC<{ onBackToLobby: () => void }> = ({ onBack
       const labelMap: Record<string, string> = {
         andar: 'ANDAR',
         bahar: 'BAHAR',
-        joker_red: 'JOKER RED',
-        joker_black: 'JOKER BLACK',
       };
       showNotification(`${formatINR(selectedChip)} placed on ${labelMap[side] || side.toUpperCase()}`);
       refreshWallet();
@@ -467,56 +460,7 @@ export const AndarBaharGame: React.FC<{ onBackToLobby: () => void }> = ({ onBack
         </div>
       </div>
 
-      {/* 5. JOKER COLOR SIDE WAGERS */}
-      <div className="grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          onClick={() => void handlePlaceBet('joker_red')}
-          disabled={andarBaharRound.status !== AndarBaharRoundStatus.BETTING || isSubmittingBet}
-          className={`p-3 rounded-xl border text-left transition active:scale-[0.98] disabled:opacity-50 ${
-            myBets.joker_red
-              ? 'bg-red-950/60 border-amber-400 ring-1 ring-amber-400'
-              : 'bg-zinc-900 hover:bg-zinc-800/90 border-zinc-800'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-red-400">Joker Red (♥ / ♦)</span>
-            <span className="text-[11px] font-mono text-zinc-400 tabular-nums">1.95x</span>
-          </div>
-          {myBets.joker_red ? (
-            <div className="mt-1 text-[11px] font-mono font-semibold text-amber-300 tabular-nums">
-              Bet {formatINR(myBets.joker_red)}
-            </div>
-          ) : (
-            <div className="mt-1 text-[11px] text-zinc-500">Trump color wager</div>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => void handlePlaceBet('joker_black')}
-          disabled={andarBaharRound.status !== AndarBaharRoundStatus.BETTING || isSubmittingBet}
-          className={`p-3 rounded-xl border text-left transition active:scale-[0.98] disabled:opacity-50 ${
-            myBets.joker_black
-              ? 'bg-zinc-800 border-amber-400 ring-1 ring-amber-400'
-              : 'bg-zinc-900 hover:bg-zinc-800/90 border-zinc-800'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-zinc-200">Joker Black (♠ / ♣)</span>
-            <span className="text-[11px] font-mono text-zinc-400 tabular-nums">1.95x</span>
-          </div>
-          {myBets.joker_black ? (
-            <div className="mt-1 text-[11px] font-mono font-semibold text-amber-300 tabular-nums">
-              Bet {formatINR(myBets.joker_black)}
-            </div>
-          ) : (
-            <div className="mt-1 text-[11px] text-zinc-500">Trump color wager</div>
-          )}
-        </button>
-      </div>
-
-      {/* 6. RULES & PAYOUTS MODAL */}
+            {/* 6. RULES & PAYOUTS MODAL */}
       {showRulesModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/80 backdrop-blur-xs">
           <div className="w-full max-w-md max-h-[88vh] bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
@@ -586,7 +530,7 @@ export const AndarBaharGame: React.FC<{ onBackToLobby: () => void }> = ({ onBack
                     <span className="text-amber-300 font-mono font-bold text-sm">2.00x</span>
                   </div>
                   <div className="col-span-2 bg-zinc-900 border border-zinc-800 p-3 rounded-xl">
-                    <span className="text-[11px] text-zinc-400 block">Joker Red / Black</span>
+                    <span className="text-[11px] text-zinc-400 block"></span>
                     <span className="text-zinc-100 font-mono font-bold text-sm">1.95x</span>
                   </div>
                 </div>
