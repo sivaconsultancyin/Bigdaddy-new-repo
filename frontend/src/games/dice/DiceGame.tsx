@@ -21,6 +21,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useGameState } from '../../context/GameStateContext';
 import { DiceApi } from './dice.api';
 import { diceAudio } from './DiceAudio';
+import { emitGameResultPopup } from '../../components/common/GameResultPopup';
 import { CssDiceArena, LUCKY_NUMBER_PALETTES } from './CssDiceArena';
 import { toPaise, formatINR } from '../../../../shared/src/utils/money';
 
@@ -166,9 +167,11 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
       const winNum = roundState.rolledNumber;
       diceAudio.playRollSound();
 
-      // Check if user placed a winning bet
+      // Only notify players who actually wagered in this round.
+      const hasPersonalBets = Object.values(myBets).some((amount) => amount > 0);
       const myExactBet = myBets[winNum.toString()] || 0;
       const userWon = myExactBet > 0;
+      if (hasPersonalBets) emitGameResultPopup({ game: 'Dice', kind: userWon ? 'win' : 'loss' });
 
       if (userWon) {
         diceAudio.playWinFanfare();
@@ -184,7 +187,7 @@ export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobb
         diceAudio.playLossSound();
       }
     }
-  }, [roundState.id, roundState.status, roundState.rolledNumber]);
+  }, [roundState.id, roundState.status, roundState.rolledNumber, myBets]);
 
   const pendingDiceBetKeysRef = useRef<Map<string, string>>(new Map());
 

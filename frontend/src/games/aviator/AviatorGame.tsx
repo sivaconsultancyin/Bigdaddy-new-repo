@@ -10,6 +10,7 @@ import { AviatorBet, BetStatus } from '../../../../shared/src/types';
 import { AviatorApi } from './aviator.api';
 import confetti from 'canvas-confetti';
 import { aviatorAudio } from './AviatorAudio';
+import { emitGameResultPopup } from '../../components/common/GameResultPopup';
 import {
   ShieldCheck,
   ArrowLeft,
@@ -49,6 +50,7 @@ export const AviatorGame: React.FC<AviatorGameProps> = ({ onBackToLobby }) => {
   const showResultNotice = useCallback((notice: BetResultNotice) => {
     if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
     setResultNotice(notice);
+    emitGameResultPopup({ game: 'Aviator', kind: notice.kind });
     noticeTimerRef.current = setTimeout(() => setResultNotice(null), 3500);
   }, []);
 
@@ -266,55 +268,6 @@ export const AviatorGame: React.FC<AviatorGameProps> = ({ onBackToLobby }) => {
           ambientTier === 'pink' ? 'opacity-100' : 'opacity-0'
         }`}
       />
-
-      {/* Compact result popup */}
-      {resultNotice && (
-        <div
-          key={resultNotice.id}
-          role="status"
-          aria-live="polite"
-          className={`absolute top-12 left-1/2 -translate-x-1/2 z-40 w-[min(84%,320px)] rounded-xl border px-3 py-2.5 shadow-2xl backdrop-blur-md animate-fadeIn ${
-            resultNotice.kind === 'win'
-              ? 'bg-emerald-950/95 border-emerald-400/60 text-emerald-100 shadow-emerald-950/50'
-              : 'bg-rose-950/95 border-rose-400/60 text-rose-100 shadow-rose-950/50'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            <div
-              className={`w-8 h-8 shrink-0 rounded-full flex items-center justify-center ${
-                resultNotice.kind === 'win' ? 'bg-emerald-400/15' : 'bg-rose-400/15'
-              }`}
-            >
-              {resultNotice.kind === 'win' ? (
-                <CheckCircle2 className="w-5 h-5 text-emerald-300" />
-              ) : (
-                <AlertTriangle className="w-5 h-5 text-rose-300" />
-              )}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div
-                className={`text-xs font-black uppercase tracking-wider ${
-                  resultNotice.kind === 'win' ? 'text-emerald-300' : 'text-rose-300'
-                }`}
-              >
-                {resultNotice.kind === 'win' ? 'You Won!' : 'Bet Lost'}
-              </div>
-              <div className="text-sm font-bold tabular-nums">
-                {resultNotice.kind === 'win' ? '+' : '−'}
-                {resultNotice.amount} chips
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setResultNotice(null)}
-              aria-label="Close result popup"
-              className="shrink-0 rounded-md p-1 text-zinc-300 hover:bg-white/10"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* History Strip: rounded pills sliding in from the left */}
       <div className="relative z-10 flex items-center justify-between gap-1.5 bg-zinc-900/90 border border-zinc-800/90 rounded-[12px] px-2 py-1.5">

@@ -7,6 +7,7 @@ import { MobileBottomNav, MobileTab } from '../frontend/src/components/common/Mo
 import { PlayerSideNav } from '../frontend/src/components/player/PlayerSideNav';
 import { AlertTriangle } from 'lucide-react';
 import { ApiStatusBanner } from '../frontend/src/components/common/ApiStatusBanner';
+import { GameResultPopup } from '../frontend/src/components/common/GameResultPopup';
 import { UserRole } from '../shared/src/types';
 
 const MobileDashboard = lazy(() => import('../frontend/src/pages/MobileDashboard').then((module) => ({ default: module.MobileDashboard })));
@@ -131,7 +132,7 @@ const MainLayout: React.FC = () => {
   );
 };
 
-const AppShell: React.FC = () => <><ApiStatusBanner /><MainLayout /></>;
+const AppShell: React.FC = () => <><ApiStatusBanner /><MainLayout /><GameResultPopup /></>;
 
 class AppErrorBoundary extends React.Component<
   { children: React.ReactNode },
