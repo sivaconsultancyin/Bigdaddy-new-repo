@@ -529,10 +529,6 @@ export const AndarBaharGame: React.FC<{ onBackToLobby: () => void }> = ({ onBack
                     <span className="text-[11px] text-zinc-400 block">Second Dealt Side</span>
                     <span className="text-amber-300 font-mono font-bold text-sm">2.00x</span>
                   </div>
-                  <div className="col-span-2 bg-zinc-900 border border-zinc-800 p-3 rounded-xl">
-                    <span className="text-[11px] text-zinc-400 block"></span>
-                    <span className="text-zinc-100 font-mono font-bold text-sm">1.95x</span>
-                  </div>
                 </div>
               )}
 
