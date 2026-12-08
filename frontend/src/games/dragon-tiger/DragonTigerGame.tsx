@@ -335,6 +335,7 @@ export const DragonTigerGame: React.FC<{ onBackToLobby: () => void }> = ({ onBac
     dragonTigerRound.winner,
     revealStage,
     dragonTigerMyBets,
+    myBets,
     refreshWallet,
   ]);
 
