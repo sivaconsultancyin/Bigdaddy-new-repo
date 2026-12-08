@@ -255,7 +255,7 @@ export const AndarBaharGame: React.FC<{ onBackToLobby: () => void }> = ({ onBack
     window.setTimeout(() => setNoticeMessage(null), 2800);
   };
 
-  const handlePlaceBet = async (side: string) => {
+  const handlePlaceBet = async (side: 'andar' | 'bahar') => {
     if (andarBaharRound.status !== AndarBaharRoundStatus.BETTING) {
       setErrorMessage('Betting is closed for this round. Wait for the next deal.');
       window.setTimeout(() => setErrorMessage(null), 2500);
