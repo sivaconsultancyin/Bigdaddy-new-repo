@@ -24,6 +24,7 @@ import {
   DragonTigerRoundStatus,
 } from '../../../../shared/src/types';
 import { dragonTigerAudio } from './DragonTigerAudio';
+import { emitGameResultPopup } from '../../components/common/GameResultPopup';
 import {
   DragonTigerDealerTable,
   DragonTigerRevealStage,
@@ -310,11 +311,12 @@ export const DragonTigerGame: React.FC<{ onBackToLobby: () => void }> = ({ onBac
 
       const w = dragonTigerRound.winner;
       const roundMyBets = dragonTigerMyBets.filter((b) => b.roundId === dragonTigerRound.id);
-      const userWon = roundMyBets.some(
-        (bet) =>
-          String(bet.type).toLowerCase() === w &&
-          String(bet.status).toUpperCase() === 'WON',
-      );
+      const hasFallbackBets = Object.values(myBets).some((amount) => amount > 0);
+      const hasPersonalBets = roundMyBets.length > 0 || hasFallbackBets;
+      const userWon = roundMyBets.length > 0
+        ? roundMyBets.some((bet) => String(bet.status).toUpperCase() === 'WON')
+        : Number(myBets[w] || 0) > 0;
+      if (hasPersonalBets) emitGameResultPopup({ game: 'Dragon Tiger', kind: userWon ? 'win' : 'loss' });
 
       if (userWon) {
         dragonTigerAudio.playWinFanfare();

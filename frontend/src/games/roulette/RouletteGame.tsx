@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { RouletteWheel, RED_SET } from './RouletteWheel';
 import { rouletteAudio } from './RouletteAudio';
+import { emitGameResultPopup } from '../../components/common/GameResultPopup';
 import { RouletteApi } from './roulette.api';
 import { useAuth } from '../../context/AuthContext';
 import { useGameState } from '../../context/GameStateContext';
@@ -182,6 +183,7 @@ export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackTo
               totalWin += amt * getMultiplierLocal(b.type);
             }
           }
+          if (totalBet > 0) emitGameResultPopup({ game: 'Roulette', kind: totalWin > 0 ? 'win' : 'loss' });
           if (totalWin > 0) {
             setMyWinResult({ totalPayout: totalWin, netProfit: totalWin - totalBet });
             rouletteAudio.playWinFanfare();

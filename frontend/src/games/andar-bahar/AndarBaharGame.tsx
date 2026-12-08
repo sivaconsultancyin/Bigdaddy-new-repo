@@ -21,6 +21,7 @@ import {
   AndarBaharRoundStatus,
 } from '../../../../shared/src/types';
 import { andarBaharAudio } from './AndarBaharAudio';
+import { emitGameResultPopup } from '../../components/common/GameResultPopup';
 import {
   AndarBaharDealerTable,
   ActiveCardThrow,
@@ -230,6 +231,8 @@ export const AndarBaharGame: React.FC<{ onBackToLobby: () => void }> = ({ onBack
         (jokerColor === 'red' && (currentBets.joker_red ?? 0) > 0) ||
         (jokerColor === 'black' && (currentBets.joker_black ?? 0) > 0);
       const myWonBet = currentBets[andarBaharRound.winningSide] ?? 0;
+      const hasPersonalBets = Object.values(currentBets).some((amount) => amount > 0);
+      if (hasPersonalBets) emitGameResultPopup({ game: 'Andar Bahar', kind: myWonBet > 0 || wonJokerColorBet ? 'win' : 'loss' });
 
       if (myWonBet > 0 || wonJokerColorBet) {
         andarBaharAudio.playWinFanfare();
