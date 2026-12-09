@@ -70,7 +70,7 @@ BEGIN
   )
   SELECT jsonb_build_object(
     'today', COALESCE((SELECT jsonb_build_object(
-      'winners', winners -> 0, 'losers', losers -> 0
+      'winners', winners, 'losers', losers
     ) FROM rankings WHERE period = 'today'), jsonb_build_object('winners','[]'::JSONB,'losers','[]'::JSONB)),
     'allTime', COALESCE((SELECT jsonb_build_object(
       'winners', winners, 'losers', losers
