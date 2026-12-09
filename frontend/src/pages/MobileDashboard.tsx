@@ -161,9 +161,10 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
           activeTab === 'game-pools' ||
           activeTab === 'referral-pool' ||
           activeTab === 'api-health' ||
-          (isSuperAdmin && activeTab === 'withdrawal')
+          (isSuperAdmin && activeTab === 'withdrawal') ||
+          (isAdmin && (activeTab === 'deposit' || activeTab === 'withdrawal'))
         ) {
-          setActiveTab('deposit');
+          setActiveTab(isAdmin ? 'payments' : 'deposit');
         }
       } else {
         if (activeTab === 'api-health' || activeTab === 'game-pools' || activeTab === 'referral-pool') {
@@ -391,11 +392,11 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
   // Games Card is STRICTLY for Player accounts only!
   const showGamesCard = isPlayer && (activeTab === 'dashboard' || activeTab === 'games');
   const showStaffOverviewCard = false;
-  const showAdminDepositCard = isStaffDepositPortal && activeTab === 'deposit';
+  const showAdminDepositCard = isStaffDepositPortal && (activeTab === 'deposit' || (isAdmin && activeTab === 'payments'));
   const showAdminClients = isAdmin && activeTab === 'clients';
   const showAdminProfitLoss = isAdmin && activeTab === 'profit-loss';
   const showAdminPaymentSettings = isAdmin && activeTab === 'payment-settings';
-  const showAdminWithdrawalCard = isAdmin && activeTab === 'withdrawal';
+  const showAdminWithdrawalCard = isAdmin && (activeTab === 'withdrawal' || activeTab === 'payments');
   const showAdminManagementCard = isStaffDepositPortal && activeTab === 'management';
   const showAdminProfileCard = isStaffDepositPortal && activeTab === 'profile';
   const showOwnerManagementCard = isOwner && activeTab === 'management';

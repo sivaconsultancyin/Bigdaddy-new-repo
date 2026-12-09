@@ -1,9 +1,9 @@
 import React from 'react';
-import { Home, Coins, Users, Activity, Settings2, ArrowDownToLine, ArrowUpFromLine, Gift, CreditCard } from 'lucide-react';
+import { Home, Coins, Users, Activity, Settings2, ArrowDownToLine, Gift, CreditCard } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { UserRole } from '../../../../shared/src/types';
 
-export type MobileTab = 'dashboard' | 'games' | 'leaderboard' | 'wallet' | 'profile' | 'management' | 'game-pools' | 'api-health' | 'engine' | 'deposit' | 'withdrawal' | 'referral' | 'history' | 'referral-pool' | 'tier-bonus-pool' | 'tier' | 'clients' | 'profit-loss' | 'payment-settings';
+export type MobileTab = 'dashboard' | 'games' | 'leaderboard' | 'wallet' | 'profile' | 'management' | 'game-pools' | 'api-health' | 'engine' | 'deposit' | 'withdrawal' | 'payments' | 'referral' | 'history' | 'referral-pool' | 'tier-bonus-pool' | 'tier' | 'clients' | 'profit-loss' | 'payment-settings';
 
 interface MobileBottomNavProps {
   activeTab: MobileTab;
@@ -29,8 +29,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
 
   const tabs = isAdmin
     ? [
-        { id: 'deposit' as MobileTab, label: 'Deposit', icon: ArrowDownToLine, badge: pendingDepositCount > 0 ? pendingDepositCount : undefined },
-        { id: 'withdrawal' as MobileTab, label: 'Withdrawals', icon: ArrowUpFromLine, badge: pendingWithdrawalCount > 0 ? pendingWithdrawalCount : undefined },
+        { id: 'payments' as MobileTab, label: 'Payments', icon: Coins, badge: pendingDepositCount + pendingWithdrawalCount > 0 ? pendingDepositCount + pendingWithdrawalCount : undefined },
         { id: 'management' as MobileTab, label: 'Management', icon: Users },
         { id: 'clients' as MobileTab, label: 'Clients', icon: Users },
         { id: 'profit-loss' as MobileTab, label: 'P/L', icon: Activity },
