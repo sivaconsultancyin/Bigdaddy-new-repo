@@ -209,10 +209,11 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
         const pendingTokens = relevantTokenReqs.filter(
           (r: TokenRequest) => r.status === TokenRequestStatus.PENDING
         ).length;
-        const pendingWithdrawals =
-          isAdmin || isOwner
-            ? loadedWd.filter((w) => w.status === WithdrawalRequestStatus.PENDING).length
-            : 0;
+        const pendingWithdrawals = isAdmin
+          ? loadedWd.filter((w) => w.status === WithdrawalRequestStatus.PENDING && w.approverId === user?.id).length
+          : isOwner
+          ? loadedWd.filter((w) => w.status === WithdrawalRequestStatus.PENDING).length
+          : 0;
         if (setPendingRequestsCount) setPendingRequestsCount(pendingTokens + pendingWithdrawals);
         if (setPendingDepositCount) setPendingDepositCount(pendingTokens);
         if (setPendingWithdrawalCount) setPendingWithdrawalCount(pendingWithdrawals);
@@ -427,8 +428,10 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
     : requests;
   const pendingRequests = incomingTokenRequests.filter((r) => r.status === TokenRequestStatus.PENDING);
   const pendingWithdrawalsCount = withdrawalRequests.filter(
-    (w) => w.status === WithdrawalRequestStatus.PENDING
+    (w) => w.status === WithdrawalRequestStatus.PENDING && (!isAdmin || w.approverId === user?.id)
   ).length;
+  const adminWithdrawalHistory = withdrawalRequests.filter((w) => !isAdmin || w.approverId === user?.id);
+  const activeAdminWithdrawalRequests = adminWithdrawalHistory.filter((w) => w.status === WithdrawalRequestStatus.PENDING);
   const managedAccounts = isSuperAdmin
     ? users.filter((u) => u.role === UserRole.ADMIN && u.parentId === user?.id)
     : users.filter((u) => u.role === UserRole.PLAYER && u.parentId === user?.id);
@@ -465,6 +468,25 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
           (u.referralCode || '').toLowerCase().includes(normalizedPlayerSearch)
       )
     : ownerActiveList;
+
+  if (isAdmin && activeTab === 'history') {
+    return (
+      <TransactionHistoryPage
+        initialType="deposit"
+        deposits={incomingTokenRequests}
+        withdrawals={adminWithdrawalHistory}
+        isStaff={true}
+        canApproveDeposits={isStaffDepositPortal}
+        canApproveWithdrawals={isAdmin}
+        onBack={() => setActiveTab('payments')}
+        onApproveDeposit={handleApproveRequest}
+        onRejectDeposit={handleRejectRequest}
+        onApproveWithdrawal={handleApproveWithdrawal}
+        onRejectWithdrawal={handleRejectWithdrawal}
+        onRefresh={handleManualRefresh}
+      />
+    );
+  }
 
   return (
     <div className={`w-full min-w-0 max-w-full overflow-x-clip px-3 py-2.5 space-y-3 ${isPlayer ? 'pb-6' : 'pb-24'} text-zinc-100`}>
@@ -817,12 +839,11 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
                   Deposit Requests
                 </h2>
                 <span className="text-[9px] text-zinc-500 font-medium">
-                  {pendingRequests.length} Pending · {incomingTokenRequests.length} Total
+                  {pendingRequests.length} Active
                 </span>
               </div>
             </div>
             <div className="flex items-center gap-1.5">
-            <button onClick={() => setTransactionHistoryType('deposit')} className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px] font-bold text-amber-200">View History</button>
             <button
               onClick={handleManualRefresh}
               className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-amber-400 transition"
@@ -833,13 +854,13 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
             </div>
           </div>
 
-          {incomingTokenRequests.length === 0 ? (
+          {(isAdmin && activeTab === 'payments' ? pendingRequests : incomingTokenRequests).length === 0 ? (
             <div className="text-center py-6 text-[11px] text-zinc-500 bg-zinc-900/40 rounded-xl border border-zinc-800/60">
               No incoming deposit requests yet
             </div>
           ) : (
             <div className="space-y-2 max-h-[65vh] overflow-y-auto pr-0.5">
-              {incomingTokenRequests.map((req) => (
+              {(isAdmin && activeTab === 'payments' ? pendingRequests : incomingTokenRequests).map((req) => (
                 <div
                   key={req.id}
                   className="p-2.5 rounded-xl bg-zinc-900/80 border border-zinc-800 text-xs flex items-center justify-between gap-2"
@@ -925,12 +946,11 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
                   Withdrawal Requests
                 </h2>
                 <span className="text-[9px] text-zinc-500 font-medium">
-                  {pendingWithdrawalsCount} Pending · {withdrawalRequests.length} Total
+                  {activeAdminWithdrawalRequests.length} Active
                 </span>
               </div>
             </div>
             <div className="flex items-center gap-1.5">
-            <button onClick={() => setTransactionHistoryType('withdrawal')} className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-[10px] font-bold text-rose-200">View History</button>
             <button
               onClick={handleManualRefresh}
               className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-amber-400 transition"
@@ -941,13 +961,13 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
             </div>
           </div>
 
-          {withdrawalRequests.length === 0 ? (
+          {(isAdmin && activeTab === 'payments' ? activeAdminWithdrawalRequests : withdrawalRequests).length === 0 ? (
             <div className="text-center py-6 text-[11px] text-zinc-500 bg-zinc-900/40 rounded-xl border border-zinc-800/60">
               No incoming withdrawal requests yet
             </div>
           ) : (
             <div className="space-y-2 max-h-[65vh] overflow-y-auto pr-0.5">
-              {withdrawalRequests.map((wd) => {
+              {(isAdmin && activeTab === 'payments' ? activeAdminWithdrawalRequests : withdrawalRequests).map((wd) => {
                 const canDecide =
                   wd.status === WithdrawalRequestStatus.PENDING && wd.approverId === user?.id;
                 return (
