@@ -27,6 +27,7 @@ import { PlayerAdminPaymentCard } from '../components/common/PlayerAdminPaymentC
 import { AllocatePoolModal } from '../components/common/AllocatePoolModal';
 import { ProofScreenshotModal } from '../components/common/ProofScreenshotModal';
 import { GlobalLeaderboard } from '../components/player/GlobalLeaderboard';
+import { TransactionHistoryPage } from './TransactionHistoryPage';
 import {
   Gamepad2,
   Coins,
@@ -115,6 +116,7 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
   const [copiedReferral, setCopiedReferral] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [transactionHistoryType, setTransactionHistoryType] = useState<'deposit' | 'withdrawal' | null>(null);
 
   // Expandable Admin Controls
   const [expandedSection, setExpandedSection] = useState<'approvals' | 'transfer' | 'users' | null>(null);
@@ -363,6 +365,25 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
   if (activeGameModule) {
     const ActiveGameComponent = activeGameModule.Component;
     return <ActiveGameComponent onBackToLobby={() => setActiveGameCode(null)} />;
+  }
+
+  if (transactionHistoryType) {
+    return (
+      <TransactionHistoryPage
+        initialType={transactionHistoryType}
+        deposits={requests}
+        withdrawals={withdrawalRequests}
+        isStaff={hasStaffRole}
+        canApproveDeposits={isStaffDepositPortal}
+        canApproveWithdrawals={isOwner || isAdmin}
+        onBack={() => setTransactionHistoryType(null)}
+        onApproveDeposit={handleApproveRequest}
+        onRejectDeposit={handleRejectRequest}
+        onApproveWithdrawal={handleApproveWithdrawal}
+        onRejectWithdrawal={handleRejectWithdrawal}
+        onRefresh={handleManualRefresh}
+      />
+    );
   }
 
   // Games Card is STRICTLY for Player accounts only!
@@ -782,6 +803,8 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
                 </span>
               </div>
             </div>
+            <div className="flex items-center gap-1.5">
+            <button onClick={() => setTransactionHistoryType('deposit')} className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px] font-bold text-amber-200">View History</button>
             <button
               onClick={handleManualRefresh}
               className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-amber-400 transition"
@@ -789,6 +812,7 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-amber-400' : ''}`} />
             </button>
+            </div>
           </div>
 
           {incomingTokenRequests.length === 0 ? (
@@ -887,6 +911,8 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
                 </span>
               </div>
             </div>
+            <div className="flex items-center gap-1.5">
+            <button onClick={() => setTransactionHistoryType('withdrawal')} className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-[10px] font-bold text-rose-200">View History</button>
             <button
               onClick={handleManualRefresh}
               className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-amber-400 transition"
@@ -894,6 +920,7 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-amber-400' : ''}`} />
             </button>
+            </div>
           </div>
 
           {withdrawalRequests.length === 0 ? (
@@ -991,6 +1018,8 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
                 <span className="text-[9px] text-zinc-500 font-medium">Double-Entry Ledger</span>
               </div>
             </div>
+            <div className="flex items-center gap-1.5">
+            <button onClick={() => setTransactionHistoryType('deposit')} className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px] font-bold text-amber-200">History</button>
             <button
               onClick={handleManualRefresh}
               className="p-1 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-amber-400 transition"
@@ -998,6 +1027,7 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-amber-400' : ''}`} />
             </button>
+            </div>
           </div>
 
           {/* Balance Display */}
@@ -1086,9 +1116,7 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
                   <Clock className="w-3 h-3 text-amber-400" />
                   <span>Player Token Requests ({requests.length})</span>
                 </span>
-                <span className="text-[9px] text-zinc-400 font-mono">
-                  {pendingRequests.length} Pending
-                </span>
+                <button onClick={() => setTransactionHistoryType('deposit')} className="text-[9px] font-bold text-amber-300 underline">Full history</button>
               </div>
 
               {requests.length === 0 ? (
@@ -1178,9 +1206,7 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
                   <ArrowUpFromLine className="w-3 h-3 text-rose-400" />
                   <span>Player Withdrawals ({withdrawalRequests.length})</span>
                 </span>
-                <span className="text-[9px] text-zinc-400 font-mono">
-                  {withdrawalRequests.filter((w) => w.status === WithdrawalRequestStatus.PENDING).length} Pending
-                </span>
+                <button onClick={() => setTransactionHistoryType('withdrawal')} className="text-[9px] font-bold text-rose-300 underline">Full history</button>
               </div>
 
               {withdrawalRequests.length === 0 ? (
