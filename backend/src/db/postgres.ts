@@ -1050,6 +1050,15 @@ class SupabasePostgresStore {
     });
   }
 
+  public async persistUserStatus(userId: string, isActive: boolean, updatedAt: string): Promise<void> {
+    if (!this.isReady()) throw new Error('DATABASE_NOT_READY');
+    await this.writeQueue;
+    await this.getPool().query(
+      'UPDATE users SET is_active = $1, updated_at = $2 WHERE id = $3',
+      [isActive, updatedAt, userId]
+    );
+  }
+
   public persistUserPaymentDetails(user: StoredUserRecord) {
     const snapshot = { ...user };
     this.enqueue('user-payment-details', async () => {
@@ -1692,6 +1701,11 @@ class UnifiedSupabaseStore {
       return this.httpsStore.persistUserCreated(params);
     }
     return this.pgStore.persistUserCreated(params);
+  }
+
+  public async persistUserStatus(userId: string, isActive: boolean, updatedAt: string): Promise<void> {
+    if (this.useHttps()) return this.httpsStore.persistUserStatus(userId, isActive, updatedAt);
+    return this.pgStore.persistUserStatus(userId, isActive, updatedAt);
   }
 
   public persistUserPaymentDetails(user: StoredUserRecord) {
