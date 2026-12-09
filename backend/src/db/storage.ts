@@ -1366,6 +1366,9 @@ export class StorageEngine {
     note?: string;
     idempotencyKey?: string;
   }): Promise<WithdrawalRequest> {
+    // Wallet amounts are decimal rupees; BigInt must only receive integer paise.
+    // Normalize once so idempotency, escrow, and the stored request use identical precision.
+    const normalizedAmount = fromPaise(toPaise(params.amount));
     const requester = this.getUserById(params.requesterId);
     if (!requester) throw new Error('Player account not found');
     if (requester.role !== UserRole.PLAYER) {
@@ -1399,7 +1402,7 @@ export class StorageEngine {
     if (existingRequest) {
       if (
         existingRequest.requesterId !== requester.id ||
-        existingRequest.amount !== params.amount ||
+        existingRequest.amount !== normalizedAmount ||
         (existingRequest.upiNumber || '') !== (params.upiNumber || '') ||
         (existingRequest.upiId || '') !== (params.upiId || '') ||
         (existingRequest.qrCodeImage || '') !== (params.qrCodeImage || '') ||
@@ -1413,11 +1416,11 @@ export class StorageEngine {
     const playerWallet = this.getWalletByUserId(requester.id);
     if (!playerWallet) throw new Error('Player wallet not found');
 
-    const amountBigInt = BigInt(params.amount);
+    const amountBigInt = toPaise(normalizedAmount);
     if (amountBigInt <= 0n) {
       throw new Error('Withdrawal amount must be strictly positive');
     }
-    if (BigInt(playerWallet.balance) < amountBigInt) {
+    if (toPaise(playerWallet.balance) < amountBigInt) {
       throw new Error(`Insufficient balance. Available: ${playerWallet.balance} tokens`);
     }
 
@@ -1427,7 +1430,7 @@ export class StorageEngine {
     const lockTx = await this.executeTransferAtomic({
       sourceWalletId: playerWallet.id,
       targetWalletId: escrowWallet.id,
-      amount: params.amount,
+      amount: normalizedAmount,
       type: TransactionType.WITHDRAWAL_ESCROW_LOCK,
       idempotencyKey: `WD_LOCK_${id}`,
       description: `Withdrawal #${id} tokens locked by ${requester.username} pending Admin approval`,
@@ -1437,7 +1440,7 @@ export class StorageEngine {
         approverId: admin.id,
         superAdminId: superAdmin.id,
         requestFingerprint: createHash('sha256').update(JSON.stringify({
-          amount: params.amount,
+          amount: normalizedAmount,
           upiNumber: params.upiNumber || '',
           upiId: params.upiId || '',
           qrCodeImage: params.qrCodeImage || '',
@@ -1454,7 +1457,7 @@ export class StorageEngine {
       approverUsername: admin.username,
       superAdminId: superAdmin.id,
       superAdminUsername: superAdmin.username,
-      amount: params.amount,
+      amount: normalizedAmount,
       upiNumber: params.upiNumber || undefined,
       upiId: params.upiId || undefined,
       qrCodeImage: params.qrCodeImage || undefined,
