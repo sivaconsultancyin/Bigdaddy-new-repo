@@ -477,7 +477,7 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
 
       {showAdminClients && (
         <ClientDirectoryPage
-          clients={users.filter((client) => client.role === UserRole.PLAYER && client.parentId === user?.id)}
+          clients={managedAccounts}
           deposits={requests}
           withdrawals={withdrawalRequests}
           onRefresh={handleManualRefresh}
