@@ -214,7 +214,7 @@ export const ClientDirectoryPage: React.FC<ClientDirectoryPageProps> = ({ client
                 </div>
                 <div className="col-span-2 rounded-lg border border-zinc-800 bg-zinc-900 p-2">
                   <span className="text-[10px] text-zinc-500">Net Profit / Loss (Payout − Bets)</span>
-                  <strong className={`mt-1 block text-base ${Number(gameActivity.summary.netProfitLoss) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                  <strong className={`mt-1 block text-base ${toPaise(gameActivity.summary.netProfitLoss) >= 0n ? 'text-emerald-300' : 'text-rose-300'}`}>
                     {money(gameActivity.summary.netProfitLoss)}
                   </strong>
                 </div>
@@ -238,7 +238,7 @@ export const ClientDirectoryPage: React.FC<ClientDirectoryPageProps> = ({ client
                     </div>
                     <div className="mt-2 flex justify-between border-t border-zinc-800 pt-2">
                       <span className="text-zinc-500">Net P/L</span>
-                      <b className={Number(game.netProfitLoss) >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{money(game.netProfitLoss)}</b>
+                      <b className={toPaise(game.netProfitLoss) >= 0n ? 'text-emerald-300' : 'text-rose-300'}>{money(game.netProfitLoss)}</b>
                     </div>
                   </div>
                 ))}
