@@ -37,7 +37,7 @@ export const rejectTokenRequestSchema = z.object({
 
 export const createWithdrawalSchema = z
   .object({
-    amount: z.string().trim().regex(/^[1-9]\d{0,14}$/, 'Amount must be a positive integer'),
+    amount: z.string().trim().regex(/^(?=.*[1-9])(?:0|[1-9]\d{0,14})(?:\.\d{1,2})?$/, 'Amount must be positive with at most 2 decimal places'),
     upiNumber: z
       .string()
       .trim()
