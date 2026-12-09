@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { addRupees, formatINR, fromPaise, multiplyRupees, multiplyRupeesByBps, subtractRupees, toPaise } from '../../../shared/src/utils/money';
+import { createWithdrawalSchema } from '../../../shared/src/schemas';
 
 test('rupee parsing and formatting preserve exact paise', () => {
   assert.equal(toPaise('86080'), 8608000n);
@@ -37,4 +38,11 @@ test('Andar Bahar fractional multipliers round half-up to paise', () => {
   assert.equal(multiplyRupeesByBps('10.25', 19500), '19.99');
   assert.equal(multiplyRupeesByBps('10.25', 20000), '20.50');
   assert.equal(multiplyRupeesByBps('0.01', 19500), '0.02');
+});
+
+test('withdrawal validation accepts exact rupee decimals without passing them to BigInt', () => {
+  const parsed = createWithdrawalSchema.safeParse({ amount: '8135.40', upiId: 'player@oksbi' });
+  assert.equal(parsed.success, true);
+  assert.equal(toPaise(parsed.success ? parsed.data.amount : '0'), 813540n);
+  assert.equal(createWithdrawalSchema.safeParse({ amount: '8135.400', upiId: 'player@oksbi' }).success, false);
 });
