@@ -84,6 +84,11 @@ BEGIN
     FROM settled
     GROUP BY game_code
   ),
+  game_catalog AS (
+    SELECT code AS game_code, name AS game_name
+    FROM public.games
+    WHERE code IN ('aviator', 'roulette', 'dice', 'dragon-tiger', 'andar-bahar')
+  ),
   recent AS (
     SELECT *
     FROM all_bets
@@ -102,17 +107,18 @@ BEGIN
     'games', COALESCE((
       SELECT jsonb_agg(
         jsonb_build_object(
-          'gameCode', game_code,
-          'gameName', game_name,
-          'totalBets', total_bets,
-          'totalBetAmount', total_bet_amount::TEXT,
-          'totalPayout', total_payout::TEXT,
-          'wins', wins,
-          'losses', losses,
-          'netProfitLoss', (total_payout - total_bet_amount)::TEXT
-        ) ORDER BY game_code
+          'gameCode', catalog.game_code,
+          'gameName', catalog.game_name,
+          'totalBets', COALESCE(totals.total_bets, 0),
+          'totalBetAmount', COALESCE(totals.total_bet_amount, 0)::TEXT,
+          'totalPayout', COALESCE(totals.total_payout, 0)::TEXT,
+          'wins', COALESCE(totals.wins, 0),
+          'losses', COALESCE(totals.losses, 0),
+          'netProfitLoss', (COALESCE(totals.total_payout, 0) - COALESCE(totals.total_bet_amount, 0))::TEXT
+        ) ORDER BY catalog.game_code
       )
-      FROM game_totals
+      FROM game_catalog catalog
+      LEFT JOIN game_totals totals ON totals.game_code = catalog.game_code
     ), '[]'::JSONB),
     'recentBets', COALESCE((
       SELECT jsonb_agg(
