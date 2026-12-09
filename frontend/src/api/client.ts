@@ -300,6 +300,10 @@ export class ApiClient {
     }
   }
 
+  public static async getClientGameActivity(clientId: string) {
+    return this.request(`/auth/users/${encodeURIComponent(clientId)}/game-activity`);
+  }
+
   // Wallets & Ledger — Express / Render Backend API
   public static async getMyWallet() {
     return this.request('/wallet/my-wallet');

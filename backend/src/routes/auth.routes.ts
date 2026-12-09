@@ -234,6 +234,33 @@ authRouter.get('/referral-commission-stats', authenticateJWT, requireRole(UserRo
   }
 });
 
+// GET /api/auth/users/:userId/game-activity (ADMIN only)
+// Only the authenticated Admin's directly managed Player account can be queried.
+authRouter.get(
+  '/users/:userId/game-activity',
+  authenticateJWT,
+  requireRole(UserRole.ADMIN),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const clientId = String(req.params.userId || '').trim();
+    if (!clientId || clientId.length > 200) {
+      return res.status(400).json({ error: 'INVALID_CLIENT_ID' });
+    }
+
+    const client = db.getUserById(clientId);
+    if (!client || client.role !== UserRole.PLAYER || client.parentId !== req.user!.id) {
+      return res.status(404).json({ error: 'CLIENT_NOT_FOUND' });
+    }
+
+    try {
+      const activity = await postgresStore.fetchAdminClientGameActivity(req.user!.id, clientId);
+      return res.json({ clientId, ...activity });
+    } catch (err: any) {
+      console.error('[auth] Admin client game activity failed:', err);
+      return res.status(503).json({ error: 'CLIENT_GAME_ACTIVITY_UNAVAILABLE' });
+    }
+  }
+);
+
 // GET /api/auth/users
 // Returns users strictly partitioned by hierarchy
 authRouter.get('/users', authenticateJWT, (req: AuthenticatedRequest, res: Response) => {

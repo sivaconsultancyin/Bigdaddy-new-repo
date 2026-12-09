@@ -803,6 +803,14 @@ export class SupabaseHttpsStore {
     }));
   }
 
+  public async fetchAdminClientGameActivity(adminId: string, clientId: string): Promise<any> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const result = await this.request<any>('POST', 'rpc/get_admin_client_game_activity', {
+      body: { p_admin_id: adminId, p_client_id: clientId },
+    });
+    return Array.isArray(result) ? result[0] ?? {} : result ?? {};
+  }
+
   public async fetchDurableGameBets(roundId: string): Promise<any[]> {
     if (!this.isReady()) return [];
     const rows=await this.request<any[]>('GET',

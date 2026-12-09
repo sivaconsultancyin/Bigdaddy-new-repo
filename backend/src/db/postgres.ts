@@ -1344,6 +1344,15 @@ class SupabasePostgresStore {
     }));
   }
 
+  public async fetchAdminClientGameActivity(adminId: string, clientId: string): Promise<any> {
+    if (!this.isReady()) throw new Error('GAME_DATABASE_NOT_READY');
+    const result = await this.getPool().query(
+      'SELECT public.get_admin_client_game_activity($1, $2) AS result',
+      [adminId, clientId]
+    );
+    return result.rows[0]?.result ?? {};
+  }
+
   public async fetchDurableGameBets(roundId: string): Promise<any[]> {
     if (!this.isReady()) return [];
     const result = await this.getPool().query(
@@ -1725,6 +1734,12 @@ class UnifiedSupabaseStore {
       ? this.httpsStore.fetchPlayerGameHistory(userId, gameId, gameCode, limit)
       : this.pgStore.fetchPlayerGameHistory(userId, gameId, gameCode, limit);
   }
+  public async fetchAdminClientGameActivity(adminId: string, clientId: string): Promise<any> {
+    return this.useHttps()
+      ? this.httpsStore.fetchAdminClientGameActivity(adminId, clientId)
+      : this.pgStore.fetchAdminClientGameActivity(adminId, clientId);
+  }
+
   public async fetchDurableGameBets(roundId: string): Promise<any[]> {
     return this.useHttps() ? this.httpsStore.fetchDurableGameBets(roundId) : this.pgStore.fetchDurableGameBets(roundId);
   }
