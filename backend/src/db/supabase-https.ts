@@ -568,6 +568,15 @@ export class SupabaseHttpsStore {
     });
   }
 
+  public async persistUserStatus(userId: string, isActive: boolean, updatedAt: string): Promise<void> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    await this.writeQueue;
+    await this.request('PATCH', `users?id=eq.${encodeURIComponent(userId)}`, {
+      body: { is_active: isActive, updated_at: updatedAt },
+      prefer: 'return=minimal',
+    });
+  }
+
   public persistUserPaymentDetails(user: StoredUserRecord) {
     const snapshot = { ...user };
     this.enqueue('user-payment-details', async () => {
