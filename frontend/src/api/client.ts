@@ -312,6 +312,13 @@ export class ApiClient {
     return this.request(`/auth/users/${encodeURIComponent(clientId)}/game-activity`);
   }
 
+  public static async setPlayerActiveStatus(playerId: string, isActive: boolean) {
+    return this.request(`/auth/users/${encodeURIComponent(playerId)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isActive }),
+    });
+  }
+
   // Wallets & Ledger — Express / Render Backend API
   public static async getMyWallet() {
     return this.request('/wallet/my-wallet');

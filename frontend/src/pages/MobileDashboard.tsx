@@ -324,6 +324,19 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
     }
   };
 
+  const handlePlayerStatusChange = async (playerId: string, isActive: boolean) => {
+    try {
+      await ApiClient.setPlayerActiveStatus(playerId, isActive);
+      setActionNotice(isActive ? 'Player unblocked successfully.' : 'Player blocked successfully.');
+      await loadData();
+      setTimeout(() => setActionNotice(null), 3000);
+    } catch (err: any) {
+      setActionNotice(err.message || 'Player status update failed');
+      setTimeout(() => setActionNotice(null), 4000);
+      throw err;
+    }
+  };
+
   const handleDirectTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!transferTargetId) return;
@@ -512,6 +525,7 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
           deposits={requests}
           withdrawals={withdrawalRequests}
           onRefresh={handleManualRefresh}
+          onBlockPlayer={handlePlayerStatusChange}
         />
       )}
 
@@ -1439,7 +1453,15 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
       {/* =========================================================================
           ADMIN / SUPER ADMIN MANAGEMENT TAB: PLAYERS LIST (ADMIN) OR CREATED ADMINS (SUPER ADMIN)
           ========================================================================= */}
-      {showAdminManagementCard && (
+      {showAdminManagementCard && isAdmin ? (
+        <ClientDirectoryPage
+          clients={managedAccounts}
+          deposits={requests}
+          withdrawals={withdrawalRequests}
+          onRefresh={handleManualRefresh}
+          onBlockPlayer={handlePlayerStatusChange}
+        />
+      ) : showAdminManagementCard && (
         <section className="bg-zinc-950 rounded-2xl border border-amber-500/30 p-3 shadow-xl space-y-2.5">
           <div className="flex items-center justify-between pb-2 border-b border-zinc-800/80">
             <div className="flex items-center gap-2">

@@ -52,6 +52,7 @@ export function mapUserRow(r: any): StoredUserRecord {
     upiId: r.upi_id ?? undefined,
     upiQrCode: r.upi_qr_code ?? undefined,
     paymentAccountName: r.payment_account_name ?? undefined,
+    isActive: r.is_active !== false,
     createdAt: toIso(r.created_at),
     updatedAt: toIso(r.updated_at),
   };
@@ -70,6 +71,7 @@ export function toUserDbRow(u: StoredUserRecord) {
     upi_id: u.upiId ?? null,
     upi_qr_code: u.upiQrCode ?? null,
     payment_account_name: u.paymentAccountName ?? null,
+    is_active: u.isActive !== false,
     created_at: u.createdAt,
     updated_at: u.updatedAt,
   };

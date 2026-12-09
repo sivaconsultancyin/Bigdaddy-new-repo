@@ -24,7 +24,7 @@ class BackendWalletService {
     const payload = AuthService.verifyToken(cleanToken);
     if (payload && typeof payload.id === 'string') {
       const localUser = db.getUserById(payload.id);
-      if (localUser) {
+      if (localUser && localUser.isActive !== false) {
         return {
           id: localUser.id,
           username: localUser.username,

@@ -72,6 +72,7 @@ interface ClientDirectoryPageProps {
   deposits: ClientRequest[];
   withdrawals: ClientRequest[];
   onRefresh: () => void;
+  onBlockPlayer: (playerId: string, isActive: boolean) => Promise<void>;
 }
 
 const toPaise = (value: unknown): bigint => {
@@ -101,12 +102,13 @@ const dateLabel = (value?: string) => {
 
 const isApproved = (status?: string) => String(status || '').toUpperCase() === 'APPROVED';
 
-export const ClientDirectoryPage: React.FC<ClientDirectoryPageProps> = ({ clients, deposits, withdrawals, onRefresh }) => {
+export const ClientDirectoryPage: React.FC<ClientDirectoryPageProps> = ({ clients, deposits, withdrawals, onRefresh, onBlockPlayer }) => {
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [gameActivity, setGameActivity] = useState<ClientGameActivity | null>(null);
   const [gameActivityLoading, setGameActivityLoading] = useState(false);
   const [gameActivityError, setGameActivityError] = useState('');
+  const [statusUpdating, setStatusUpdating] = useState(false);
   const selected = clients.find((client) => client.id === selectedId) || null;
 
   useEffect(() => {
@@ -170,7 +172,7 @@ export const ClientDirectoryPage: React.FC<ClientDirectoryPageProps> = ({ client
           </div>
           <div className="grid grid-cols-2 gap-2 text-xs">
             <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-3"><span className="block text-[10px] text-zinc-500">Current Wallet</span><strong className="mt-1 block text-base text-amber-300">{money(selected.wallet?.balance)}</strong></div>
-            <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-3"><span className="block text-[10px] text-zinc-500">Account Status</span><strong className="mt-1 block text-sm text-emerald-300">{selected.status || (selected.isActive === false ? 'INACTIVE' : 'ACTIVE')}</strong></div>
+            <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-3"><span className="block text-[10px] text-zinc-500">Account Status</span><strong className={`mt-1 block text-sm ${selected.isActive === false ? 'text-rose-300' : 'text-emerald-300'}`}>{selected.isActive === false ? 'BLOCKED' : 'ACTIVE'}</strong></div>
           </div>
           <div className="space-y-2 text-xs">
             <div className="flex justify-between gap-3 border-b border-zinc-800 pb-2"><span className="text-zinc-500">Email</span><span className="break-all text-right">{selected.email || 'Not available'}</span></div>
@@ -178,6 +180,22 @@ export const ClientDirectoryPage: React.FC<ClientDirectoryPageProps> = ({ client
             <div className="flex justify-between gap-3 border-b border-zinc-800 pb-2"><span className="text-zinc-500">Joined</span><span className="text-right">{dateLabel(joined)}</span></div>
             <div className="flex justify-between gap-3"><span className="text-zinc-500">Referral Code</span><span>{selected.referralCode || 'Not available'}</span></div>
           </div>
+          <button
+            type="button"
+            disabled={statusUpdating}
+            onClick={async () => {
+              const nextActive = selected.isActive === false;
+              const action = nextActive ? 'Unblock' : 'Block';
+              if (!window.confirm(`${action} player ${selected.username || selected.id}?`)) return;
+              setStatusUpdating(true);
+              try { await onBlockPlayer(selected.id, nextActive); }
+              catch { /* The parent displays the API error notice. */ }
+              finally { setStatusUpdating(false); }
+            }}
+            className={`w-full rounded-xl px-3 py-2.5 text-xs font-black disabled:opacity-50 ${selected.isActive === false ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'}`}
+          >
+            {statusUpdating ? 'Updating…' : selected.isActive === false ? 'Unblock Player' : 'Block Player'}
+          </button>
         </div>
         <div className="grid grid-cols-2 gap-2">
           <div className="rounded-xl border border-emerald-500/20 bg-zinc-950 p-3"><div className="flex items-center gap-1 text-[10px] text-zinc-500"><ArrowDownToLine className="h-3 w-3" /> Approved Deposits</div><strong className="mt-1 block text-sm text-emerald-300">{money(total(approvedDeposits))}</strong><span className="text-[10px] text-zinc-500">{approvedDeposits.length} transactions</span></div>
@@ -283,7 +301,7 @@ export const ClientDirectoryPage: React.FC<ClientDirectoryPageProps> = ({ client
       {filtered.length === 0 ? <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-6 text-center text-xs text-zinc-500">No clients found.</div> : filtered.map((client) => (
         <button key={client.id} onClick={() => setSelectedId(client.id)} className="flex w-full items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950 p-3 text-left transition hover:border-amber-500/40">
           <div className="flex min-w-0 items-center gap-3"><div className="rounded-lg bg-amber-500/10 p-2 text-amber-300"><Users className="h-4 w-4" /></div><div className="min-w-0"><strong className="block truncate text-xs">{client.username || 'Client'}</strong><span className="block truncate text-[10px] text-zinc-500">{client.email || client.id}</span><span className="mt-1 flex items-center gap-1 text-[10px] text-zinc-500"><CalendarDays className="h-3 w-3" /> Joined: {dateLabel(client.createdAt || client.created_at)}</span></div></div>
-          <div className="shrink-0 text-right"><strong className="block text-xs text-amber-300">{money(client.wallet?.balance)}</strong><span className="text-[10px] text-zinc-500">View details ›</span></div>
+          <div className="shrink-0 text-right"><strong className="block text-xs text-amber-300">{money(client.wallet?.balance)}</strong><span className={`text-[10px] ${client.isActive === false ? 'text-rose-300' : 'text-zinc-500'}`}>{client.isActive === false ? 'Blocked · View details ›' : 'View details ›'}</span></div>
         </button>
       ))}
     </section>
