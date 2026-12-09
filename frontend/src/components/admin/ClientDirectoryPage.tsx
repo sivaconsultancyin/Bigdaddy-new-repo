@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, Search, Users, UserRound, Wallet, CalendarDays, ArrowDownToLine, ArrowUpFromLine } from 'lucide-react';
+import { ArrowLeft, Search, Users, UserRound, CalendarDays, ArrowDownToLine, ArrowUpFromLine } from 'lucide-react';
 
 type ClientRecord = {
   id: string;
@@ -25,7 +25,6 @@ type ClientRequest = {
   status?: string;
   createdAt?: string;
   created_at?: string;
-  [key: string]: any;
 };
 
 interface ClientDirectoryPageProps {
