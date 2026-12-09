@@ -1734,6 +1734,12 @@ class UnifiedSupabaseStore {
       ? this.httpsStore.fetchPlayerGameHistory(userId, gameId, gameCode, limit)
       : this.pgStore.fetchPlayerGameHistory(userId, gameId, gameCode, limit);
   }
+  public async fetchAdminClientGameActivity(adminId: string, clientId: string): Promise<any> {
+    return this.useHttps()
+      ? this.httpsStore.fetchAdminClientGameActivity(adminId, clientId)
+      : this.pgStore.fetchAdminClientGameActivity(adminId, clientId);
+  }
+
   public async fetchDurableGameBets(roundId: string): Promise<any[]> {
     return this.useHttps() ? this.httpsStore.fetchDurableGameBets(roundId) : this.pgStore.fetchDurableGameBets(roundId);
   }
