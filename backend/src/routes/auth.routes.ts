@@ -297,7 +297,7 @@ authRouter.patch(
   '/users/:userId/status',
   authenticateJWT,
   requireRole(UserRole.ADMIN),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const playerId = String(req.params.userId || '').trim();
     if (typeof req.body?.isActive !== 'boolean') {
       return res.status(400).json({ error: 'INVALID_ACCOUNT_STATUS' });
@@ -307,7 +307,7 @@ authRouter.patch(
       return res.status(404).json({ error: 'PLAYER_NOT_FOUND' });
     }
     try {
-      const updated = db.updateUserStatus(playerId, req.body.isActive);
+      const updated = await db.updateUserStatus(playerId, req.body.isActive);
       db.logAudit({
         actorId: req.user!.id,
         actorUsername: req.user!.username,
