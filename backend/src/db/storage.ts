@@ -1096,14 +1096,14 @@ export class StorageEngine {
     return safeUser;
   }
 
-  public updateUserStatus(userId: string, isActive: boolean): StoredUser {
+  public async updateUserStatus(userId: string, isActive: boolean): Promise<StoredUser> {
     const user = this.users.get(userId);
     if (!user) throw new Error('User not found');
     user.isActive = isActive;
     user.updatedAt = new Date().toISOString();
     this.users.set(userId, user);
     this.scheduleSave();
-    if (this.isInitialized) postgresStore.persistUserPaymentDetails(user);
+    if (postgresStore.isReady()) await postgresStore.persistUserStatus(userId, isActive, user.updatedAt);
     return user;
   }
 
