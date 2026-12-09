@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ApiClient } from '../../api/client';
 import { ArrowLeft, Search, Users, UserRound, CalendarDays, ArrowDownToLine, ArrowUpFromLine } from 'lucide-react';
 
 type ClientRecord = {
@@ -26,6 +27,44 @@ type ClientRequest = {
   status?: string;
   createdAt?: string;
   created_at?: string;
+};
+
+type ClientGameSummary = {
+  totalBets: number;
+  totalBetAmount: string;
+  totalPayout: string;
+  totalWins: number;
+  totalLosses: number;
+  netProfitLoss: string;
+};
+
+type ClientGameRow = {
+  gameCode: string;
+  gameName: string;
+  totalBets: number;
+  totalBetAmount: string;
+  totalPayout: string;
+  wins: number;
+  losses: number;
+  netProfitLoss: string;
+};
+
+type ClientGameBet = {
+  id: string;
+  gameCode: string;
+  gameName: string;
+  roundNumber?: number;
+  amount: string;
+  payout: string;
+  status: string;
+  createdAt: string;
+  settledAt?: string | null;
+};
+
+type ClientGameActivity = {
+  summary: ClientGameSummary;
+  games: ClientGameRow[];
+  recentBets: ClientGameBet[];
 };
 
 interface ClientDirectoryPageProps {
@@ -65,7 +104,36 @@ const isApproved = (status?: string) => String(status || '').toUpperCase() === '
 export const ClientDirectoryPage: React.FC<ClientDirectoryPageProps> = ({ clients, deposits, withdrawals, onRefresh }) => {
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [gameActivity, setGameActivity] = useState<ClientGameActivity | null>(null);
+  const [gameActivityLoading, setGameActivityLoading] = useState(false);
+  const [gameActivityError, setGameActivityError] = useState('');
   const selected = clients.find((client) => client.id === selectedId) || null;
+
+  useEffect(() => {
+    let active = true;
+    if (!selectedId) {
+      setGameActivity(null);
+      setGameActivityError('');
+      setGameActivityLoading(false);
+      return () => { active = false; };
+    }
+
+    setGameActivity(null);
+    setGameActivityError('');
+    setGameActivityLoading(true);
+    ApiClient.getClientGameActivity(selectedId)
+      .then((data: ClientGameActivity) => {
+        if (active) setGameActivity(data);
+      })
+      .catch(() => {
+        if (active) setGameActivityError('Game activity could not be loaded. Please refresh and try again.');
+      })
+      .finally(() => {
+        if (active) setGameActivityLoading(false);
+      });
+
+    return () => { active = false; };
+  }, [selectedId]);
 
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -122,9 +190,84 @@ export const ClientDirectoryPage: React.FC<ClientDirectoryPageProps> = ({ client
             .map((item) => <div key={item.id} className="flex items-center justify-between gap-2 border-b border-zinc-800 py-2 last:border-0 text-xs"><div><strong>{item.kind}</strong><p className="text-[10px] text-zinc-500">{dateLabel(item.createdAt || item.created_at)}</p></div><div className="text-right"><strong>{money(item.amount)}</strong><p className="text-[10px] text-zinc-400">{item.status || 'Unknown'}</p></div></div>)}
           {clientDeposits.length + clientWithdrawals.length === 0 && <p className="text-xs text-zinc-500">No deposit or withdrawal records available.</p>}
         </div>
-        <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3 text-xs">
-          <h3 className="font-bold text-amber-200">Game Activity</h3>
-          <p className="mt-1 text-zinc-500">Bet totals, game-wise wins and losses are not included in the current client API response. They are shown as unavailable rather than estimated.</p>
+        <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3 space-y-3 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-bold text-amber-200">Game Activity</h3>
+            <span className="text-[10px] text-zinc-500">Settled bets only</span>
+          </div>
+          {gameActivityLoading ? (
+            <p className="text-zinc-500">Loading verified game records…</p>
+          ) : gameActivityError ? (
+            <p className="text-rose-300">{gameActivityError}</p>
+          ) : gameActivity ? (
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-2">
+                  <span className="text-[10px] text-zinc-500">Total Bet Amount</span>
+                  <strong className="mt-1 block text-sm text-zinc-100">{money(gameActivity.summary.totalBetAmount)}</strong>
+                  <span className="text-[10px] text-zinc-500">{gameActivity.summary.totalBets} settled bets</span>
+                </div>
+                <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-2">
+                  <span className="text-[10px] text-zinc-500">Total Payout</span>
+                  <strong className="mt-1 block text-sm text-zinc-100">{money(gameActivity.summary.totalPayout)}</strong>
+                  <span className="text-[10px] text-zinc-500">{gameActivity.summary.totalWins} wins · {gameActivity.summary.totalLosses} losses</span>
+                </div>
+                <div className="col-span-2 rounded-lg border border-zinc-800 bg-zinc-900 p-2">
+                  <span className="text-[10px] text-zinc-500">Net Profit / Loss (Payout − Bets)</span>
+                  <strong className={`mt-1 block text-base ${Number(gameActivity.summary.netProfitLoss) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                    {money(gameActivity.summary.netProfitLoss)}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <h4 className="font-bold text-zinc-300">Game-wise Summary</h4>
+                {gameActivity.games.length === 0 ? (
+                  <p className="text-zinc-500">No settled game bets found for this client.</p>
+                ) : gameActivity.games.map((game) => (
+                  <div key={game.gameCode} className="rounded-lg border border-zinc-800 bg-zinc-900 p-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <strong className="text-zinc-100">{game.gameName}</strong>
+                      <span className="text-[10px] text-zinc-500">{game.totalBets} bets</span>
+                    </div>
+                    <div className="mt-2 grid grid-cols-2 gap-2 text-[10px]">
+                      <span className="text-zinc-500">Bet: <b className="text-zinc-200">{money(game.totalBetAmount)}</b></span>
+                      <span className="text-zinc-500">Payout: <b className="text-zinc-200">{money(game.totalPayout)}</b></span>
+                      <span className="text-zinc-500">Wins: <b className="text-emerald-300">{game.wins}</b></span>
+                      <span className="text-zinc-500">Losses: <b className="text-rose-300">{game.losses}</b></span>
+                    </div>
+                    <div className="mt-2 flex justify-between border-t border-zinc-800 pt-2">
+                      <span className="text-zinc-500">Net P/L</span>
+                      <b className={Number(game.netProfitLoss) >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{money(game.netProfitLoss)}</b>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-2">
+                <h4 className="font-bold text-zinc-300">Recent Bets (Latest 50)</h4>
+                {gameActivity.recentBets.length === 0 ? (
+                  <p className="text-zinc-500">No game bet records found.</p>
+                ) : gameActivity.recentBets.map((bet) => (
+                  <div key={bet.id} className="flex items-center justify-between gap-2 border-b border-zinc-800 py-2 last:border-0">
+                    <div className="min-w-0">
+                      <strong className="block truncate text-zinc-200">{bet.gameName} · #{bet.roundNumber ?? '—'}</strong>
+                      <span className="text-[10px] text-zinc-500">{dateLabel(bet.createdAt)}</span>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <strong className="block text-zinc-200">{money(bet.amount)}</strong>
+                      <span className={`text-[10px] ${bet.status === 'WON' ? 'text-emerald-300' : bet.status === 'LOST' ? 'text-rose-300' : 'text-zinc-500'}`}>
+                        {bet.status} · Payout {money(bet.payout)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[10px] text-zinc-600">Cancelled bets are visible in recent history but excluded from settled totals, wins and losses. All amounts retain database precision.</p>
+            </>
+          ) : (
+            <p className="text-zinc-500">No game activity data returned.</p>
+          )}
         </div>
       </section>
     );
