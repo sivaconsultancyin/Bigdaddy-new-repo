@@ -250,6 +250,20 @@ authRouter.get(
   }
 );
 
+authRouter.get(
+  '/admin/top10-leaderboards',
+  authenticateJWT,
+  requireRole(UserRole.ADMIN),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      return res.json(await postgresStore.fetchAdminTop10Leaderboards(req.user!.id));
+    } catch (err: any) {
+      console.error('[auth] Admin top 10 leaderboards failed:', err);
+      return res.status(503).json({ error: 'ADMIN_TOP10_LEADERBOARDS_UNAVAILABLE' });
+    }
+  }
+);
+
 // GET /api/auth/users/:userId/game-activity (ADMIN only)
 // Only the authenticated Admin's directly managed Player account can be queried.
 authRouter.get(

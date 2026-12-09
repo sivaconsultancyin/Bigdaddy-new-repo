@@ -1353,6 +1353,15 @@ class SupabasePostgresStore {
     return result.rows[0]?.result ?? {};
   }
 
+  public async fetchAdminTop10Leaderboards(adminId: string): Promise<any> {
+    if (!this.isReady()) throw new Error('GAME_DATABASE_NOT_READY');
+    const result = await this.getPool().query(
+      'SELECT public.get_admin_top10_leaderboards($1) AS result',
+      [adminId]
+    );
+    return result.rows[0]?.result ?? {};
+  }
+
   public async fetchAdminClientGameActivity(adminId: string, clientId: string): Promise<any> {
     if (!this.isReady()) throw new Error('GAME_DATABASE_NOT_READY');
     const result = await this.getPool().query(
@@ -1747,6 +1756,12 @@ class UnifiedSupabaseStore {
     return this.useHttps()
       ? this.httpsStore.fetchAdminProfitLoss(adminId)
       : this.pgStore.fetchAdminProfitLoss(adminId);
+  }
+
+  public async fetchAdminTop10Leaderboards(adminId: string): Promise<any> {
+    return this.useHttps()
+      ? this.httpsStore.fetchAdminTop10Leaderboards(adminId)
+      : this.pgStore.fetchAdminTop10Leaderboards(adminId);
   }
 
   public async fetchAdminClientGameActivity(adminId: string, clientId: string): Promise<any> {

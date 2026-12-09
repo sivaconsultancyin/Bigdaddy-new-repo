@@ -304,6 +304,10 @@ export class ApiClient {
     return this.request('/auth/admin/profit-loss');
   }
 
+  public static async getAdminTop10Leaderboards() {
+    return this.request('/auth/admin/top10-leaderboards');
+  }
+
   public static async getClientGameActivity(clientId: string) {
     return this.request(`/auth/users/${encodeURIComponent(clientId)}/game-activity`);
   }

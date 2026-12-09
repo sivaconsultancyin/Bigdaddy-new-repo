@@ -3,7 +3,7 @@ import { Home, Coins, Users, Activity, Settings2, ArrowDownToLine, Gift, CreditC
 import { useAuth } from '../../context/AuthContext';
 import { UserRole } from '../../../../shared/src/types';
 
-export type MobileTab = 'dashboard' | 'games' | 'leaderboard' | 'wallet' | 'profile' | 'management' | 'game-pools' | 'api-health' | 'engine' | 'deposit' | 'withdrawal' | 'payments' | 'referral' | 'history' | 'referral-pool' | 'tier-bonus-pool' | 'tier' | 'clients' | 'profit-loss' | 'payment-settings';
+export type MobileTab = 'dashboard' | 'games' | 'leaderboard' | 'wallet' | 'profile' | 'management' | 'game-pools' | 'api-health' | 'engine' | 'deposit' | 'withdrawal' | 'payments' | 'referral' | 'history' | 'referral-pool' | 'tier-bonus-pool' | 'tier' | 'clients' | 'profit-loss' | 'payment-settings' | 'home';
 
 interface MobileBottomNavProps {
   activeTab: MobileTab;
@@ -29,6 +29,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
 
   const tabs = isAdmin
     ? [
+        { id: 'home' as MobileTab, label: 'Home', icon: Home },
         { id: 'payments' as MobileTab, label: 'Payments', icon: Coins, badge: pendingDepositCount + pendingWithdrawalCount > 0 ? pendingDepositCount + pendingWithdrawalCount : undefined },
         { id: 'history' as MobileTab, label: 'Transaction History', icon: History },
         { id: 'management' as MobileTab, label: 'Management', icon: Users },
