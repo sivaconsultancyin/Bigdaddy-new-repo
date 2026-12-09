@@ -33,7 +33,6 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         { id: 'payments' as MobileTab, label: 'Payments', icon: Coins, badge: pendingDepositCount + pendingWithdrawalCount > 0 ? pendingDepositCount + pendingWithdrawalCount : undefined },
         { id: 'history' as MobileTab, label: 'Transaction History', icon: History },
         { id: 'management' as MobileTab, label: 'Management', icon: Users },
-        { id: 'clients' as MobileTab, label: 'Clients', icon: Users },
         { id: 'profit-loss' as MobileTab, label: 'P/L', icon: Activity },
         { id: 'payment-settings' as MobileTab, label: 'Payment Settings', icon: CreditCard },
       ]
