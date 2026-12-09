@@ -1344,6 +1344,15 @@ class SupabasePostgresStore {
     }));
   }
 
+  public async fetchAdminProfitLoss(adminId: string): Promise<any> {
+    if (!this.isReady()) throw new Error('GAME_DATABASE_NOT_READY');
+    const result = await this.getPool().query(
+      'SELECT public.get_admin_profit_loss($1) AS result',
+      [adminId]
+    );
+    return result.rows[0]?.result ?? {};
+  }
+
   public async fetchAdminClientGameActivity(adminId: string, clientId: string): Promise<any> {
     if (!this.isReady()) throw new Error('GAME_DATABASE_NOT_READY');
     const result = await this.getPool().query(
