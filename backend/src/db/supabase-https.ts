@@ -576,6 +576,7 @@ export class SupabaseHttpsStore {
           upi_id: snapshot.upiId ?? null,
           upi_qr_code: snapshot.upiQrCode ?? null,
           payment_account_name: snapshot.paymentAccountName ?? null,
+          is_active: snapshot.isActive !== false,
           updated_at: snapshot.updatedAt,
         },
         prefer: 'return=minimal',
