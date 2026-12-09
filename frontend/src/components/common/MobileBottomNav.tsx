@@ -1,5 +1,5 @@
 import React from 'react';
-import { Home, Coins, Users, Activity, Settings2, Gift, CreditCard } from 'lucide-react';
+import { Home, Coins, Users, Activity, Settings2, ArrowDownToLine, Gift, CreditCard } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { UserRole } from '../../../../shared/src/types';
 
