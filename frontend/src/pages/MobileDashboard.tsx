@@ -394,6 +394,7 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
   const showAdminDepositCard = isStaffDepositPortal && activeTab === 'deposit';
   const showAdminClients = isAdmin && activeTab === 'clients';
   const showAdminProfitLoss = isAdmin && activeTab === 'profit-loss';
+  const showAdminPaymentSettings = isAdmin && activeTab === 'payment-settings';
   const showAdminWithdrawalCard = isAdmin && activeTab === 'withdrawal';
   const showAdminManagementCard = isStaffDepositPortal && activeTab === 'management';
   const showAdminProfileCard = isStaffDepositPortal && activeTab === 'profile';
@@ -478,6 +479,7 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
       ) : null}
 
       {showAdminProfitLoss ? <AdminProfitLossPage /> : null}
+      {showAdminPaymentSettings ? <AdminPaymentSettingsCard onUpdated={loadData} /> : null}
 
       {showAdminClients && (
         <ClientDirectoryPage
@@ -1693,8 +1695,7 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
               <span>Sign Out</span>
             </button>
           </section>
-
-          {isAdmin && <AdminPaymentSettingsCard onUpdated={loadData} />}
+ 
         </div>
       )}
 
