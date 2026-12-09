@@ -26,9 +26,9 @@ BEGIN
     FROM public.aviator_bets
     WHERE user_id IN (SELECT id FROM clients)
     UNION ALL
-    -- Durable game_bets amounts are stored as integer paise; normalize to rupees
-    -- so the API returns decimal rupee strings consistently with aviator_bets.
-    SELECT b.user_id, (b.amount::NUMERIC / 100), (COALESCE(b.payout, 0)::NUMERIC / 100),
+    -- Match the existing Admin P/L report: durable game_bets amounts are
+    -- already stored in the same rupee unit with paise precision.
+    SELECT b.user_id, b.amount::NUMERIC, COALESCE(b.payout, 0)::NUMERIC,
            b.status::TEXT, b.settled_at
     FROM public.game_bets b
     WHERE b.user_id IN (SELECT id FROM clients)
