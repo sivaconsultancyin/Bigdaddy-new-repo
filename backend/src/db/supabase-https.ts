@@ -811,6 +811,14 @@ export class SupabaseHttpsStore {
     return Array.isArray(result) ? result[0] ?? {} : result ?? {};
   }
 
+  public async fetchAdminTop10Leaderboards(adminId: string): Promise<any> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const result = await this.request<any>('POST', 'rpc/get_admin_top10_leaderboards', {
+      body: { p_admin_id: adminId },
+    });
+    return Array.isArray(result) ? result[0] ?? {} : result ?? {};
+  }
+
   public async fetchAdminClientGameActivity(adminId: string, clientId: string): Promise<any> {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
     const result = await this.request<any>('POST', 'rpc/get_admin_client_game_activity', {
