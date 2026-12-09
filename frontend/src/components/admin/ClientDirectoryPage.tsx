@@ -10,7 +10,8 @@ type ClientRecord = {
   role?: string;
   status?: string;
   isActive?: boolean;
-  parentId?: string;
+  parentId?: string | null;
+  referralCode?: string;
   createdAt?: string;
   created_at?: string;
   wallet?: { balance?: string | number };
