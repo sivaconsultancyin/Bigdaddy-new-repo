@@ -172,7 +172,7 @@ export const ClientDirectoryPage: React.FC<ClientDirectoryPageProps> = ({ client
           </div>
           <div className="grid grid-cols-2 gap-2 text-xs">
             <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-3"><span className="block text-[10px] text-zinc-500">Current Wallet</span><strong className="mt-1 block text-base text-amber-300">{money(selected.wallet?.balance)}</strong></div>
-            <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-3"><span className="block text-[10px] text-zinc-500">Account Status</span><strong className="mt-1 block text-sm text-emerald-300">{selected.isActive === false ? 'BLOCKED' : 'ACTIVE'}</strong></div>
+            <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-3"><span className="block text-[10px] text-zinc-500">Account Status</span><strong className={`mt-1 block text-sm ${selected.isActive === false ? 'text-rose-300' : 'text-emerald-300'}`}>{selected.isActive === false ? 'BLOCKED' : 'ACTIVE'}</strong></div>
           </div>
           <div className="space-y-2 text-xs">
             <div className="flex justify-between gap-3 border-b border-zinc-800 pb-2"><span className="text-zinc-500">Email</span><span className="break-all text-right">{selected.email || 'Not available'}</span></div>
@@ -189,6 +189,7 @@ export const ClientDirectoryPage: React.FC<ClientDirectoryPageProps> = ({ client
               if (!window.confirm(`${action} player ${selected.username || selected.id}?`)) return;
               setStatusUpdating(true);
               try { await onBlockPlayer(selected.id, nextActive); }
+              catch { /* The parent displays the API error notice. */ }
               finally { setStatusUpdating(false); }
             }}
             className={`w-full rounded-xl px-3 py-2.5 text-xs font-black disabled:opacity-50 ${selected.isActive === false ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'}`}
