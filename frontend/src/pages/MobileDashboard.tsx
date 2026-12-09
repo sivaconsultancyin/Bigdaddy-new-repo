@@ -28,6 +28,7 @@ import { AllocatePoolModal } from '../components/common/AllocatePoolModal';
 import { ProofScreenshotModal } from '../components/common/ProofScreenshotModal';
 import { GlobalLeaderboard } from '../components/player/GlobalLeaderboard';
 import { TransactionHistoryPage } from './TransactionHistoryPage';
+import { ClientDirectoryPage } from '../components/admin/ClientDirectoryPage';
 import {
   Gamepad2,
   Coins,
@@ -390,6 +391,7 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
   const showGamesCard = isPlayer && (activeTab === 'dashboard' || activeTab === 'games');
   const showStaffOverviewCard = false;
   const showAdminDepositCard = isStaffDepositPortal && activeTab === 'deposit';
+  const showAdminClients = isAdmin && activeTab === 'clients';
   const showAdminWithdrawalCard = isAdmin && activeTab === 'withdrawal';
   const showAdminManagementCard = isStaffDepositPortal && activeTab === 'management';
   const showAdminProfileCard = isStaffDepositPortal && activeTab === 'profile';
@@ -425,7 +427,7 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
   ).length;
   const managedAccounts = isSuperAdmin
     ? users.filter((u) => u.role === UserRole.ADMIN && u.parentId === user?.id)
-    : users.filter((u) => u.role === UserRole.PLAYER);
+    : users.filter((u) => u.role === UserRole.PLAYER && u.parentId === user?.id);
   const normalizedPlayerSearch = playerSearch.trim().toLowerCase();
   const filteredManagedAccounts = normalizedPlayerSearch
     ? managedAccounts.filter(
@@ -472,6 +474,15 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
       {isOwner && activeTab === 'engine' ? (
         <AviatorEngineControl />
       ) : null}
+
+      {showAdminClients && (
+        <ClientDirectoryPage
+          clients={users.filter((client) => client.role === UserRole.PLAYER && client.parentId === user?.id)}
+          deposits={requests.filter((request) => request.approverId === user?.id || request.requesterId)}
+          withdrawals={withdrawalRequests}
+          onRefresh={handleManualRefresh}
+        />
+      )}
 
       {/* Action Notification Banner */}
       {actionNotice && (
