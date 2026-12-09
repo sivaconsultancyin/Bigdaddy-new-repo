@@ -1,0 +1,149 @@
+import React, { useMemo, useState } from 'react';
+import { ArrowLeft, Search, Users, UserRound, Wallet, CalendarDays, ArrowDownToLine, ArrowUpFromLine } from 'lucide-react';
+
+type ClientRecord = {
+  id: string;
+  username?: string;
+  email?: string;
+  phone?: string;
+  mobile?: string;
+  role?: string;
+  status?: string;
+  isActive?: boolean;
+  parentId?: string;
+  createdAt?: string;
+  created_at?: string;
+  wallet?: { balance?: string | number };
+  [key: string]: any;
+};
+
+type ClientRequest = {
+  id: string;
+  requesterId?: string;
+  userId?: string;
+  requesterUsername?: string;
+  amount?: string | number;
+  status?: string;
+  createdAt?: string;
+  created_at?: string;
+  [key: string]: any;
+};
+
+interface ClientDirectoryPageProps {
+  clients: ClientRecord[];
+  deposits: ClientRequest[];
+  withdrawals: ClientRequest[];
+  onRefresh: () => void;
+}
+
+const toPaise = (value: unknown): bigint => {
+  const raw = String(value ?? '0').trim();
+  if (!/^-?\d+(?:\.\d{1,2})?$/.test(raw)) return 0n;
+  const negative = raw.startsWith('-');
+  const unsigned = negative ? raw.slice(1) : raw;
+  const [rupees, fraction = ''] = unsigned.split('.');
+  const paise = BigInt(rupees) * 100n + BigInt((fraction + '00').slice(0, 2));
+  return negative ? -paise : paise;
+};
+
+const money = (value: unknown) => {
+  const paise = toPaise(value);
+  const negative = paise < 0n;
+  const absolute = negative ? -paise : paise;
+  const rupees = absolute / 100n;
+  const cents = String(absolute % 100n).padStart(2, '0');
+  return `${negative ? '-' : ''}₹${rupees.toLocaleString('en-IN')}.${cents}`;
+};
+
+const dateLabel = (value?: string) => {
+  if (!value) return 'Not available';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Not available' : date.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+};
+
+const isApproved = (status?: string) => String(status || '').toUpperCase() === 'APPROVED';
+
+export const ClientDirectoryPage: React.FC<ClientDirectoryPageProps> = ({ clients, deposits, withdrawals, onRefresh }) => {
+  const [query, setQuery] = useState('');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = clients.find((client) => client.id === selectedId) || null;
+
+  const filtered = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    if (!term) return clients;
+    return clients.filter((client) =>
+      [client.username, client.email, client.phone, client.mobile, client.id]
+        .some((value) => String(value || '').toLowerCase().includes(term))
+    );
+  }, [clients, query]);
+
+  const related = (items: ClientRequest[], client: ClientRecord) =>
+    items.filter((item) => item.requesterId === client.id || item.userId === client.id ||
+      (!item.requesterId && !item.userId && item.requesterUsername === client.username));
+
+  if (selected) {
+    const clientDeposits = related(deposits, selected);
+    const clientWithdrawals = related(withdrawals, selected);
+    const approvedDeposits = clientDeposits.filter((item) => isApproved(item.status));
+    const approvedWithdrawals = clientWithdrawals.filter((item) => isApproved(item.status));
+    const total = (items: ClientRequest[]) => items.reduce((sum, item) => sum + toPaise(item.amount), 0n).toString();
+    const joined = selected.createdAt || selected.created_at;
+    return (
+      <section className="space-y-3 text-zinc-100">
+        <button onClick={() => setSelectedId(null)} className="inline-flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-bold text-zinc-200">
+          <ArrowLeft className="h-4 w-4" /> Back to Clients
+        </button>
+        <div className="rounded-2xl border border-amber-500/30 bg-zinc-950 p-4 space-y-3">
+          <div className="flex items-center gap-3">
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-amber-300"><UserRound className="h-6 w-6" /></div>
+            <div className="min-w-0">
+              <h2 className="truncate text-base font-black text-amber-200">{selected.username || 'Client'}</h2>
+              <p className="break-all text-[10px] text-zinc-500">{selected.id}</p>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-3"><span className="block text-[10px] text-zinc-500">Current Wallet</span><strong className="mt-1 block text-base text-amber-300">{money(selected.wallet?.balance)}</strong></div>
+            <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-3"><span className="block text-[10px] text-zinc-500">Account Status</span><strong className="mt-1 block text-sm text-emerald-300">{selected.status || (selected.isActive === false ? 'INACTIVE' : 'ACTIVE')}</strong></div>
+          </div>
+          <div className="space-y-2 text-xs">
+            <div className="flex justify-between gap-3 border-b border-zinc-800 pb-2"><span className="text-zinc-500">Email</span><span className="break-all text-right">{selected.email || 'Not available'}</span></div>
+            <div className="flex justify-between gap-3 border-b border-zinc-800 pb-2"><span className="text-zinc-500">Mobile</span><span>{selected.phone || selected.mobile || 'Not available'}</span></div>
+            <div className="flex justify-between gap-3 border-b border-zinc-800 pb-2"><span className="text-zinc-500">Joined</span><span className="text-right">{dateLabel(joined)}</span></div>
+            <div className="flex justify-between gap-3"><span className="text-zinc-500">Referral Code</span><span>{selected.referralCode || 'Not available'}</span></div>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div className="rounded-xl border border-emerald-500/20 bg-zinc-950 p-3"><div className="flex items-center gap-1 text-[10px] text-zinc-500"><ArrowDownToLine className="h-3 w-3" /> Approved Deposits</div><strong className="mt-1 block text-sm text-emerald-300">{money(total(approvedDeposits))}</strong><span className="text-[10px] text-zinc-500">{approvedDeposits.length} transactions</span></div>
+          <div className="rounded-xl border border-rose-500/20 bg-zinc-950 p-3"><div className="flex items-center gap-1 text-[10px] text-zinc-500"><ArrowUpFromLine className="h-3 w-3" /> Approved Withdrawals</div><strong className="mt-1 block text-sm text-rose-300">{money(total(approvedWithdrawals))}</strong><span className="text-[10px] text-zinc-500">{approvedWithdrawals.length} transactions</span></div>
+        </div>
+        <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3 space-y-2">
+          <h3 className="text-xs font-black text-amber-200">Deposit / Withdrawal Records</h3>
+          {[...clientDeposits.map((item) => ({ ...item, kind: 'Deposit' })), ...clientWithdrawals.map((item) => ({ ...item, kind: 'Withdrawal' }))]
+            .sort((a, b) => new Date(b.createdAt || b.created_at || 0).getTime() - new Date(a.createdAt || a.created_at || 0).getTime())
+            .map((item) => <div key={item.id} className="flex items-center justify-between gap-2 border-b border-zinc-800 py-2 last:border-0 text-xs"><div><strong>{item.kind}</strong><p className="text-[10px] text-zinc-500">{dateLabel(item.createdAt || item.created_at)}</p></div><div className="text-right"><strong>{money(item.amount)}</strong><p className="text-[10px] text-zinc-400">{item.status || 'Unknown'}</p></div></div>)}
+          {clientDeposits.length + clientWithdrawals.length === 0 && <p className="text-xs text-zinc-500">No deposit or withdrawal records available.</p>}
+        </div>
+        <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3 text-xs">
+          <h3 className="font-bold text-amber-200">Game Activity</h3>
+          <p className="mt-1 text-zinc-500">Bet totals, game-wise wins and losses are not included in the current client API response. They are shown as unavailable rather than estimated.</p>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="space-y-3 text-zinc-100">
+      <div className="flex items-center justify-between">
+        <div><h2 className="text-sm font-black text-amber-200">All Clients</h2><p className="text-[10px] text-zinc-500">{clients.length} registered clients</p></div>
+        <button onClick={onRefresh} className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-[10px] font-bold">Refresh</button>
+      </div>
+      <label className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2"><Search className="h-4 w-4 text-zinc-500" /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name, email, mobile or ID" className="w-full bg-transparent text-xs outline-none" /></label>
+      {filtered.length === 0 ? <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-6 text-center text-xs text-zinc-500">No clients found.</div> : filtered.map((client) => (
+        <button key={client.id} onClick={() => setSelectedId(client.id)} className="flex w-full items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950 p-3 text-left transition hover:border-amber-500/40">
+          <div className="flex min-w-0 items-center gap-3"><div className="rounded-lg bg-amber-500/10 p-2 text-amber-300"><Users className="h-4 w-4" /></div><div className="min-w-0"><strong className="block truncate text-xs">{client.username || 'Client'}</strong><span className="block truncate text-[10px] text-zinc-500">{client.email || client.id}</span><span className="mt-1 flex items-center gap-1 text-[10px] text-zinc-500"><CalendarDays className="h-3 w-3" /> Joined: {dateLabel(client.createdAt || client.created_at)}</span></div></div>
+          <div className="shrink-0 text-right"><strong className="block text-xs text-amber-300">{money(client.wallet?.balance)}</strong><span className="text-[10px] text-zinc-500">View details ›</span></div>
+        </button>
+      ))}
+    </section>
+  );
+};
