@@ -29,6 +29,7 @@ import { ProofScreenshotModal } from '../components/common/ProofScreenshotModal'
 import { GlobalLeaderboard } from '../components/player/GlobalLeaderboard';
 import { TransactionHistoryPage } from './TransactionHistoryPage';
 import { ClientDirectoryPage } from '../components/admin/ClientDirectoryPage';
+import { AdminProfitLossPage } from '../components/admin/AdminProfitLossPage';
 import {
   Gamepad2,
   Coins,
@@ -392,6 +393,7 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
   const showStaffOverviewCard = false;
   const showAdminDepositCard = isStaffDepositPortal && activeTab === 'deposit';
   const showAdminClients = isAdmin && activeTab === 'clients';
+  const showAdminProfitLoss = isAdmin && activeTab === 'profit-loss';
   const showAdminWithdrawalCard = isAdmin && activeTab === 'withdrawal';
   const showAdminManagementCard = isStaffDepositPortal && activeTab === 'management';
   const showAdminProfileCard = isStaffDepositPortal && activeTab === 'profile';
@@ -474,6 +476,8 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
       {isOwner && activeTab === 'engine' ? (
         <AviatorEngineControl />
       ) : null}
+
+      {showAdminProfitLoss ? <AdminProfitLossPage /> : null}
 
       {showAdminClients && (
         <ClientDirectoryPage
