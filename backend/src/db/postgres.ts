@@ -1758,6 +1758,12 @@ class UnifiedSupabaseStore {
       : this.pgStore.fetchAdminProfitLoss(adminId);
   }
 
+  public async fetchAdminTop10Leaderboards(adminId: string): Promise<any> {
+    return this.useHttps()
+      ? this.httpsStore.fetchAdminTop10Leaderboards(adminId)
+      : this.pgStore.fetchAdminTop10Leaderboards(adminId);
+  }
+
   public async fetchAdminClientGameActivity(adminId: string, clientId: string): Promise<any> {
     return this.useHttps()
       ? this.httpsStore.fetchAdminClientGameActivity(adminId, clientId)
