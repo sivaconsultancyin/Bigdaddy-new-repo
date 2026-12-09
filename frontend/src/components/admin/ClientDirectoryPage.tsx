@@ -86,7 +86,7 @@ export const ClientDirectoryPage: React.FC<ClientDirectoryPageProps> = ({ client
     const clientWithdrawals = related(withdrawals, selected);
     const approvedDeposits = clientDeposits.filter((item) => isApproved(item.status));
     const approvedWithdrawals = clientWithdrawals.filter((item) => isApproved(item.status));
-    const total = (items: ClientRequest[]) => items.reduce((sum, item) => sum + toPaise(item.amount), 0n).toString();
+    const total = (items: ClientRequest[]) => { const paise = items.reduce((sum, item) => sum + toPaise(item.amount), 0n); const negative = paise < 0n; const absolute = negative ? -paise : paise; return `${negative ? '-' : ''}${absolute / 100n}.${String(absolute % 100n).padStart(2, '0')}`; };
     const joined = selected.createdAt || selected.created_at;
     return (
       <section className="space-y-3 text-zinc-100">
