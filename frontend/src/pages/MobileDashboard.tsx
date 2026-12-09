@@ -154,7 +154,10 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
           setActiveTab('management');
         }
       } else if (isStaffDepositPortal) {
-        if (isAdmin && activeTab === 'dashboard') {
+        if (isAdmin && activeTab === 'clients') {
+          // Clients is consolidated into the Admin Management page.
+          setActiveTab('management');
+        } else if (isAdmin && activeTab === 'dashboard') {
           // Admin login should land on the Admin Home dashboard.
           setActiveTab('home');
         } else if (
@@ -411,7 +414,6 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
   const showGamesCard = isPlayer && (activeTab === 'dashboard' || activeTab === 'games');
   const showStaffOverviewCard = false;
   const showAdminDepositCard = isStaffDepositPortal && (activeTab === 'deposit' || (isAdmin && activeTab === 'payments'));
-  const showAdminClients = isAdmin && activeTab === 'clients';
   const showAdminProfitLoss = isAdmin && activeTab === 'profit-loss';
   const showAdminPaymentSettings = isAdmin && activeTab === 'payment-settings';
   const showAdminWithdrawalCard = isAdmin && (activeTab === 'withdrawal' || activeTab === 'payments');
@@ -521,16 +523,6 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
       {isAdmin && activeTab === 'home' ? <AdminHomePage /> : null}
       {showAdminProfitLoss ? <AdminProfitLossPage /> : null}
       {showAdminPaymentSettings ? <AdminPaymentSettingsCard onUpdated={loadData} /> : null}
-
-      {showAdminClients && (
-        <ClientDirectoryPage
-          clients={managedAccounts}
-          deposits={requests}
-          withdrawals={withdrawalRequests}
-          onRefresh={handleManualRefresh}
-          onBlockPlayer={handlePlayerStatusChange}
-        />
-      )}
 
       {/* Action Notification Banner */}
       {actionNotice && (
