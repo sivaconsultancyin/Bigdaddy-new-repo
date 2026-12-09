@@ -21,7 +21,7 @@ authRouter.post('/login', async (req, res: Response) => {
 
   try {
     const user = db.getUserByUsername(username);
-    if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
+    if (!user || user.isActive === false || !(await bcrypt.compare(password, user.passwordHash))) {
       return res.status(401).json({ error: 'Invalid username or password' });
     }
     const token = AuthService.generateToken(user);
@@ -287,6 +287,40 @@ authRouter.get(
     } catch (err: any) {
       console.error('[auth] Admin client game activity failed:', err);
       return res.status(503).json({ error: 'CLIENT_GAME_ACTIVITY_UNAVAILABLE' });
+    }
+  }
+);
+
+// PATCH /api/auth/users/:userId/status (ADMIN only)
+// Admins may block or unblock only their directly managed Players.
+authRouter.patch(
+  '/users/:userId/status',
+  authenticateJWT,
+  requireRole(UserRole.ADMIN),
+  (req: AuthenticatedRequest, res: Response) => {
+    const playerId = String(req.params.userId || '').trim();
+    if (typeof req.body?.isActive !== 'boolean') {
+      return res.status(400).json({ error: 'INVALID_ACCOUNT_STATUS' });
+    }
+    const player = db.getUserById(playerId);
+    if (!player || player.role !== UserRole.PLAYER || player.parentId !== req.user!.id) {
+      return res.status(404).json({ error: 'PLAYER_NOT_FOUND' });
+    }
+    try {
+      const updated = db.updateUserStatus(playerId, req.body.isActive);
+      db.logAudit({
+        actorId: req.user!.id,
+        actorUsername: req.user!.username,
+        actorRole: req.user!.role,
+        action: req.body.isActive ? 'PLAYER_UNBLOCKED' : 'PLAYER_BLOCKED',
+        targetType: 'USER',
+        targetId: playerId,
+        details: { isActive: req.body.isActive },
+      });
+      const { passwordHash: _passwordHash, ...safeUser } = updated;
+      return res.json({ user: safeUser, message: req.body.isActive ? 'Player unblocked' : 'Player blocked' });
+    } catch (err: any) {
+      return res.status(400).json({ error: err.message || 'PLAYER_STATUS_UPDATE_FAILED' });
     }
   }
 );
