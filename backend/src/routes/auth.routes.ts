@@ -234,6 +234,22 @@ authRouter.get('/referral-commission-stats', authenticateJWT, requireRole(UserRo
   }
 });
 
+// GET /api/auth/admin/profit-loss (ADMIN only)
+authRouter.get(
+  '/admin/profit-loss',
+  authenticateJWT,
+  requireRole(UserRole.ADMIN),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const report = await postgresStore.fetchAdminProfitLoss(req.user!.id);
+      return res.json(report);
+    } catch (err: any) {
+      console.error('[auth] Admin profit/loss report failed:', err);
+      return res.status(503).json({ error: 'ADMIN_PROFIT_LOSS_UNAVAILABLE' });
+    }
+  }
+);
+
 // GET /api/auth/users/:userId/game-activity (ADMIN only)
 // Only the authenticated Admin's directly managed Player account can be queried.
 authRouter.get(

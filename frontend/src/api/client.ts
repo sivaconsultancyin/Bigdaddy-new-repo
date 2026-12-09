@@ -300,6 +300,10 @@ export class ApiClient {
     }
   }
 
+  public static async getAdminProfitLoss() {
+    return this.request('/auth/admin/profit-loss');
+  }
+
   public static async getClientGameActivity(clientId: string) {
     return this.request(`/auth/users/${encodeURIComponent(clientId)}/game-activity`);
   }
