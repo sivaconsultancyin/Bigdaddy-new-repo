@@ -612,7 +612,7 @@ class SupabasePostgresStore {
 
     const usersRes = await pool.query(
       `SELECT id, username, email, password_hash, role, parent_id, referred_by, referral_code,
-              upi_id, upi_qr_code, payment_account_name, created_at, updated_at
+              upi_id, upi_qr_code, payment_account_name, is_active, created_at, updated_at
        FROM users`
     );
     const walletsRes = await pool.query(
@@ -1056,12 +1056,13 @@ class SupabasePostgresStore {
       const pool = this.getPool();
       await pool.query(
         `UPDATE users
-         SET upi_id = $1, upi_qr_code = $2, payment_account_name = $3, updated_at = $4
-         WHERE id = $5`,
+         SET upi_id = $1, upi_qr_code = $2, payment_account_name = $3, is_active = $4, updated_at = $5
+         WHERE id = $6`,
         [
           snapshot.upiId ?? null,
           snapshot.upiQrCode ?? null,
           snapshot.paymentAccountName ?? null,
+          snapshot.isActive !== false,
           snapshot.updatedAt,
           snapshot.id,
         ]
