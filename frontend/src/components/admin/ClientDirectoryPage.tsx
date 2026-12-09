@@ -14,7 +14,6 @@ type ClientRecord = {
   createdAt?: string;
   created_at?: string;
   wallet?: { balance?: string | number };
-  [key: string]: any;
 };
 
 type ClientRequest = {
