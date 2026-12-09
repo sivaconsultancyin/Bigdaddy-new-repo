@@ -154,7 +154,10 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
           setActiveTab('management');
         }
       } else if (isStaffDepositPortal) {
-        if (
+        if (isAdmin && activeTab === 'dashboard') {
+          // Admin login should land on the Admin Home dashboard.
+          setActiveTab('home');
+        } else if (
           activeTab === 'dashboard' ||
           activeTab === 'games' ||
           activeTab === 'leaderboard' ||
