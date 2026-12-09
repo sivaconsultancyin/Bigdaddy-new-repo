@@ -30,6 +30,7 @@ import { GlobalLeaderboard } from '../components/player/GlobalLeaderboard';
 import { TransactionHistoryPage } from './TransactionHistoryPage';
 import { ClientDirectoryPage } from '../components/admin/ClientDirectoryPage';
 import { AdminProfitLossPage } from '../components/admin/AdminProfitLossPage';
+import { AdminHomePage } from '../components/admin/AdminHomePage';
 import {
   Gamepad2,
   Coins,
@@ -501,6 +502,7 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
         <AviatorEngineControl />
       ) : null}
 
+      {isAdmin && activeTab === 'home' ? <AdminHomePage /> : null}
       {showAdminProfitLoss ? <AdminProfitLossPage /> : null}
       {showAdminPaymentSettings ? <AdminPaymentSettingsCard onUpdated={loadData} /> : null}
 
