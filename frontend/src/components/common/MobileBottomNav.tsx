@@ -3,7 +3,7 @@ import { Home, Coins, Users, Activity, Settings2, ArrowDownToLine, ArrowUpFromLi
 import { useAuth } from '../../context/AuthContext';
 import { UserRole } from '../../../../shared/src/types';
 
-export type MobileTab = 'dashboard' | 'games' | 'leaderboard' | 'wallet' | 'profile' | 'management' | 'game-pools' | 'api-health' | 'engine' | 'deposit' | 'withdrawal' | 'referral' | 'history' | 'referral-pool' | 'tier-bonus-pool' | 'tier';
+export type MobileTab = 'dashboard' | 'games' | 'leaderboard' | 'wallet' | 'profile' | 'management' | 'game-pools' | 'api-health' | 'engine' | 'deposit' | 'withdrawal' | 'referral' | 'history' | 'referral-pool' | 'tier-bonus-pool' | 'tier' | 'clients';
 
 interface MobileBottomNavProps {
   activeTab: MobileTab;
@@ -32,6 +32,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         { id: 'deposit' as MobileTab, label: 'Deposit', icon: ArrowDownToLine, badge: pendingDepositCount > 0 ? pendingDepositCount : undefined },
         { id: 'withdrawal' as MobileTab, label: 'Withdrawals', icon: ArrowUpFromLine, badge: pendingWithdrawalCount > 0 ? pendingWithdrawalCount : undefined },
         { id: 'management' as MobileTab, label: 'Management', icon: Users },
+        { id: 'clients' as MobileTab, label: 'Clients', icon: Users },
       ]
     : isSuperAdmin
     ? [
