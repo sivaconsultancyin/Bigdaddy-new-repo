@@ -96,6 +96,7 @@ export interface User {
   upiId?: string;
   upiQrCode?: string; // QR code image (data URL or external URL)
   paymentAccountName?: string;
+  isActive?: boolean;
   createdAt: string;
   updatedAt: string;
 }
