@@ -1,5 +1,5 @@
 import React from 'react';
-import { Home, Coins, Users, Activity, Settings2, ArrowDownToLine, Gift, CreditCard } from 'lucide-react';
+import { Home, Coins, Users, Activity, Settings2, ArrowDownToLine, Gift, CreditCard, History } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { UserRole } from '../../../../shared/src/types';
 
@@ -30,6 +30,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   const tabs = isAdmin
     ? [
         { id: 'payments' as MobileTab, label: 'Payments', icon: Coins, badge: pendingDepositCount + pendingWithdrawalCount > 0 ? pendingDepositCount + pendingWithdrawalCount : undefined },
+        { id: 'history' as MobileTab, label: 'Transaction History', icon: History },
         { id: 'management' as MobileTab, label: 'Management', icon: Users },
         { id: 'clients' as MobileTab, label: 'Clients', icon: Users },
         { id: 'profit-loss' as MobileTab, label: 'P/L', icon: Activity },
