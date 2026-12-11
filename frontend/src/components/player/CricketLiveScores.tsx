@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ApiClient } from '../api/client';
+import { ApiClient } from '../../api/client';
 import { Radio, RefreshCw } from 'lucide-react';
 
 type Match = {
