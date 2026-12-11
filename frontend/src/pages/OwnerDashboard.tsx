@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { CricketAdminPanel } from '../components/owner/CricketAdminPanel';
 import { useAuth } from '../context/AuthContext';
 import { ApiClient } from '../api/client';
 import {
