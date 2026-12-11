@@ -67,7 +67,7 @@ export const CricketLiveScores:React.FC = () => {
     return acc;
   },{});
 
-  const visible=matches.filter(m=>['LIVE','INNINGS_BREAK','SCHEDULED'].includes(m.status));
+  const visible=matches.filter(m=>['LIVE','INNINGS_BREAK','SCHEDULED','COMPLETED'].includes(m.status));
 
   return <section className="rounded-2xl border border-emerald-500/25 bg-zinc-950 p-3.5 shadow-xl">
     <div className="mb-3 flex items-center justify-between border-b border-zinc-800 pb-2">
