@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ApiClient } from '../api/client';
+import { ApiClient } from '../../api/client';
 import { LockKeyhole, Trophy, Plus, RefreshCw, Radio, CheckCircle2 } from 'lucide-react';
 
 type Match = {
