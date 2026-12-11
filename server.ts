@@ -18,6 +18,7 @@ import { recordHealthFailure } from './backend/src/services/health-monitor.servi
 import { isExpectedValidationProbe, isLoginPath } from './backend/src/services/request-monitoring';
 import { postgresStore } from './backend/src/db/postgres';
 import { attachRealtimeWebSocketServer } from './backend/src/services/realtime-ws.service';
+import { cricketRouter } from './backend/src/cricket/cricket.routes';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -305,6 +306,7 @@ async function startServer() {
   mountBackendGameModules(app);
   app.use('/api/games', gameRouter);
   app.use('/api/audit', auditRouter);
+  app.use('/api/cricket', cricketRouter);
 
   // Unknown /api routes must return JSON 404 rather than SPA index.html
   app.use('/api', (_req, res) => {
