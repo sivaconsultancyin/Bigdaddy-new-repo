@@ -34,8 +34,9 @@ export const CricketAdminPanel: React.FC = () => {
   const [wicketType,setWicketType]=useState('BOWLED');
 
   const selected=useMemo(()=>matches.find(m=>m.id===selectedId)||null,[matches,selectedId]);
-  const load=async()=>{const data=await ApiClient.getCricketMatches();setMatches(data.matches||[]);if(!selectedId&&data.matches?.[0])setSelectedId(data.matches[0].id);};
+  const load=async()=>{const data=await ApiClient.getCricketMatches();setMatches(data.matches||[]);};
   useEffect(()=>{if(!authenticated)return;void load().catch(e=>setMessage(e.message));const timer=window.setInterval(()=>void load().catch(()=>{}),5000);return()=>window.clearInterval(timer);},[authenticated]);
+  useEffect(()=>{if(!selectedId&&matches.length>0)setSelectedId(matches[0].id);},[matches,selectedId]);
 
   const login=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setMessage('');try{await ApiClient.cricketAdminLogin({username,password});setAuthenticated(true);setPassword('');setMessage('Cricket Admin login successful');}catch(err:any){setMessage(err.message||'Login failed');}finally{setBusy(false);}};
   const createMatch=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setMessage('');try{const data:any=await ApiClient.createCricketMatch({tournament,format,teamA,teamB});setSelectedId(data.match.id);setTeamA('');setTeamB('');await load();setMessage('Match created');}catch(err:any){setMessage(err.message||'Could not create match');}finally{setBusy(false);}};
