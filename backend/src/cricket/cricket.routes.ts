@@ -161,3 +161,17 @@ cricketRouter.patch('/matches/:matchId/status', authenticateJWT, requireRole(Use
     return res.status(400).json({ error:error.message || 'CRICKET_MATCH_STATUS_UPDATE_FAILED' });
   }
 });
+
+cricketRouter.post('/matches/:matchId/undo-last-delivery', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res) => {
+  try {
+    const result = await supabaseRequest<any>('POST', 'rpc/cricket_undo_last_delivery', {
+      p_match_id: String(req.params.matchId), p_actor_id: req.user!.id,
+    });
+    db.logAudit({ actorId:req.user!.id, actorUsername:req.user!.username, actorRole:req.user!.role,
+      action:'CRICKET_DELIVERY_UNDONE', targetType:'CRICKET_MATCH', targetId:String(req.params.matchId),
+      details:{deliveryId:result?.undone_delivery_id} });
+    return res.json({ match:publicMatch(result.match), undoneDeliveryId:result.undone_delivery_id });
+  } catch (error:any) {
+    return res.status(400).json({ error:error.message || 'CRICKET_UNDO_FAILED' });
+  }
+});
