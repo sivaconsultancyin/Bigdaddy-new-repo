@@ -3,7 +3,7 @@ import { ApiClient } from '../../api/client';
 import { Radio, RefreshCw } from 'lucide-react';
 
 type Match = {
-  id:string; tournament:string; format:string; teamA:string; teamB:string;
+  id:string; tournament:string; format:string; teamA:string; teamB:string; venue?:string; matchDate?:string; startTime?:string; oversLimit:number; teamAPlayers?:string[]; teamBPlayers?:string[]; teamACaptain?:string; teamBCaptain?:string; teamAWicketkeeper?:string; teamBWicketkeeper?:string;
   status:string; runs:number; wickets:number; legalBalls:number;
   currentInnings:number; result?:string|null;
 };
@@ -85,12 +85,12 @@ export const CricketLiveScores:React.FC = () => {
         {visible.map(m=><button type="button" key={m.id} onClick={()=>setSelectedId(selectedId===m.id?'':m.id)}
           className={`block w-full rounded-xl border bg-zinc-900/70 p-3 text-left ${selectedId===m.id?'border-amber-500/50':'border-zinc-800'}`}>
           <div className="flex items-center justify-between gap-2 text-[9px] text-zinc-500">
-            <span>{m.tournament||'Cricket'} · {m.format}</span>
+            <span>{m.tournament||'Cricket'} · {m.format} · {m.oversLimit} ov</span>
             <span className={m.status==='LIVE'?'text-emerald-300':'text-amber-300'}>{m.status==='LIVE'?'● LIVE':m.status}</span>
           </div>
           <div className="mt-2 text-xs font-bold text-zinc-100">{m.teamA} <span className="text-zinc-500">vs</span> {m.teamB}</div>
           <div className="mt-1 text-xl font-black text-amber-300">{m.runs}/{m.wickets} <span className="text-[10px] font-semibold text-zinc-400">({overs(m.legalBalls)} ov)</span></div>
-          <div className="text-[9px] text-zinc-500">Innings {m.currentInnings}{m.result? ` · ${m.result}`:''} · Tap for scorecard</div>
+          <div className="text-[9px] text-zinc-500">{m.matchDate} · {m.startTime} · {m.venue} · Innings {m.currentInnings}{m.result? ` · ${m.result}`:''} · Tap for scorecard</div>
         </button>)}
       </div>
     }
