@@ -119,6 +119,7 @@ async function startServer() {
     gameRouter,
     auditRouter,
     healthMonitorRouter,
+    cricketRouter,
     ...getBackendGameRouters(),
   ];
   routers.forEach(wrapAsyncRouter);
