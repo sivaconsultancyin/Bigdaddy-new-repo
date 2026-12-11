@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { CricketLiveScores } from '../components/player/CricketLiveScores';
 import { useAuth } from '../context/AuthContext';
 import { ApiClient } from '../api/client';
 import { GameInfo, LedgerEntry, TokenRequest, TokenRequestStatus } from '../../../shared/src/types';
