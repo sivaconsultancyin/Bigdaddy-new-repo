@@ -68,6 +68,17 @@ BEGIN
   SELECT * INTO m FROM public.cricket_matches WHERE id = p_match_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'CRICKET_MATCH_NOT_FOUND'; END IF;
   IF m.status <> 'LIVE' THEN RAISE EXCEPTION 'CRICKET_MATCH_NOT_LIVE'; END IF;
+  IF m.wickets >= 10 THEN RAISE EXCEPTION 'CRICKET_INNINGS_ALL_OUT'; END IF;
+  IF (m.format='T20' AND m.legal_balls>=120) OR (m.format='ODI' AND m.legal_balls>=300) THEN
+    RAISE EXCEPTION 'CRICKET_INNINGS_OVERS_COMPLETED';
+  END IF;
+  IF (p_extra_type='NONE' AND p_extras<>0)
+     OR (p_extra_type='WIDE' AND (p_extras<1 OR p_batter_runs<>0))
+     OR (p_extra_type='NO_BALL' AND p_extras<1)
+     OR (p_extra_type IN ('BYE','LEG_BYE','PENALTY') AND p_batter_runs<>0)
+     OR (p_is_wicket AND COALESCE(trim(p_wicket_type),'')='') THEN
+    RAISE EXCEPTION 'INVALID_EXTRAS_OR_WICKET_COMBINATION';
+  END IF;
   legal := p_extra_type NOT IN ('WIDE','NO_BALL');
   total := p_batter_runs + p_extras;
   next_ball := m.legal_balls + CASE WHEN legal THEN 1 ELSE 0 END;
