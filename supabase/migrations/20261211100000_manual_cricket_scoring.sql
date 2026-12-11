@@ -95,3 +95,30 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.cricket_record_delivery(TEXT,TEXT,TEXT,TEXT,INTEGER,INTEGER,TEXT,BOOLEAN,TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.cricket_record_delivery(TEXT,TEXT,TEXT,TEXT,INTEGER,INTEGER,TEXT,BOOLEAN,TEXT) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.cricket_undo_last_delivery(p_match_id TEXT, p_actor_id TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+AS $$
+DECLARE m public.cricket_matches%ROWTYPE;
+DECLARE last_delivery public.cricket_deliveries%ROWTYPE;
+BEGIN
+  SELECT * INTO m FROM public.cricket_matches WHERE id=p_match_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'CRICKET_MATCH_NOT_FOUND'; END IF;
+  IF m.status <> 'LIVE' THEN RAISE EXCEPTION 'CRICKET_MATCH_NOT_LIVE'; END IF;
+  SELECT * INTO last_delivery FROM public.cricket_deliveries
+    WHERE match_id=p_match_id AND innings=m.current_innings ORDER BY id DESC LIMIT 1 FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'CRICKET_NO_DELIVERY_TO_UNDO'; END IF;
+  DELETE FROM public.cricket_deliveries WHERE id=last_delivery.id;
+  UPDATE public.cricket_matches SET
+    runs=COALESCE((SELECT SUM(total_runs) FROM public.cricket_deliveries WHERE match_id=p_match_id AND innings=m.current_innings),0),
+    wickets=COALESCE((SELECT COUNT(*) FROM public.cricket_deliveries WHERE match_id=p_match_id AND innings=m.current_innings AND is_wicket),0),
+    legal_balls=COALESCE((SELECT COUNT(*) FROM public.cricket_deliveries WHERE match_id=p_match_id AND innings=m.current_innings AND legal_ball),0),
+    extras=COALESCE((SELECT SUM(extras) FROM public.cricket_deliveries WHERE match_id=p_match_id AND innings=m.current_innings),0),
+    updated_by=p_actor_id, updated_at=NOW()
+  WHERE id=p_match_id RETURNING * INTO m;
+  RETURN jsonb_build_object('match',to_jsonb(m),'undone_delivery_id',last_delivery.id);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.cricket_undo_last_delivery(TEXT,TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.cricket_undo_last_delivery(TEXT,TEXT) TO service_role;
