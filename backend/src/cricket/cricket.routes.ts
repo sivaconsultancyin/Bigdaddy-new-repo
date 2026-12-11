@@ -54,8 +54,8 @@ function publicMatch(row: any) {
 cricketRouter.post('/admin/login', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res) => {
   const username = String(req.body?.username || '').trim();
   const password = String(req.body?.password || '');
-  const user = db.getUserById(req.user!.id);
-  if (!user || user.username !== username || !(await bcrypt.compare(password, user.passwordHash))) {
+  const user = db.getUserByUsername(username);
+  if (!user || user.id !== req.user!.id || user.role !== UserRole.OWNER || !(await bcrypt.compare(password, user.passwordHash))) {
     return res.status(401).json({ error: 'INVALID_CRICKET_ADMIN_CREDENTIALS' });
   }
   return res.json({ authenticated: true, username: user.username });
