@@ -75,7 +75,7 @@ cricketRouter.get('/matches/:matchId', async (req, res) => {
     const matchId = encodeURIComponent(String(req.params.matchId));
     const rows = await supabaseRequest<any[]>('GET', `cricket_matches?select=*&id=eq.${matchId}&limit=1`);
     if (!rows?.[0]) return res.status(404).json({ error: 'CRICKET_MATCH_NOT_FOUND' });
-    const deliveries = await supabaseRequest<any[]>('GET', `cricket_deliveries?select=*&match_id=eq.${matchId}&order=id.desc&limit=120`);
+    const deliveries = await supabaseRequest<any[]>('GET', `cricket_deliveries?select=id,innings,over_number,ball_in_over,batter,bowler,batter_runs,extras,extra_type,is_wicket,wicket_type,total_runs,legal_ball,created_at&match_id=eq.${matchId}&order=id.desc&limit=120`);
     return res.json({ match: publicMatch(rows[0]), deliveries: (deliveries || []).reverse() });
   } catch (error: any) {
     return res.status(503).json({ error: error.message || 'CRICKET_MATCH_UNAVAILABLE' });
