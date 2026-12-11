@@ -52,7 +52,7 @@ CREATE OR REPLACE FUNCTION public.cricket_record_delivery(
   p_batter_runs INTEGER, p_extras INTEGER, p_extra_type TEXT,
   p_is_wicket BOOLEAN, p_wicket_type TEXT
 ) RETURNS JSONB
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = public
 AS $$
 DECLARE m public.cricket_matches%ROWTYPE;
 DECLARE legal BOOLEAN;
@@ -109,7 +109,7 @@ GRANT EXECUTE ON FUNCTION public.cricket_record_delivery(TEXT,TEXT,TEXT,TEXT,INT
 
 CREATE OR REPLACE FUNCTION public.cricket_undo_last_delivery(p_match_id TEXT, p_actor_id TEXT)
 RETURNS JSONB
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = public
 AS $$
 DECLARE m public.cricket_matches%ROWTYPE;
 DECLARE last_delivery public.cricket_deliveries%ROWTYPE;
