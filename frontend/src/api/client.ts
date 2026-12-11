@@ -612,4 +612,41 @@ export class ApiClient {
       return { logs: [] };
     }
   }
+  // Cricket — owner-only manual scoring tools
+  public static async cricketAdminLogin(credentials: { username: string; password: string }) {
+    return this.request('/cricket/admin/login', { method:'POST', body:JSON.stringify(credentials) });
+  }
+
+  public static async getCricketMatches() {
+    return this.request<{ matches: any[] }>('/cricket/matches');
+  }
+
+  public static async createCricketMatch(payload: { tournament:string; format:'T20'|'ODI'|'TEST'; teamA:string; teamB:string }) {
+    return this.request('/cricket/matches', { method:'POST', body:JSON.stringify(payload) });
+  }
+
+  public static async recordCricketDelivery(matchId:string, payload: {
+    batter:string; bowler:string; batterRuns:number; extras:number;
+    extraType:'NONE'|'WIDE'|'NO_BALL'|'BYE'|'LEG_BYE'|'PENALTY';
+    isWicket:boolean; wicketType?:string;
+  }) {
+    return this.request(`/cricket/matches/${encodeURIComponent(matchId)}/deliveries`, {
+      method:'POST', body:JSON.stringify(payload),
+    });
+  }
+
+  public static async updateCricketMatchStatus(matchId:string, payload:Record<string,unknown>) {
+    return this.request(`/cricket/matches/${encodeURIComponent(matchId)}/status`, {
+      method:'PATCH', body:JSON.stringify(payload),
+    });
+  }
+
+  public static async getCricketMatch(matchId:string) {
+    return this.request(`/cricket/matches/${encodeURIComponent(matchId)}`);
+  }
+
+  public static async undoLastCricketDelivery(matchId:string) {
+    return this.request(`/cricket/matches/${encodeURIComponent(matchId)}/undo-last-delivery`, {method:'POST',body:JSON.stringify({})});
+  }
+
 }

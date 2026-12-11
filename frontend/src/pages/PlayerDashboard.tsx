@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { CricketLiveScores } from '../components/player/CricketLiveScores';
 import { useAuth } from '../context/AuthContext';
 import { ApiClient } from '../api/client';
 import { GameInfo, LedgerEntry, TokenRequest, TokenRequestStatus } from '../../../shared/src/types';
@@ -144,6 +145,8 @@ export const PlayerDashboard: React.FC = () => {
           <span>Profile</span>
         </button>
       </div>
+
+      <CricketLiveScores />
 
       {/* =========================================================================
           CARD 1: GAMES CARD

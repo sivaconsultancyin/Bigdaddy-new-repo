@@ -1,0 +1,177 @@
+import { Router } from 'express';
+import bcrypt from 'bcryptjs';
+import { randomUUID } from 'node:crypto';
+import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.middleware';
+import { db } from '../db/storage';
+import { parseSupabaseHttpsConfig } from '../db/supabase-https';
+import { UserRole } from '../../../shared/src/types';
+
+export const cricketRouter = Router();
+
+function getCredentials() {
+  const config = parseSupabaseHttpsConfig();
+  if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
+  return config.credentials;
+}
+
+async function supabaseRequest<T>(method: 'GET'|'POST'|'PATCH', path: string, body?: unknown, prefer?: string): Promise<T> {
+  const credentials = getCredentials();
+  const response = await fetch(`${credentials.url}/rest/v1/${path}`, {
+    method,
+    headers: {
+      apikey: credentials.apiKey,
+      Authorization: `Bearer ${credentials.apiKey}`,
+      Accept: 'application/json',
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(prefer ? { Prefer: prefer } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(12000),
+  });
+  const raw = await response.text();
+  let data: any = null;
+  try { data = raw ? JSON.parse(raw) : null; } catch { data = null; }
+  if (!response.ok) {
+    const error = new Error(data?.message || data?.error || `CRICKET_STORAGE_HTTP_${response.status}`);
+    (error as any).status = response.status;
+    throw error;
+  }
+  return data as T;
+}
+
+function publicMatch(row: any) {
+  return {
+    id: row.id, tournament: row.tournament, format: row.format,
+    teamA: row.team_a, teamB: row.team_b, status: row.status,
+    currentInnings: row.current_innings, runs: row.runs, wickets: row.wickets,
+    legalBalls: row.legal_balls, extras: row.extras, target: row.target,
+    result: row.result, battingTeam: row.batting_team, bowlingTeam: row.bowling_team,
+    striker: row.striker, nonStriker: row.non_striker, currentBowler: row.current_bowler,
+    updatedAt: row.updated_at,
+  };
+}
+
+cricketRouter.post('/admin/login', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res) => {
+  const username = String(req.body?.username || '').trim();
+  const password = String(req.body?.password || '');
+  const user = db.getUserByUsername(username);
+  if (!user || user.id !== req.user!.id || user.role !== UserRole.OWNER || !(await bcrypt.compare(password, user.passwordHash))) {
+    return res.status(401).json({ error: 'INVALID_CRICKET_ADMIN_CREDENTIALS' });
+  }
+  return res.json({ authenticated: true, username: user.username });
+});
+
+cricketRouter.get('/matches', async (_req, res) => {
+  try {
+    const rows = await supabaseRequest<any[]>('GET', 'cricket_matches?select=*&order=updated_at.desc&limit=50');
+    return res.json({ matches: (Array.isArray(rows) ? rows : []).map(publicMatch) });
+  } catch (error: any) {
+    return res.status(503).json({ error: error.message || 'CRICKET_SCORES_UNAVAILABLE' });
+  }
+});
+
+cricketRouter.get('/matches/:matchId', async (req, res) => {
+  try {
+    const matchId = encodeURIComponent(String(req.params.matchId));
+    const rows = await supabaseRequest<any[]>('GET', `cricket_matches?select=*&id=eq.${matchId}&limit=1`);
+    if (!rows?.[0]) return res.status(404).json({ error: 'CRICKET_MATCH_NOT_FOUND' });
+    const deliveries = await supabaseRequest<any[]>('GET', `cricket_deliveries?select=id,innings,over_number,ball_in_over,batter,bowler,batter_runs,extras,extra_type,is_wicket,wicket_type,total_runs,legal_ball,created_at&match_id=eq.${matchId}&order=id.desc&limit=120`);
+    return res.json({ match: publicMatch(rows[0]), deliveries: (deliveries || []).reverse() });
+  } catch (error: any) {
+    return res.status(503).json({ error: error.message || 'CRICKET_MATCH_UNAVAILABLE' });
+  }
+});
+
+cricketRouter.post('/matches', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res) => {
+  const teamA = String(req.body?.teamA || '').trim();
+  const teamB = String(req.body?.teamB || '').trim();
+  const format = String(req.body?.format || '').toUpperCase();
+  const tournament = String(req.body?.tournament || '').trim();
+  if (!teamA || !teamB || teamA.length > 80 || teamB.length > 80 || teamA.toLowerCase() === teamB.toLowerCase() ||
+      !['T20','ODI','TEST'].includes(format) || tournament.length > 120) {
+    return res.status(400).json({ error: 'INVALID_CRICKET_MATCH' });
+  }
+  try {
+    const id = randomUUID();
+    const rows = await supabaseRequest<any[]>('POST', 'cricket_matches?select=*', {
+      id, tournament, format, team_a: teamA, team_b: teamB,
+      status: 'SCHEDULED', current_innings: 1, runs: 0, wickets: 0,
+      legal_balls: 0, extras: 0, created_by: req.user!.id, updated_by: req.user!.id,
+    }, 'return=representation');
+    db.logAudit({ actorId:req.user!.id, actorUsername:req.user!.username, actorRole:req.user!.role,
+      action:'CRICKET_MATCH_CREATED', targetType:'CRICKET_MATCH', targetId:id, details:{teamA,teamB,format,tournament} });
+    return res.status(201).json({ match: publicMatch(rows[0]) });
+  } catch (error: any) {
+    return res.status(503).json({ error: error.message || 'CRICKET_MATCH_CREATE_FAILED' });
+  }
+});
+
+cricketRouter.post('/matches/:matchId/deliveries', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res) => {
+  const body = req.body || {};
+  const batterRuns = Number(body.batterRuns);
+  const extras = Number(body.extras ?? 0);
+  const extraType = String(body.extraType || 'NONE').toUpperCase();
+  const wicketType = String(body.wicketType || '');
+  if (!Number.isInteger(batterRuns) || !Number.isInteger(extras) || !Number.isInteger(body.isWicket ? 1 : 0)) {
+    return res.status(400).json({ error: 'INVALID_DELIVERY_INPUT' });
+  }
+  try {
+    const result = await supabaseRequest<any>('POST', 'rpc/cricket_record_delivery', {
+      p_match_id: String(req.params.matchId), p_actor_id: req.user!.id,
+      p_batter: String(body.batter || ''), p_bowler: String(body.bowler || ''),
+      p_batter_runs: batterRuns, p_extras: extras, p_extra_type: extraType,
+      p_is_wicket: Boolean(body.isWicket), p_wicket_type: wicketType,
+    });
+    db.logAudit({ actorId:req.user!.id, actorUsername:req.user!.username, actorRole:req.user!.role,
+      action:'CRICKET_DELIVERY_RECORDED', targetType:'CRICKET_MATCH', targetId:String(req.params.matchId),
+      details:{batterRuns,extras,extraType,isWicket:Boolean(body.isWicket),deliveryId:result?.delivery_id} });
+    return res.json({ match: publicMatch(result.match), deliveryId: result.delivery_id });
+  } catch (error: any) {
+    return res.status(400).json({ error: error.message || 'CRICKET_DELIVERY_FAILED' });
+  }
+});
+
+cricketRouter.patch('/matches/:matchId/status', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res) => {
+  const status = String(req.body?.status || '').toUpperCase();
+  if (!['LIVE','INNINGS_BREAK','COMPLETED','ABANDONED'].includes(status)) {
+    return res.status(400).json({ error: 'INVALID_CRICKET_MATCH_STATUS' });
+  }
+  try {
+    const matchId = encodeURIComponent(String(req.params.matchId));
+    const rows = await supabaseRequest<any[]>('PATCH', `cricket_matches?id=eq.${matchId}&select=*`, {
+      status, updated_by:req.user!.id, updated_at:new Date().toISOString(),
+      ...(req.body?.result ? { result:String(req.body.result).slice(0,240) } : {}),
+      ...(req.body?.target !== undefined ? { target:Number(req.body.target) } : {}),
+      ...(req.body?.currentInnings !== undefined ? { current_innings:Number(req.body.currentInnings), runs:0, wickets:0, legal_balls:0, extras:0 } : {}),
+      ...(req.body?.runs !== undefined ? { runs:Math.max(0,Math.min(1000,Number(req.body.runs))) } : {}),
+      ...(req.body?.wickets !== undefined ? { wickets:Math.max(0,Math.min(10,Number(req.body.wickets))) } : {}),
+      ...(req.body?.legalBalls !== undefined ? { legal_balls:Math.max(0,Math.min(5000,Number(req.body.legalBalls))) } : {}),
+      ...(req.body?.extras !== undefined ? { extras:Math.max(0,Math.min(1000,Number(req.body.extras))) } : {}),
+      ...(req.body?.battingTeam ? { batting_team:String(req.body.battingTeam).slice(0,80) } : {}),
+      ...(req.body?.bowlingTeam ? { bowling_team:String(req.body.bowlingTeam).slice(0,80) } : {}),
+      ...(req.body?.striker ? { striker:String(req.body.striker).slice(0,80) } : {}),
+      ...(req.body?.nonStriker ? { non_striker:String(req.body.nonStriker).slice(0,80) } : {}),
+      ...(req.body?.bowler ? { current_bowler:String(req.body.bowler).slice(0,80) } : {}),
+    }, 'return=representation');
+    if (!rows?.[0]) return res.status(404).json({ error:'CRICKET_MATCH_NOT_FOUND' });
+    db.logAudit({ actorId:req.user!.id, actorUsername:req.user!.username, actorRole:req.user!.role,
+      action:'CRICKET_MATCH_STATUS_UPDATED', targetType:'CRICKET_MATCH', targetId:String(req.params.matchId), details:{status} });
+    return res.json({ match:publicMatch(rows[0]) });
+  } catch (error:any) {
+    return res.status(400).json({ error:error.message || 'CRICKET_MATCH_STATUS_UPDATE_FAILED' });
+  }
+});
+
+cricketRouter.post('/matches/:matchId/undo-last-delivery', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res) => {
+  try {
+    const result = await supabaseRequest<any>('POST', 'rpc/cricket_undo_last_delivery', {
+      p_match_id: String(req.params.matchId), p_actor_id: req.user!.id,
+    });
+    db.logAudit({ actorId:req.user!.id, actorUsername:req.user!.username, actorRole:req.user!.role,
+      action:'CRICKET_DELIVERY_UNDONE', targetType:'CRICKET_MATCH', targetId:String(req.params.matchId),
+      details:{deliveryId:result?.undone_delivery_id} });
+    return res.json({ match:publicMatch(result.match), undoneDeliveryId:result.undone_delivery_id });
+  } catch (error:any) {
+    return res.status(400).json({ error:error.message || 'CRICKET_UNDO_FAILED' });
+  }
+});
