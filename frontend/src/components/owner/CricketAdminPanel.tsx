@@ -42,6 +42,7 @@ export const CricketAdminPanel: React.FC = () => {
   const updateStatus=async(status:string)=>{if(!selected)return;setBusy(true);try{await ApiClient.updateCricketMatchStatus(selected.id,{status});await load();setMessage(`Match status: ${status}`);}catch(err:any){setMessage(err.message);}finally{setBusy(false);}};
   const addBall=async(batterRuns:number, wicket=false)=>{if(!selected)return;if(!batter.trim()||!bowler.trim()){setMessage('Enter batter and bowler names first');return;}setBusy(true);try{await ApiClient.recordCricketDelivery(selected.id,{batter,bowler,batterRuns,extras,extraType,isWicket:wicket||isWicket,wicketType});setRuns(0);setExtras(0);setExtraType('NONE');setIsWicket(false);await load();setMessage('Ball saved and live score updated');}catch(err:any){setMessage(err.message||'Score update failed');}finally{setBusy(false);}};
   const startInnings=async()=>{if(!selected)return;setBusy(true);try{await ApiClient.updateCricketMatchStatus(selected.id,{status:'LIVE',currentInnings:Math.min(4,selected.currentInnings+1),runs:0,wickets:0,legalBalls:0,extras:0});await load();}catch(err:any){setMessage(err.message);}finally{setBusy(false);}};
+  const undoLastBall=async()=>{if(!selected||!window.confirm('Undo the most recent delivery in this innings?'))return;setBusy(true);try{await ApiClient.undoLastCricketDelivery(selected.id);await load();setMessage('Last delivery removed and score recalculated');}catch(err:any){setMessage(err.message||'Could not undo delivery');}finally{setBusy(false);}};
 
   return <section className="rounded-2xl border border-emerald-500/30 bg-zinc-950 p-3.5 shadow-xl space-y-3">
     <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
@@ -77,7 +78,7 @@ export const CricketAdminPanel: React.FC = () => {
           <button className="rounded-xl border border-emerald-500/40 px-3 py-2 text-xs font-bold text-emerald-300" disabled={busy} onClick={()=>void updateStatus('COMPLETED')}>Complete</button>
         </div>
         {selected.status==='LIVE'&&<div className="space-y-2 rounded-xl border border-emerald-500/20 bg-zinc-900/60 p-3">
-          <h3 className="text-xs font-black text-emerald-200">Update next ball</h3>
+          <h3 className="text-xs font-black text-emerald-200">Update next ball</h3><button className="float-right text-[10px] font-bold text-rose-300 underline" disabled={busy} onClick={()=>void undoLastBall()}>Undo last ball</button>
           <input className={inputClass} placeholder="Batter name" value={batter} onChange={e=>setBatter(e.target.value)}/>
           <input className={inputClass} placeholder="Bowler name" value={bowler} onChange={e=>setBowler(e.target.value)}/>
           <div className="grid grid-cols-2 gap-2"><label className="text-[10px] text-zinc-400">Batter runs<select className={inputClass} value={runs} onChange={e=>setRuns(Number(e.target.value))}>{[0,1,2,3,4,5,6].map(n=><option key={n} value={n}>{n}</option>)}</select></label><label className="text-[10px] text-zinc-400">Extras<input className={inputClass} type="number" min="0" max="10" value={extras} onChange={e=>setExtras(Number(e.target.value))}/></label></div>
