@@ -3,7 +3,7 @@ import { ApiClient } from '../../api/client';
 import { LockKeyhole, Trophy, Plus, RefreshCw, Radio, CheckCircle2 } from 'lucide-react';
 
 type Match = {
-  id:string; tournament:string; format:'T20'|'ODI'|'TEST'; teamA:string; teamB:string;
+  id:string; tournament:string; format:'T20'|'ODI'|'LEAGUE'; teamA:string; teamB:string;
   status:string; currentInnings:number; runs:number; wickets:number; legalBalls:number;
   extras:number; result?:string|null; battingTeam?:string|null; bowlingTeam?:string|null;
   striker?:string|null; nonStriker?:string|null; currentBowler?:string|null; updatedAt:string;
@@ -22,9 +22,13 @@ export const CricketAdminPanel: React.FC = () => {
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
   const [tournament,setTournament]=useState('');
-  const [format,setFormat]=useState<'T20'|'ODI'|'TEST'>('T20');
+  const [format,setFormat]=useState<'T20'|'ODI'|'LEAGUE'>('T20');
   const [teamA,setTeamA]=useState('');
   const [teamB,setTeamB]=useState('');
+  const [venue,setVenue]=useState(''),[matchDate,setMatchDate]=useState(''),[startTime,setStartTime]=useState('');
+  const [leagueOvers,setLeagueOvers]=useState(20),[teamAPlayers,setTeamAPlayers]=useState(''),[teamBPlayers,setTeamBPlayers]=useState('');
+  const [teamACaptain,setTeamACaptain]=useState(''),[teamBCaptain,setTeamBCaptain]=useState('');
+  const [teamAWicketkeeper,setTeamAWicketkeeper]=useState(''),[teamBWicketkeeper,setTeamBWicketkeeper]=useState('');
   const [batter,setBatter]=useState('');
   const [bowler,setBowler]=useState('');
   const [runs,setRuns]=useState(0);
@@ -39,7 +43,7 @@ export const CricketAdminPanel: React.FC = () => {
   useEffect(()=>{if(!selectedId&&matches.length>0)setSelectedId(matches[0].id);},[matches,selectedId]);
 
   const login=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setMessage('');try{await ApiClient.cricketAdminLogin({username,password});setAuthenticated(true);setPassword('');setMessage('Cricket Admin login successful');}catch(err:any){setMessage(err.message||'Login failed');}finally{setBusy(false);}};
-  const createMatch=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setMessage('');try{const data:any=await ApiClient.createCricketMatch({tournament,format,teamA,teamB});setSelectedId(data.match.id);setTeamA('');setTeamB('');await load();setMessage('Match created');}catch(err:any){setMessage(err.message||'Could not create match');}finally{setBusy(false);}};
+  const createMatch=async(e:React.FormEvent)=>{e.preventDefault();const a=teamAPlayers.split(/[\\n,]+/).map(v=>v.trim()).filter(Boolean),b=teamBPlayers.split(/[\\n,]+/).map(v=>v.trim()).filter(Boolean);if(a.length!==11||b.length!==11){setMessage('ప్రతి జట్టుకు 11 మంది ఆటగాళ్లు నమోదు చేయండి');return;}if(!a.includes(teamACaptain.trim())||!a.includes(teamAWicketkeeper.trim())||!b.includes(teamBCaptain.trim())||!b.includes(teamBWicketkeeper.trim())){setMessage('Captain, Wicketkeeper పేర్లు Playing XIలో ఉండాలి');return;}setBusy(true);setMessage('');try{const data:any=await ApiClient.createCricketMatch({tournament,format,oversLimit:format==='T20'?20:format==='ODI'?50:leagueOvers,teamA,teamB,venue,matchDate,startTime,teamAPlayers:a,teamBPlayers:b,teamACaptain,teamBCaptain,teamAWicketkeeper,teamBWicketkeeper});setSelectedId(data.match.id);await load();setMessage('Match created');}catch(err:any){setMessage(err.message||'Could not create match');}finally{setBusy(false);}};
   const updateStatus=async(status:string)=>{if(!selected)return;setBusy(true);try{await ApiClient.updateCricketMatchStatus(selected.id,{status});await load();setMessage(`Match status: ${status}`);}catch(err:any){setMessage(err.message);}finally{setBusy(false);}};
   const addBall=async(batterRuns:number, wicket=false)=>{if(!selected)return;if(!batter.trim()||!bowler.trim()){setMessage('Enter batter and bowler names first');return;}setBusy(true);try{await ApiClient.recordCricketDelivery(selected.id,{batter,bowler,batterRuns,extras,extraType,isWicket:wicket||isWicket,wicketType});setRuns(0);setExtras(0);setExtraType('NONE');setIsWicket(false);await load();setMessage('Ball saved and live score updated');}catch(err:any){setMessage(err.message||'Score update failed');}finally{setBusy(false);}};
   const startInnings=async()=>{if(!selected)return;setBusy(true);try{await ApiClient.updateCricketMatchStatus(selected.id,{status:'LIVE',currentInnings:Math.min(4,selected.currentInnings+1),runs:0,wickets:0,legalBalls:0,extras:0});await load();}catch(err:any){setMessage(err.message);}finally{setBusy(false);}};
@@ -58,10 +62,19 @@ export const CricketAdminPanel: React.FC = () => {
     </form>:<>
       <form onSubmit={createMatch} className="grid grid-cols-2 gap-2">
         <input className={inputClass+' col-span-2'} placeholder="Tournament / Series" value={tournament} onChange={e=>setTournament(e.target.value)}/>
-        <select className={inputClass} value={format} onChange={e=>setFormat(e.target.value as any)}><option>T20</option><option>ODI</option><option>TEST</option></select>
-        <div className="flex items-center text-[10px] text-zinc-500">Create a new match</div>
+        <select className={inputClass} value={format} onChange={e=>setFormat(e.target.value as any)}><option value="T20">T20</option><option value="ODI">ODI</option><option value="LEAGUE">League</option></select>
+        {format==='LEAGUE'?<input className={inputClass} type="number" min="1" max="50" value={leagueOvers} onChange={e=>setLeagueOvers(Math.max(1,Math.min(50,Number(e.target.value)||1)))} placeholder="League overs (1–50)"/>:<div className="flex items-center text-[10px] text-zinc-500">{format==='T20'?20:50} overs</div>}
+        <input className={inputClass} type="date" value={matchDate} onChange={e=>setMatchDate(e.target.value)} required/>
+        <input className={inputClass} type="time" value={startTime} onChange={e=>setStartTime(e.target.value)} required/>
+        <input className={inputClass+' col-span-2'} placeholder="Venue / Stadium" value={venue} onChange={e=>setVenue(e.target.value)} required/>
         <input className={inputClass} placeholder="Team A" value={teamA} onChange={e=>setTeamA(e.target.value)} required/>
         <input className={inputClass} placeholder="Team B" value={teamB} onChange={e=>setTeamB(e.target.value)} required/>
+        <textarea className={inputClass+' col-span-2'} rows={4} placeholder="Team A Playing XI — 11 names, one per line" value={teamAPlayers} onChange={e=>setTeamAPlayers(e.target.value)} required/>
+        <input className={inputClass} placeholder="Team A Captain" value={teamACaptain} onChange={e=>setTeamACaptain(e.target.value)} required/>
+        <input className={inputClass} placeholder="Team A Wicketkeeper" value={teamAWicketkeeper} onChange={e=>setTeamAWicketkeeper(e.target.value)} required/>
+        <textarea className={inputClass+' col-span-2'} rows={4} placeholder="Team B Playing XI — 11 names, one per line" value={teamBPlayers} onChange={e=>setTeamBPlayers(e.target.value)} required/>
+        <input className={inputClass} placeholder="Team B Captain" value={teamBCaptain} onChange={e=>setTeamBCaptain(e.target.value)} required/>
+        <input className={inputClass} placeholder="Team B Wicketkeeper" value={teamBWicketkeeper} onChange={e=>setTeamBWicketkeeper(e.target.value)} required/>
         <button className={buttonClass+' col-span-2'} disabled={busy}><Plus className="mr-1 inline h-3 w-3"/> Create Match</button>
       </form>
       <div className="flex items-center gap-2"><select className={inputClass} value={selectedId} onChange={e=>setSelectedId(e.target.value)}><option value="">Select match</option>{matches.map(m=><option key={m.id} value={m.id}>{m.teamA} vs {m.teamB} · {m.status}</option>)}</select><button onClick={()=>void load()} className="rounded-xl border border-zinc-700 p-2 text-zinc-300"><RefreshCw className="h-4 w-4"/></button></div>
@@ -75,11 +88,12 @@ export const CricketAdminPanel: React.FC = () => {
         <div className="flex flex-wrap gap-2">
           <button className={buttonClass} disabled={busy} onClick={()=>void updateStatus('LIVE')}><Radio className="mr-1 inline h-3 w-3"/> Start / Resume</button>
           <button className="rounded-xl border border-amber-500/40 px-3 py-2 text-xs font-bold text-amber-300" disabled={busy} onClick={()=>void updateStatus('INNINGS_BREAK')}>Innings Break</button>
-          {selected.status==='INNINGS_BREAK'&&selected.currentInnings<(selected.format==='TEST'?4:2)&&<button className="rounded-xl border border-sky-500/40 px-3 py-2 text-xs font-bold text-sky-300" disabled={busy} onClick={()=>void startInnings()}>Start Next Innings</button>}
+          {selected.status==='INNINGS_BREAK'&&selected.currentInnings<2&&<button className="rounded-xl border border-sky-500/40 px-3 py-2 text-xs font-bold text-sky-300" disabled={busy} onClick={()=>void startInnings()}>Start Next Innings</button>}
           <button className="rounded-xl border border-emerald-500/40 px-3 py-2 text-xs font-bold text-emerald-300" disabled={busy} onClick={()=>void updateStatus('COMPLETED')}>Complete</button>
         </div>
         {selected.status==='LIVE'&&<div className="space-y-2 rounded-xl border border-emerald-500/20 bg-zinc-900/60 p-3">
-          <h3 className="text-xs font-black text-emerald-200">Update next ball</h3><button className="float-right text-[10px] font-bold text-rose-300 underline" disabled={busy} onClick={()=>void undoLastBall()}>Undo last ball</button>
+          <h3 className="text-xs font-black text-emerald-200">Update next ball · tap runs</h3>
+          <div className="grid grid-cols-6 gap-1">{[0,1,2,3,4,6].map(n=><button type="button" key={n} className={buttonClass+' px-1'} disabled={busy} onClick={()=>void addBall(n,false)}>{n===0?'Dot':n}</button>)}</div><button className="float-right text-[10px] font-bold text-rose-300 underline" disabled={busy} onClick={()=>void undoLastBall()}>Undo last ball</button>
           <input className={inputClass} placeholder="Batter name" value={batter} onChange={e=>setBatter(e.target.value)}/>
           <input className={inputClass} placeholder="Bowler name" value={bowler} onChange={e=>setBowler(e.target.value)}/>
           <div className="grid grid-cols-2 gap-2"><label className="text-[10px] text-zinc-400">Batter runs<select className={inputClass} value={runs} onChange={e=>setRuns(Number(e.target.value))}>{[0,1,2,3,4,5,6].map(n=><option key={n} value={n}>{n}</option>)}</select></label><label className="text-[10px] text-zinc-400">Extras<input className={inputClass} type="number" min="0" max="10" value={extras} onChange={e=>setExtras(Number(e.target.value))}/></label></div>
