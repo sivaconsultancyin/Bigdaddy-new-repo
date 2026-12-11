@@ -74,7 +74,7 @@ export const CricketAdminPanel: React.FC = () => {
         <div className="flex flex-wrap gap-2">
           <button className={buttonClass} disabled={busy} onClick={()=>void updateStatus('LIVE')}><Radio className="mr-1 inline h-3 w-3"/> Start / Resume</button>
           <button className="rounded-xl border border-amber-500/40 px-3 py-2 text-xs font-bold text-amber-300" disabled={busy} onClick={()=>void updateStatus('INNINGS_BREAK')}>Innings Break</button>
-          {selected.status==='INNINGS_BREAK'&&selected.currentInnings<4&&<button className="rounded-xl border border-sky-500/40 px-3 py-2 text-xs font-bold text-sky-300" disabled={busy} onClick={()=>void startInnings()}>Start Next Innings</button>}
+          {selected.status==='INNINGS_BREAK'&&selected.currentInnings<(selected.format==='TEST'?4:2)&&<button className="rounded-xl border border-sky-500/40 px-3 py-2 text-xs font-bold text-sky-300" disabled={busy} onClick={()=>void startInnings()}>Start Next Innings</button>}
           <button className="rounded-xl border border-emerald-500/40 px-3 py-2 text-xs font-bold text-emerald-300" disabled={busy} onClick={()=>void updateStatus('COMPLETED')}>Complete</button>
         </div>
         {selected.status==='LIVE'&&<div className="space-y-2 rounded-xl border border-emerald-500/20 bg-zinc-900/60 p-3">
