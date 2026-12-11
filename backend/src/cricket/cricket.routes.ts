@@ -95,7 +95,7 @@ cricketRouter.post('/matches', authenticateJWT, requireRole(UserRole.OWNER), asy
   const b=Array.isArray(body.teamBPlayers)?body.teamBPlayers.map((v:any)=>String(v).trim()):[];
   const captainA=String(body.teamACaptain||'').trim(), captainB=String(body.teamBCaptain||'').trim();
   const keeperA=String(body.teamAWicketkeeper||'').trim(), keeperB=String(body.teamBWicketkeeper||'').trim();
-  const validDate=/^\\d{4}-\\d{2}-\\d{2}$/.test(matchDate)&&!Number.isNaN(Date.parse(matchDate+'T00:00:00Z'));
+  const validDate=/^\d{4}-\\d{2}-\\d{2}$/.test(matchDate)&&!Number.isNaN(Date.parse(matchDate+'T00:00:00Z'));
   const validTime=/^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(startTime);
   if(!teamA||!teamB||teamA.length>80||teamB.length>80||teamA.toLowerCase()===teamB.toLowerCase()||
     !['T20','ODI','LEAGUE'].includes(format)||tournament.length>120||venue.length>160||!validDate||!validTime||
