@@ -645,4 +645,8 @@ export class ApiClient {
     return this.request(`/cricket/matches/${encodeURIComponent(matchId)}`);
   }
 
+  public static async undoLastCricketDelivery(matchId:string) {
+    return this.request(`/cricket/matches/${encodeURIComponent(matchId)}/undo-last-delivery`, {method:'POST',body:JSON.stringify({})});
+  }
+
 }
