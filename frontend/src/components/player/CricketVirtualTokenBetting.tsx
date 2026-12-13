@@ -1,5 +1,5 @@
 import React,{useEffect,useMemo,useState} from 'react';
-import {ArrowLeft,Clock,Radio,RefreshCw,ShieldCheck} from 'lucide-react';
+import {ArrowLeft,Clock,RefreshCw,ShieldCheck} from 'lucide-react';
 import {ApiClient} from '../../api/client';
 
 type Match={
@@ -95,7 +95,7 @@ export const CricketVirtualTokenBetting:React.FC=()=>{
  };
  return <div className="mb-4 space-y-2">
   <div className="space-y-2">
-   {matches.filter(m=>['SCHEDULED','LIVE','INNINGS_BREAK'].includes(m.status)).map(m=><button type="button" key={m.id} onClick={()=>setSelectedId(m.id)} className="w-full rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 text-left">
+   {matches.filter(m=>['SCHEDULED','LIVE','INNINGS_BREAK'].includes(m.status)||m.id===selectedId).map(m=><button type="button" key={m.id} onClick={()=>setSelectedId(m.id)} className="w-full rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 text-left">
     <div className="flex justify-between text-[9px] text-zinc-500"><span>{m.matchCategory==='DOMESTIC'?'Domestic':'International'} · {m.tournament||m.format}</span><b className={m.status==='LIVE'?'text-emerald-300':'text-amber-300'}>{m.status==='LIVE'?'● LIVE':m.status}</b></div>
     <div className="mt-1 text-sm font-bold text-zinc-100">{m.teamA} <span className="text-zinc-500">vs</span> {m.teamB}</div>
     {m.status==='SCHEDULED'?<div className="mt-1 flex items-center gap-2 text-lg font-black text-amber-300"><Clock className="h-4 w-4"/>{countdown(m.matchDate,m.startTime,now)}</div>:<div className="mt-1 text-lg font-black text-amber-300">{m.runs}/{m.wickets} <span className="text-[10px] text-zinc-400">({overText(m.legalBalls)} ov)</span></div>}
