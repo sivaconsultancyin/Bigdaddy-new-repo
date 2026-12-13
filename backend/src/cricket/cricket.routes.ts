@@ -157,7 +157,8 @@ cricketRouter.post('/matches/:matchId/deliveries', authenticateJWT, requireRole(
       p_batter: String(body.batter || ''), p_bowler: String(body.bowler || ''),
       p_batter_runs: batterRuns, p_extras: extras, p_extra_type: extraType,
       p_is_wicket: Boolean(body.isWicket), p_wicket_type: wicketType,
-      p_new_batter: String(body.newBatter || ''), p_dismissed_batter: String(body.dismissedBatter || body.batter || ''),
+      p_new_batter: Boolean(body.isWicket) ? String(body.newBatter || '') : '',
+      p_dismissed_batter: Boolean(body.isWicket) ? String(body.dismissedBatter || body.batter || '') : '',
     });
     db.logAudit({ actorId:req.user!.id, actorUsername:req.user!.username, actorRole:req.user!.role,
       action:'CRICKET_DELIVERY_RECORDED', targetType:'CRICKET_MATCH', targetId:String(req.params.matchId),
