@@ -107,7 +107,7 @@ async function refreshAutomaticCricketMarket(match:any, existing:any) {
   return saved?.market||null;
 }
 
-// Cricket Admin identities authenticate through the standard username/password login.\n
+// Cricket Admin identities authenticate through the standard username/password login.
 
 cricketRouter.get('/fixtures', async (req, res) => {
   const month = String(req.query.month || '2027-01');
