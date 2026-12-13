@@ -101,7 +101,7 @@ const MainLayout: React.FC = () => {
                 </button>
                 <CricketLiveScores />
               </div>
-            ) : {isPlayer && activeTab === 'profile' ? (
+            ) : isPlayer && activeTab === 'profile' ? (
               <PlayerProfilePage onBack={() => playerNavigate('games')} />
             ) : isPlayer && activeTab === 'history' ? (
               <PlayerHistoryPage onBack={() => playerNavigate('games')} />
