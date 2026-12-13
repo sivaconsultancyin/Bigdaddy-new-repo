@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { CricketAdminPanel } from '../components/owner/CricketAdminPanel';
-import { CricketAdminManagement } from '../components/owner/CricketAdminManagement';
 import { useAuth } from '../context/AuthContext';
 import { ApiClient } from '../api/client';
 import {
@@ -388,6 +387,11 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
 
   // If a game screen is active, render it exclusively for Player accounts via game module registry
   const activeGameModule = isPlayer ? getFrontendGameModule(activeGameCode) : undefined;
+  // Dedicated Cricket Admin accounts receive only the isolated Cricket Admin workspace.
+  if (String(user?.role || '') === 'CRICKET_ADMIN') {
+    return <CricketAdminPanel />;
+  }
+
   if (activeGameModule) {
     const ActiveGameComponent = activeGameModule.Component;
     return <ActiveGameComponent onBackToLobby={() => setActiveGameCode(null)} />;
@@ -2002,13 +2006,6 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
             </div>
           )}
         </section>
-      )}
-
-      {isOwner && activeTab === 'management' && (
-        <div className="space-y-3">
-          <CricketAdminManagement />
-          <CricketAdminPanel />
-        </div>
       )}
 
       {/* =========================================================================
