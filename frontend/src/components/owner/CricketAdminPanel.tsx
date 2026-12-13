@@ -44,6 +44,7 @@ export const CricketAdminPanel: React.FC = () => {
   const [extraType,setExtraType]=useState<'NONE'|'WIDE'|'NO_BALL'|'BYE'|'LEG_BYE'|'PENALTY'>('NONE');
   const [isWicket,setIsWicket]=useState(false),[wicketType,setWicketType]=useState('BOWLED');
   const [newBatter,setNewBatter]=useState(''),[dismissedBatter,setDismissedBatter]=useState('');
+  const initializedMatchId=useRef('');
 
   const upcomingMatches=useMemo(()=>matches.filter(m=>m.status==='SCHEDULED'&&!isMatchTimeReached(m)),[matches]);
   const liveMatches=useMemo(()=>matches.filter(m=>m.status==='LIVE'||m.status==='INNINGS_BREAK'||(m.status==='SCHEDULED'&&isMatchTimeReached(m))),[matches]);
