@@ -25,5 +25,5 @@ export const CricketVirtualTokenBetting:React.FC=()=>{
    <div className="mt-3 border-t border-zinc-800 pt-2"><b className="text-[10px] text-zinc-300">Your bets</b>{bets.length===0?<p className="mt-1 text-[10px] text-zinc-500">No bets placed.</p>:bets.map(b=><div key={b.id} className="flex justify-between py-1 text-[10px] text-zinc-400"><span>{b.selection==='A'?selected.teamA:selected.teamB} · {b.stake} × {b.odds}</span><b className="text-zinc-200">{b.status}</b></div>)}</div>
   </div>}
   {message&&<p className="mt-2 text-[10px] text-amber-200">{message}</p>}
- </section>;
+ </div>;
 };
