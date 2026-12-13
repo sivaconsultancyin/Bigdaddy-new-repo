@@ -1020,19 +1020,19 @@ class SupabasePostgresStore {
 
   public persistUserCreated(params: {
     user: StoredUserRecord;
-    wallet: Wallet;
+    wallet?: Wallet;
     referral?: ReferralCodeRecord;
   }) {
     const snapshot = {
       user: { ...params.user },
-      wallet: { ...params.wallet },
+      wallet: params.wallet ? { ...params.wallet } : undefined,
       referral: params.referral ? { ...params.referral } : undefined,
     };
 
     this.enqueue('user-created', async () => {
       await this.withTransaction(async (client) => {
         await this.upsertUser(client, snapshot.user);
-        await this.upsertWallet(client, snapshot.wallet);
+        if (snapshot.wallet) await this.upsertWallet(client, snapshot.wallet);
         if (snapshot.referral) {
           await client.query(
             `INSERT INTO referral_codes (code, owner_user_id, admin_id, active)
@@ -1048,6 +1048,15 @@ class SupabasePostgresStore {
         }
       });
     });
+  }
+
+  public async persistUserPassword(userId: string, passwordHash: string, updatedAt: string): Promise<void> {
+    if (!this.isReady()) throw new Error('DATABASE_NOT_READY');
+    await this.writeQueue;
+    await this.getPool().query(
+      'UPDATE users SET password_hash = $1, updated_at = $2 WHERE id = $3',
+      [passwordHash, updatedAt, userId]
+    );
   }
 
   public async persistUserStatus(userId: string, isActive: boolean, updatedAt: string): Promise<void> {
