@@ -105,6 +105,68 @@ cricketRouter.get('/matches/:matchId', async (req, res) => {
   }
 });
 
+
+cricketRouter.get('/virtual-tokens/me', authenticateJWT, async (req: AuthenticatedRequest, res) => {
+  try {
+    const rows=await supabaseRequest<any[]>('GET',`cricket_token_accounts?select=balance&user_id=eq.${encodeURIComponent(req.user!.id)}&limit=1`);
+    return res.json({balance:rows?.[0]?.balance||'0.00',currency:'VIRTUAL_TOKEN'});
+  } catch(error:any){return res.status(503).json({error:error.message||'VIRTUAL_TOKEN_BALANCE_UNAVAILABLE'});}
+});
+cricketRouter.post('/virtual-tokens/issue', authenticateJWT, requireRole(UserRole.OWNER), async(req:AuthenticatedRequest,res)=>{
+  const userId=String(req.body?.userId||'').trim(), amount=String(req.body?.amount||'').trim();
+  if(!userId||!/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(amount)||Number(amount)<=0)return res.status(400).json({error:'INVALID_VIRTUAL_TOKEN_ISSUE'});
+  try{
+    const result=await supabaseRequest<any>('POST','rpc/cricket_issue_virtual_tokens',{p_user_id:userId,p_amount:amount,p_actor_id:req.user!.id,p_idempotency_key:String(req.get('Idempotency-Key')||randomUUID())});
+    db.logAudit({actorId:req.user!.id,actorUsername:req.user!.username,actorRole:req.user!.role,action:'CRICKET_VIRTUAL_TOKENS_ISSUED',targetType:'USER',targetId:userId,details:{amount}});
+    return res.json(result);
+  }catch(error:any){return res.status(400).json({error:error.message||'VIRTUAL_TOKEN_ISSUE_FAILED'});}
+});
+cricketRouter.get('/matches/:matchId/market', authenticateJWT, async(req:AuthenticatedRequest,res)=>{
+  try{
+    const id=encodeURIComponent(String(req.params.matchId));
+    const [matches,markets]=await Promise.all([
+      supabaseRequest<any[]>('GET',`cricket_matches?select=id,team_a,team_b,status,result&id=eq.${id}&limit=1`),
+      supabaseRequest<any[]>('GET',`cricket_betting_markets?select=odds_a,odds_b,betting_open,updated_at&match_id=eq.${id}&limit=1`)
+    ]);
+    if(!matches?.[0])return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
+    return res.json({match:matches[0],market:markets?.[0]||null});
+  }catch(error:any){return res.status(503).json({error:error.message||'CRICKET_MARKET_UNAVAILABLE'});}
+});
+cricketRouter.patch('/matches/:matchId/market', authenticateJWT, requireRole(UserRole.OWNER), async(req:AuthenticatedRequest,res)=>{
+  const oddsA=Number(req.body?.oddsA),oddsB=Number(req.body?.oddsB),bettingOpen=req.body?.bettingOpen!==false;
+  if(!Number.isFinite(oddsA)||!Number.isFinite(oddsB)||oddsA<1||oddsB<1||oddsA>1000||oddsB>1000)return res.status(400).json({error:'INVALID_CRICKET_ODDS'});
+  try{
+    const result=await supabaseRequest<any>('POST','rpc/cricket_set_betting_market',{p_match_id:String(req.params.matchId),p_odds_a:oddsA,p_odds_b:oddsB,p_betting_open:bettingOpen,p_actor_id:req.user!.id});
+    return res.json(result);
+  }catch(error:any){return res.status(400).json({error:error.message||'CRICKET_MARKET_UPDATE_FAILED'});}
+});
+cricketRouter.post('/matches/:matchId/bets', authenticateJWT, async(req:AuthenticatedRequest,res)=>{
+  if(req.user!.role!==UserRole.PLAYER)return res.status(403).json({error:'PLAYER_ONLY_VIRTUAL_TOKEN_BETTING'});
+  const selection=String(req.body?.selection||'').toUpperCase(),amount=String(req.body?.amount||'').trim();
+  if(!['A','B'].includes(selection)||!/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(amount)||Number(amount)<=0)return res.status(400).json({error:'INVALID_CRICKET_BET'});
+  try{
+    const result=await supabaseRequest<any>('POST','rpc/cricket_place_virtual_token_bet',{p_match_id:String(req.params.matchId),p_user_id:req.user!.id,p_selection:selection,p_stake:amount,p_idempotency_key:String(req.get('Idempotency-Key')||randomUUID())});
+    return res.status(201).json(result);
+  }catch(error:any){return res.status(400).json({error:error.message||'CRICKET_BET_FAILED'});}
+});
+cricketRouter.get('/matches/:matchId/bets', authenticateJWT, async(req:AuthenticatedRequest,res)=>{
+  try{
+    const id=encodeURIComponent(String(req.params.matchId));
+    const own=req.user!.role===UserRole.OWNER?'':`&user_id=eq.${encodeURIComponent(req.user!.id)}`;
+    const rows=await supabaseRequest<any[]>('GET',`cricket_virtual_bets?select=id,match_id,user_id,selection,odds,stake,potential_return,status,created_at,settled_at&match_id=eq.${id}${own}&order=created_at.desc&limit=100`);
+    return res.json({bets:rows||[]});
+  }catch(error:any){return res.status(503).json({error:error.message||'CRICKET_BET_HISTORY_UNAVAILABLE'});}
+});
+cricketRouter.post('/matches/:matchId/settle', authenticateJWT, requireRole(UserRole.OWNER), async(req:AuthenticatedRequest,res)=>{
+  const outcome=String(req.body?.outcome||'').toUpperCase();
+  if(!['A','B','VOID'].includes(outcome))return res.status(400).json({error:'INVALID_CRICKET_BET_OUTCOME'});
+  try{
+    const result=await supabaseRequest<any>('POST','rpc/cricket_settle_virtual_token_bets',{p_match_id:String(req.params.matchId),p_outcome:outcome,p_actor_id:req.user!.id});
+    db.logAudit({actorId:req.user!.id,actorUsername:req.user!.username,actorRole:req.user!.role,action:'CRICKET_VIRTUAL_BETS_SETTLED',targetType:'CRICKET_MATCH',targetId:String(req.params.matchId),details:{outcome}});
+    return res.json(result);
+  }catch(error:any){return res.status(400).json({error:error.message||'CRICKET_BET_SETTLEMENT_FAILED'});}
+});
+
 cricketRouter.post('/matches', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res) => {
   const body=req.body||{};
   const teamA=String(body.teamA||'').trim(), teamB=String(body.teamB||'').trim();

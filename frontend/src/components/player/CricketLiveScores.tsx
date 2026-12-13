@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ApiClient } from '../../api/client';
 import { Radio, RefreshCw } from 'lucide-react';
+import { CricketVirtualTokenBetting } from './CricketVirtualTokenBetting';
 
 type Match = {
   id:string; tournament:string; format:string; teamA:string; teamB:string; venue?:string; matchDate?:string; startTime?:string; oversLimit:number; teamAPlayers?:string[]; teamBPlayers?:string[]; teamACaptain?:string; teamBCaptain?:string; teamAWicketkeeper?:string; teamBWicketkeeper?:string;
@@ -75,7 +76,7 @@ export const CricketLiveScores:React.FC = () => {
   const dateLabel=(value:string)=>value?new Date(value+'T00:00:00').toLocaleDateString('en-IN',{day:'2-digit',month:'short'}):'';
   const timeLabel=(f:any)=>f.startTime?String(f.startTime).slice(0,5)+' '+(f.timeZone==='Asia/Kolkata'?'IST':f.timeZone==='Africa/Johannesburg'?'SAST':f.timeZone):'Time TBC';
 
-  return <section className="rounded-2xl border border-emerald-500/25 bg-zinc-950 p-3.5 shadow-xl">
+  return <><CricketVirtualTokenBetting/><section className="rounded-2xl border border-emerald-500/25 bg-zinc-950 p-3.5 shadow-xl">
     <div className="mb-3 flex items-center justify-between border-b border-zinc-800 pb-2">
       <div className="flex items-center gap-2">
         <Radio className="h-4 w-4 text-emerald-400"/>
@@ -149,5 +150,5 @@ export const CricketLiveScores:React.FC = () => {
         </div>)}
       </div>
     </div>}
-  </section>;
+  </section></>;
 };
