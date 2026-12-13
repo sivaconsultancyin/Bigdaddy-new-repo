@@ -137,8 +137,8 @@ BEGIN
    wickets=COALESCE((SELECT COUNT(*) FROM public.cricket_deliveries WHERE match_id=p_match_id AND innings=m.current_innings AND is_wicket),0),
    legal_balls=COALESCE((SELECT COUNT(*) FROM public.cricket_deliveries WHERE match_id=p_match_id AND innings=m.current_innings AND legal_ball),0),
    extras=COALESCE((SELECT SUM(extras) FROM public.cricket_deliveries WHERE match_id=p_match_id AND innings=m.current_innings),0),
-   striker=last_delivery.previous_striker,
-   non_striker=last_delivery.previous_non_striker,
+   striker=COALESCE(last_delivery.previous_striker,last_delivery.batter),
+   non_striker=COALESCE(last_delivery.previous_non_striker,m.non_striker),
    current_bowler=(SELECT d.bowler FROM public.cricket_deliveries d WHERE d.match_id=p_match_id AND d.innings=m.current_innings ORDER BY d.id DESC LIMIT 1),
    updated_by=p_actor_id,updated_at=NOW()
  WHERE id=p_match_id RETURNING * INTO m;
