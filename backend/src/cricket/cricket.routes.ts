@@ -330,17 +330,25 @@ cricketRouter.patch('/matches/:matchId/status', authenticateJWT, requireRole(Use
     const currentInnings=Number(req.body?.currentInnings??existing.current_innings);
     if(!Number.isInteger(currentInnings)||currentInnings<1||currentInnings>2)return res.status(400).json({error:'INVALID_CRICKET_INNINGS'});
     const startingSecondInnings=currentInnings===2&&existing.status==='INNINGS_BREAK';
-    // Older matches may have toss details but missing batting_team/bowling_team.
-    // Reconstruct the first-innings teams from the recorded toss before swapping.
-    const tossWinnerIsValid=[existing.team_a,existing.team_b].includes(existing.toss_winner);
-    const tossBattingTeam=tossWinnerIsValid&&['BAT','BOWL'].includes(String(existing.toss_decision||'').toUpperCase())
-      ? (String(existing.toss_decision).toUpperCase()==='BAT'
-          ? existing.toss_winner
-          : (existing.toss_winner===existing.team_a?existing.team_b:existing.team_a))
+    // Resolve the two innings teams as a strict pair. Toss is the canonical
+    // source; persisted live team fields can be stale or accidentally identical
+    // on older matches, so never trust them independently.
+    const teamA=String(existing.team_a||'').trim();
+    const teamB=String(existing.team_b||'').trim();
+    const sameTeam=(left:any,right:string)=>String(left||'').trim().toLocaleLowerCase()===right.toLocaleLowerCase();
+    const tossWinner=String(existing.toss_winner||'').trim();
+    const tossDecision=String(existing.toss_decision||'').trim().toUpperCase();
+    const tossWinnerIsA=!!teamA&&sameTeam(tossWinner,teamA);
+    const tossWinnerIsB=!!teamB&&sameTeam(tossWinner,teamB);
+    const tossBattingTeam=(tossWinnerIsA||tossWinnerIsB)&&['BAT','BOWL'].includes(tossDecision)
+      ? (tossDecision==='BAT'?(tossWinnerIsA?teamA:teamB):(tossWinnerIsA?teamB:teamA))
       : null;
-    const firstInningsBattingTeam=existing.batting_team||tossBattingTeam;
-    const firstInningsBowlingTeam=existing.bowling_team||
-      (firstInningsBattingTeam===existing.team_a?existing.team_b:firstInningsBattingTeam===existing.team_b?existing.team_a:null);
+    const storedBatting=String(existing.batting_team||'').trim();
+    const storedBattingTeam=sameTeam(storedBatting,teamA)?teamA:sameTeam(storedBatting,teamB)?teamB:null;
+    const firstInningsBattingTeam=tossBattingTeam||storedBattingTeam;
+    const firstInningsBowlingTeam=firstInningsBattingTeam
+      ? (sameTeam(firstInningsBattingTeam,teamA)?teamB:teamA)
+      : null;
     const battingTeam=startingSecondInnings?firstInningsBowlingTeam:firstInningsBattingTeam;
     const bowlingTeam=startingSecondInnings?firstInningsBattingTeam:firstInningsBowlingTeam;
     const squadA=existing.team_a_squad||existing.team_a_players||[];
