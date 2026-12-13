@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { CricketAdminPanel } from '../components/owner/CricketAdminPanel';
+import { CricketAdminManagement } from '../components/owner/CricketAdminManagement';
 import { useAuth } from '../context/AuthContext';
 import { ApiClient } from '../api/client';
 import {
@@ -2003,7 +2004,12 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
         </section>
       )}
 
-      {isOwner && activeTab === 'management' && <CricketAdminPanel />}
+      {isOwner && activeTab === 'management' && (
+        <div className="space-y-3">
+          <CricketAdminManagement />
+          <CricketAdminPanel />
+        </div>
+      )}
 
       {/* =========================================================================
           OWNER PROFILE VIEW (Opened from Header top-right Profile button)
