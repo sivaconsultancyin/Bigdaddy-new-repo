@@ -233,6 +233,15 @@ cricketRouter.post('/matches/:matchId/deliveries', authenticateJWT, requireRole(
     return res.status(400).json({ error: 'INVALID_DELIVERY_INPUT' });
   }
   try {
+    const matchId=encodeURIComponent(String(req.params.matchId));
+    const matches=await supabaseRequest<any[]>('GET','cricket_matches?select=id,team_a,team_b,team_a_players,team_b_players,batting_team,bowling_team,status&id=eq.'+matchId+'&limit=1');
+    const match=matches?.[0];
+    if(!match)return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
+    const battingPlayers=match.batting_team===match.team_a?(match.team_a_players||[]):(match.team_b_players||[]);
+    const bowlingPlayers=match.bowling_team===match.team_a?(match.team_a_players||[]):(match.team_b_players||[]);
+    const batter=String(body.batter||'').trim(), bowler=String(body.bowler||'').trim();
+    const replacement=String(body.newBatter||'').trim();
+    if(!battingPlayers.includes(batter)||!bowlingPlayers.includes(bowler)||(body.isWicket&&replacement&&!battingPlayers.includes(replacement)))return res.status(400).json({error:'CRICKET_PLAYER_NOT_IN_ACTIVE_XI'});
     const result = await supabaseRequest<any>('POST', 'rpc/cricket_record_delivery', {
       p_match_id: String(req.params.matchId), p_actor_id: req.user!.id,
       p_batter: String(body.batter || ''), p_bowler: String(body.bowler || ''),
