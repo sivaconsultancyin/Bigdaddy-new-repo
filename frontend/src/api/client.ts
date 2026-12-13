@@ -625,8 +625,12 @@ export class ApiClient {
     return this.request<{ fixtures:any[] }>(`/cricket/fixtures?month=${encodeURIComponent(month)}`);
   }
 
-  public static async createCricketMatch(payload: { tournament:string; format:'T20'|'ODI'|'LEAGUE'; oversLimit:number; teamA:string; teamB:string; venue:string; matchDate:string; startTime:string; teamAPlayers:string[]; teamBPlayers:string[]; teamACaptain:string; teamBCaptain:string; teamAWicketkeeper:string; teamBWicketkeeper:string }) {
+  public static async createCricketMatch(payload: { tournament:string; format:'T20'|'ODI'|'LEAGUE'; matchCategory:'INTERNATIONAL'|'DOMESTIC'; oversLimit:number; teamA:string; teamB:string; venue:string; matchDate:string; startTime:string; teamAPlayers:string[]; teamBPlayers:string[]; teamACaptain:string; teamBCaptain:string; teamAWicketkeeper:string; teamBWicketkeeper:string }) {
     return this.request('/cricket/matches', { method:'POST', body:JSON.stringify(payload) });
+  }
+
+  public static async updateCricketToss(matchId:string,payload:{tossWinner:string;tossDecision:'BAT'|'BOWL'}) {
+    return this.request('/cricket/matches/'+encodeURIComponent(matchId)+'/toss',{method:'PATCH',body:JSON.stringify(payload)});
   }
 
   public static async recordCricketDelivery(matchId:string, payload: {
