@@ -17,7 +17,8 @@ const inputClass = "w-full rounded-xl border border-zinc-700 bg-zinc-900 px-3 py
 const buttonClass = "rounded-xl bg-amber-500 px-3 py-2 text-xs font-black text-zinc-950 disabled:opacity-50";
 function overs(balls:number) { return `${Math.floor((balls||0)/6)}.${(balls||0)%6}`; }
 function isMatchTimeReached(match:Match) {
-  const time = String(match.startTime || '').slice(0,5);\n  const start = new Date(`${match.matchDate}T${time}:00+05:30`).getTime();
+  const time = String(match.startTime || '').slice(0,5);
+  const start = new Date(`${match.matchDate}T${time}:00+05:30`).getTime();
   return Number.isFinite(start) && start <= Date.now();
 }
 
