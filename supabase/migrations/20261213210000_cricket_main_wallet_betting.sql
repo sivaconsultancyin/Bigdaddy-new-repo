@@ -48,9 +48,9 @@ BEGIN
   IF v_match.status NOT IN ('SCHEDULED','LIVE','INNINGS_BREAK') THEN RAISE EXCEPTION 'CRICKET_BETTING_MATCH_NOT_OPEN'; END IF;
   SELECT * INTO v_market FROM public.cricket_betting_markets WHERE match_id=p_match_id FOR UPDATE;
   IF NOT FOUND OR NOT v_market.betting_open THEN RAISE EXCEPTION 'CRICKET_BETTING_CLOSED'; END IF;
-  SELECT * INTO v_player FROM public.wallets WHERE user_id=p_user_id AND wallet_type='PLAYER' FOR UPDATE;
+  SELECT * INTO v_player FROM public.wallets WHERE user_id=p_user_id AND wallet_type='PLAYER';
   IF NOT FOUND THEN RAISE EXCEPTION 'MAIN_WALLET_NOT_FOUND'; END IF;
-  SELECT * INTO v_escrow FROM public.wallets WHERE id='wallet-system-escrow' AND wallet_type='ESCROW' FOR UPDATE;
+  SELECT * INTO v_escrow FROM public.wallets WHERE id='wallet-system-escrow' AND wallet_type='ESCROW';
   IF NOT FOUND THEN RAISE EXCEPTION 'BET_ESCROW_WALLET_NOT_FOUND'; END IF;
   IF v_player.balance<p_stake THEN RAISE EXCEPTION 'INSUFFICIENT_MAIN_WALLET_BALANCE'; END IF;
   v_odds:=CASE WHEN p_selection='A' THEN v_market.odds_a ELSE v_market.odds_b END;
@@ -91,10 +91,10 @@ BEGIN
   UPDATE public.cricket_betting_markets SET betting_open=FALSE,updated_by=p_actor_id,updated_at=v_now WHERE match_id=p_match_id;
   SELECT * INTO v_escrow FROM public.wallets WHERE id='wallet-system-escrow' AND wallet_type='ESCROW' FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'BET_ESCROW_WALLET_NOT_FOUND'; END IF;
-  SELECT * INTO v_treasury FROM public.wallets WHERE id='wallet-system-treasury' AND wallet_type='TREASURY' FOR UPDATE;
+  SELECT * INTO v_treasury FROM public.wallets WHERE id='wallet-system-treasury' AND wallet_type='TREASURY';
   IF NOT FOUND THEN RAISE EXCEPTION 'TREASURY_WALLET_NOT_FOUND'; END IF;
   FOR v_bet IN SELECT * FROM public.cricket_virtual_bets WHERE match_id=p_match_id AND status='OPEN' ORDER BY id FOR UPDATE LOOP
-    SELECT * INTO v_player FROM public.wallets WHERE user_id=v_bet.user_id AND wallet_type='PLAYER' FOR UPDATE;
+    SELECT * INTO v_player FROM public.wallets WHERE user_id=v_bet.user_id AND wallet_type='PLAYER';
     IF NOT FOUND THEN RAISE EXCEPTION 'CRICKET_PLAYER_MAIN_WALLET_NOT_FOUND'; END IF;
     IF p_outcome='VOID' THEN
       v_transfer:=public.execute_wallet_transfer(
