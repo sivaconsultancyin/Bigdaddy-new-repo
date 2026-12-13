@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import bcrypt from 'bcryptjs';
 import { randomUUID } from 'node:crypto';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { db } from '../db/storage';
@@ -212,7 +211,7 @@ cricketRouter.get('/matches/:matchId/bets', authenticateJWT, async(req:Authentic
     return res.json({bets:rows||[]});
   }catch(error:any){return res.status(503).json({error:error.message||'CRICKET_BET_HISTORY_UNAVAILABLE'});}
 });
-cricketRouter.post('/matches/:matchId/settle', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res) => {
+cricketRouter.post('/matches/:matchId/settle', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (req: AuthenticatedRequest, res) => {
   const outcome = String(req.body?.outcome || '').toUpperCase();
   if (!['A', 'B', 'VOID'].includes(outcome)) return res.status(400).json({ error: 'INVALID_CRICKET_BET_OUTCOME' });
   try {
@@ -229,7 +228,7 @@ cricketRouter.post('/matches/:matchId/settle', authenticateJWT, requireRole(User
     return res.status(400).json({ error: error.message || 'CRICKET_BET_SETTLEMENT_FAILED' });
   }
 });
-cricketRouter.post('/matches', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res) => {
+cricketRouter.post('/matches', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (req: AuthenticatedRequest, res) => {
   const body=req.body||{};
   const teamA=String(body.teamA||'').trim(), teamB=String(body.teamB||'').trim();
   const format=String(body.format||'').toUpperCase(), matchCategory=String(body.matchCategory||'INTERNATIONAL').toUpperCase(), tournament=String(body.tournament||'').trim();
@@ -263,7 +262,7 @@ cricketRouter.post('/matches', authenticateJWT, requireRole(UserRole.OWNER), asy
     return res.status(503).json({ error: error.message || 'CRICKET_MATCH_CREATE_FAILED' });
   }
 });
-cricketRouter.post('/matches/:matchId/deliveries', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res) => {
+cricketRouter.post('/matches/:matchId/deliveries', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (req: AuthenticatedRequest, res) => {
   const body = req.body || {};
   const batterRuns = Number(body.batterRuns);
   const extras = Number(body.extras ?? 0);
@@ -300,7 +299,7 @@ cricketRouter.post('/matches/:matchId/deliveries', authenticateJWT, requireRole(
 });
 
 
-cricketRouter.patch('/matches/:matchId/toss', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res) => {
+cricketRouter.patch('/matches/:matchId/toss', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (req: AuthenticatedRequest, res) => {
   const tossWinner=String(req.body?.tossWinner||'').trim();
   const tossDecision=String(req.body?.tossDecision||'').toUpperCase();
   if(!tossWinner||!['BAT','BOWL'].includes(tossDecision))return res.status(400).json({error:'INVALID_CRICKET_TOSS'});
@@ -320,7 +319,7 @@ cricketRouter.patch('/matches/:matchId/toss', authenticateJWT, requireRole(UserR
   }catch(error:any){return res.status(400).json({error:error.message||'CRICKET_TOSS_UPDATE_FAILED'});}
 });
 
-cricketRouter.patch('/matches/:matchId/status', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res) => {
+cricketRouter.patch('/matches/:matchId/status', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (req: AuthenticatedRequest, res) => {
   const status = String(req.body?.status || '').toUpperCase();
   if (!['LIVE','INNINGS_BREAK','COMPLETED','ABANDONED'].includes(status)) return res.status(400).json({ error: 'INVALID_CRICKET_MATCH_STATUS' });
   try {
@@ -367,7 +366,7 @@ cricketRouter.patch('/matches/:matchId/status', authenticateJWT, requireRole(Use
     return res.status(400).json({ error:error.message || 'CRICKET_MATCH_STATUS_UPDATE_FAILED' });
   }
 });
-cricketRouter.post('/matches/:matchId/undo-last-delivery', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res) => {
+cricketRouter.post('/matches/:matchId/undo-last-delivery', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (req: AuthenticatedRequest, res) => {
   try {
     const result = await supabaseRequest<any>('POST', 'rpc/cricket_undo_last_delivery', {
       p_match_id: String(req.params.matchId), p_actor_id: req.user!.id,
