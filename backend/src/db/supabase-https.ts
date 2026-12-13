@@ -545,18 +545,18 @@ export class SupabaseHttpsStore {
 
   public persistUserCreated(params: {
     user: StoredUserRecord;
-    wallet: Wallet;
+    wallet?: Wallet;
     referral?: ReferralCodeRecord;
   }) {
     const snapshot = {
       user: { ...params.user },
-      wallet: { ...params.wallet },
+      wallet: params.wallet ? { ...params.wallet } : undefined,
       referral: params.referral ? { ...params.referral } : undefined,
     };
 
     this.enqueue('user-created', async () => {
       await this.upsertChunked('users', [toUserDbRow(snapshot.user)], 'id', 'merge-duplicates');
-      await this.upsertChunked('wallets', [toWalletDbRow(snapshot.wallet)], 'id', 'merge-duplicates');
+      if (snapshot.wallet) await this.upsertChunked('wallets', [toWalletDbRow(snapshot.wallet)], 'id', 'merge-duplicates');
       if (snapshot.referral) {
         await this.upsertChunked(
           'referral_codes',
@@ -565,6 +565,15 @@ export class SupabaseHttpsStore {
           'ignore-duplicates'
         );
       }
+    });
+  }
+
+  public async persistUserPassword(userId: string, passwordHash: string, updatedAt: string): Promise<void> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    await this.writeQueue;
+    await this.request('PATCH', `users?id=eq.${encodeURIComponent(userId)}`, {
+      body: { password_hash: passwordHash, updated_at: updatedAt },
+      prefer: 'return=minimal',
     });
   }
 

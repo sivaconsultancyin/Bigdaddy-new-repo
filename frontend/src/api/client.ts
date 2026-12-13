@@ -612,6 +612,21 @@ export class ApiClient {
       return { logs: [] };
     }
   }
+  // Owner-managed Cricket Admin identities
+  public static async getCricketAdmins() {
+    return this.request<{ admins: User[] }>('/auth/owner/cricket-admins');
+  }
+
+  public static async createCricketAdmin(payload: { username: string; password: string }) {
+    return this.request('/auth/owner/cricket-admins', { method: 'POST', body: JSON.stringify(payload) });
+  }
+
+  public static async updateCricketAdminPassword(userId: string, password: string) {
+    return this.request('/auth/owner/cricket-admins/' + encodeURIComponent(userId) + '/password', {
+      method: 'PATCH', body: JSON.stringify({ password }),
+    });
+  }
+
   // Cricket — owner-only manual scoring tools
   public static async cricketAdminLogin(credentials: { username: string; password: string }) {
     return this.request('/cricket/admin/login', { method:'POST', body:JSON.stringify(credentials) });

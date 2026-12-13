@@ -17,7 +17,7 @@ const buttonClass = "rounded-xl bg-amber-500 px-3 py-2 text-xs font-black text-z
 function overs(balls:number) { return `${Math.floor((balls||0)/6)}.${(balls||0)%6}`; }
 
 export const CricketAdminPanel: React.FC = () => {
-  const [authenticated,setAuthenticated]=useState(false);
+  const [authenticated,setAuthenticated]=useState(true);
   const [username,setUsername]=useState('');
   const [password,setPassword]=useState('');
   const [matches,setMatches]=useState<Match[]>([]);
@@ -63,12 +63,12 @@ export const CricketAdminPanel: React.FC = () => {
   return <section className="rounded-2xl border border-emerald-500/30 bg-zinc-950 p-3.5 shadow-xl space-y-3">
     <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
       <div className="flex items-center gap-2"><div className="flex h-8 w-8 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-300"><Trophy className="h-4 w-4"/></div><div><h2 className="text-sm font-black text-emerald-200">Cricket Admin</h2><p className="text-[10px] text-zinc-500">Manual ball-by-ball live scoring</p></div></div>
-      {authenticated&&<button onClick={()=>{setAuthenticated(false);setMatches([]);}} className="text-[10px] text-rose-300">Lock</button>}
+
     </div>
     {!authenticated?<form onSubmit={login} className="space-y-2">
-      <div className="flex items-center gap-2 text-xs text-zinc-300"><LockKeyhole className="h-4 w-4 text-amber-400"/> Re-enter Owner credentials to unlock scoring</div>
-      <input className={inputClass} placeholder="Owner username" autoComplete="username" value={username} onChange={e=>setUsername(e.target.value)} required/>
-      <input className={inputClass} type="password" placeholder="Owner password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required/>
+      <div className="flex items-center gap-2 text-xs text-zinc-300"><LockKeyhole className="h-4 w-4 text-amber-400"/> Cricket Admin sign-in required</div>
+      <input className={inputClass} placeholder="Cricket Admin username" autoComplete="username" value={username} onChange={e=>setUsername(e.target.value)} required/>
+      <input className={inputClass} type="password" placeholder="Cricket Admin password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required/>
       <button className={buttonClass} disabled={busy}>{busy?'Checking...':'Cricket Admin Login'}</button>
     </form>:<>
       <form onSubmit={createMatch} className="grid grid-cols-2 gap-2">

@@ -2,6 +2,7 @@ export enum UserRole {
   OWNER = 'OWNER',
   SUPER_ADMIN = 'SUPER_ADMIN',
   ADMIN = 'ADMIN',
+  CRICKET_ADMIN = 'CRICKET_ADMIN',
   PLAYER = 'PLAYER',
 }
 
