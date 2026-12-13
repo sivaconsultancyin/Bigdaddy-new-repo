@@ -10,6 +10,8 @@ BEGIN
 END $$;
 
 DROP FUNCTION IF EXISTS public.cricket_issue_virtual_tokens(TEXT,NUMERIC,TEXT,TEXT);
+DROP FUNCTION IF EXISTS public.cricket_place_virtual_token_bet(TEXT,TEXT,TEXT,NUMERIC,TEXT);
+DROP FUNCTION IF EXISTS public.cricket_settle_virtual_token_bets(TEXT,TEXT,TEXT);
 DROP TABLE IF EXISTS public.cricket_token_ledger;
 DROP TABLE IF EXISTS public.cricket_token_accounts;
 
