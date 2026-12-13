@@ -14,11 +14,14 @@ export const CricketLiveScores:React.FC = () => {
   const [loading,setLoading] = useState(true);
   const [selectedId,setSelectedId] = useState('');
   const [deliveries,setDeliveries] = useState<any[]>([]);
+  const [fixtures,setFixtures] = useState<any[]>([]);
+  const [fixtureCategory,setFixtureCategory] = useState('ALL');
 
   const load = async () => {
     try {
-      const data = await ApiClient.getCricketMatches();
+      const [data, schedule] = await Promise.all([ApiClient.getCricketMatches(), ApiClient.getCricketFixtures('2027-01')]);
       setMatches(data.matches||[]);
+      setFixtures(schedule.fixtures||[]);
     } catch {
       // Keep the last successful snapshot visible during a temporary network failure.
     } finally {
@@ -68,6 +71,9 @@ export const CricketLiveScores:React.FC = () => {
   },{});
 
   const visible=matches.filter(m=>['LIVE','INNINGS_BREAK','SCHEDULED','COMPLETED'].includes(m.status));
+  const filteredFixtures=fixtures.filter(f=>fixtureCategory==='ALL'||f.category===fixtureCategory);
+  const dateLabel=(value:string)=>value?new Date(value+'T00:00:00').toLocaleDateString('en-IN',{day:'2-digit',month:'short'}):'';
+  const timeLabel=(f:any)=>f.startTime?String(f.startTime).slice(0,5)+' '+(f.timeZone==='Asia/Kolkata'?'IST':f.timeZone==='Africa/Johannesburg'?'SAST':f.timeZone):'Time TBC';
 
   return <section className="rounded-2xl border border-emerald-500/25 bg-zinc-950 p-3.5 shadow-xl">
     <div className="mb-3 flex items-center justify-between border-b border-zinc-800 pb-2">
@@ -94,6 +100,31 @@ export const CricketLiveScores:React.FC = () => {
         </button>)}
       </div>
     }
+
+    <div className="mt-4 border-t border-zinc-800 pt-3">
+      <div className="mb-2 flex items-center justify-between">
+        <h3 className="text-sm font-black text-amber-200">January 2027 · Global Fixtures</h3>
+        <span className="text-[10px] text-zinc-500">{fixtures.length} matches</span>
+      </div>
+      <div className="mb-3 flex flex-wrap gap-1">
+        {[
+          ['ALL','All'],['INTERNATIONAL','International'],['WOMENS','Women'],['DOMESTIC','Domestic'],['LEAGUE','Leagues']
+        ].map(([value,label])=><button key={value} type="button" onClick={()=>setFixtureCategory(value)}
+          className={`rounded-lg border px-2 py-1 text-[10px] ${fixtureCategory===value?'border-amber-400 bg-amber-400/10 text-amber-200':'border-zinc-700 text-zinc-400'}`}>{label}</button>)}
+      </div>
+      <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">
+        {filteredFixtures.map((f:any)=><div key={f.id} className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-2.5">
+          <div className="flex items-center justify-between gap-2 text-[9px] text-zinc-500">
+            <span>{dateLabel(f.matchDate)}{f.endDate&&f.endDate!==f.matchDate?' – '+dateLabel(f.endDate):''} · {f.format}</span>
+            <span>{timeLabel(f)}</span>
+          </div>
+          <div className="mt-1 text-xs font-bold text-zinc-100">{f.teamA} <span className="text-zinc-500">vs</span> {f.teamB}</div>
+          <div className="mt-1 text-[9px] text-zinc-400">{f.tournament} · {f.venue}</div>
+          <div className="mt-1 text-[9px] text-zinc-600">Source: {f.sourceName}</div>
+        </div>)}
+        {filteredFixtures.length===0&&<p className="py-3 text-center text-xs text-zinc-500">No fixtures in this category.</p>}
+      </div>
+    </div>
 
     {selectedId&&<div className="mt-3 space-y-3 border-t border-zinc-800 pt-3">
       <div>
