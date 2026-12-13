@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ApiClient } from '../../api/client';
 import { LockKeyhole, Trophy, Plus, RefreshCw, Radio, CheckCircle2 } from 'lucide-react';
+import { CricketVirtualTokenAdmin } from './CricketVirtualTokenAdmin';
 
 type Match = {
   id:string; tournament:string; format:'T20'|'ODI'|'LEAGUE'; teamA:string; teamB:string;
@@ -110,6 +111,7 @@ export const CricketAdminPanel: React.FC = () => {
         </div>}
       </>}
     </>}
+    {authenticated&&<CricketVirtualTokenAdmin/>}
     {message&&<div className="flex items-center gap-2 rounded-lg bg-zinc-900 p-2 text-[10px] text-zinc-300"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-400"/>{message}</div>}
   </section>;
 };
