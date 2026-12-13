@@ -5,6 +5,8 @@ import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middlewar
 import { db } from '../db/storage';
 import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 import { UserRole } from '../../../shared/src/types';
+import { SYSTEM_WALLETS } from '../../../shared/src/constants';
+import { backendWalletService } from '../services/wallet.service';
 
 export const cricketRouter = Router();
 
@@ -106,20 +108,14 @@ cricketRouter.get('/matches/:matchId', async (req, res) => {
 });
 
 
-cricketRouter.get('/virtual-tokens/me', authenticateJWT, async (req: AuthenticatedRequest, res) => {
+cricketRouter.get('/virtual-tokens/me', authenticateJWT, requireRole(UserRole.PLAYER), async (req: AuthenticatedRequest, res) => {
   try {
-    const rows=await supabaseRequest<any[]>('GET',`cricket_token_accounts?select=balance&user_id=eq.${encodeURIComponent(req.user!.id)}&limit=1`);
-    return res.json({balance:rows?.[0]?.balance||'0.00',currency:'VIRTUAL_TOKEN'});
-  } catch(error:any){return res.status(503).json({error:error.message||'VIRTUAL_TOKEN_BALANCE_UNAVAILABLE'});}
-});
-cricketRouter.post('/virtual-tokens/issue', authenticateJWT, requireRole(UserRole.OWNER), async(req:AuthenticatedRequest,res)=>{
-  const userId=String(req.body?.userId||'').trim(), amount=String(req.body?.amount||'').trim();
-  if(!userId||!/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(amount)||Number(amount)<=0)return res.status(400).json({error:'INVALID_VIRTUAL_TOKEN_ISSUE'});
-  try{
-    const result=await supabaseRequest<any>('POST','rpc/cricket_issue_virtual_tokens',{p_user_id:userId,p_amount:amount,p_actor_id:req.user!.id,p_idempotency_key:String(req.get('Idempotency-Key')||randomUUID())});
-    db.logAudit({actorId:req.user!.id,actorUsername:req.user!.username,actorRole:req.user!.role,action:'CRICKET_VIRTUAL_TOKENS_ISSUED',targetType:'USER',targetId:userId,details:{amount}});
-    return res.json(result);
-  }catch(error:any){return res.status(400).json({error:error.message||'VIRTUAL_TOKEN_ISSUE_FAILED'});}
+    const wallet = await backendWalletService.getWalletByUserId(req.user!.id, UserRole.PLAYER);
+    if (!wallet) return res.status(404).json({ error: 'MAIN_WALLET_NOT_FOUND' });
+    return res.json({ balance: wallet.balance, currency: 'VIRTUAL_TOKEN', walletId: wallet.id });
+  } catch (error: any) {
+    return res.status(503).json({ error: error.message || 'MAIN_WALLET_BALANCE_UNAVAILABLE' });
+  }
 });
 cricketRouter.get('/matches/:matchId/market', authenticateJWT, async(req:AuthenticatedRequest,res)=>{
   try{
@@ -140,14 +136,27 @@ cricketRouter.patch('/matches/:matchId/market', authenticateJWT, requireRole(Use
     return res.json(result);
   }catch(error:any){return res.status(400).json({error:error.message||'CRICKET_MARKET_UPDATE_FAILED'});}
 });
-cricketRouter.post('/matches/:matchId/bets', authenticateJWT, async(req:AuthenticatedRequest,res)=>{
-  if(req.user!.role!==UserRole.PLAYER)return res.status(403).json({error:'PLAYER_ONLY_VIRTUAL_TOKEN_BETTING'});
-  const selection=String(req.body?.selection||'').toUpperCase(),amount=String(req.body?.amount||'').trim();
-  if(!['A','B'].includes(selection)||!/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(amount)||Number(amount)<=0)return res.status(400).json({error:'INVALID_CRICKET_BET'});
-  try{
-    const result=await supabaseRequest<any>('POST','rpc/cricket_place_virtual_token_bet',{p_match_id:String(req.params.matchId),p_user_id:req.user!.id,p_selection:selection,p_stake:amount,p_idempotency_key:String(req.get('Idempotency-Key')||randomUUID())});
-    return res.status(201).json(result);
-  }catch(error:any){return res.status(400).json({error:error.message||'CRICKET_BET_FAILED'});}
+cricketRouter.post('/matches/:matchId/bets', authenticateJWT, async (req: AuthenticatedRequest, res) => {
+  if (req.user!.role !== UserRole.PLAYER) return res.status(403).json({ error: 'PLAYER_ONLY_VIRTUAL_TOKEN_BETTING' });
+  const selection = String(req.body?.selection || '').toUpperCase();
+  const amount = String(req.body?.amount || '').trim();
+  const idempotencyKey = String(req.get('Idempotency-Key') || '').trim();
+  if (!['A', 'B'].includes(selection) || !/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(amount) || Number(amount) <= 0 || Number(amount) > 100000 || !idempotencyKey) {
+    return res.status(400).json({ error: 'INVALID_CRICKET_BET_OR_IDEMPOTENCY_KEY' });
+  }
+  try {
+    const playerWallet = await backendWalletService.getWalletByUserId(req.user!.id, UserRole.PLAYER);
+    const escrowWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.BET_ESCROW);
+    if (!playerWallet || !escrowWallet) return res.status(503).json({ error: 'MAIN_WALLET_OR_ESCROW_UNAVAILABLE' });
+    const result = await supabaseRequest<any>('POST', 'rpc/cricket_place_virtual_token_bet', {
+      p_match_id: String(req.params.matchId), p_user_id: req.user!.id,
+      p_selection: selection, p_stake: amount, p_idempotency_key: idempotencyKey,
+    });
+    const wallet = await backendWalletService.getWalletByUserId(req.user!.id, UserRole.PLAYER);
+    return res.status(201).json({ ...result, balance: wallet?.balance ?? null });
+  } catch (error: any) {
+    return res.status(400).json({ error: error.message || 'CRICKET_BET_FAILED' });
+  }
 });
 cricketRouter.get('/matches/:matchId/bets', authenticateJWT, async(req:AuthenticatedRequest,res)=>{
   try{
@@ -157,16 +166,23 @@ cricketRouter.get('/matches/:matchId/bets', authenticateJWT, async(req:Authentic
     return res.json({bets:rows||[]});
   }catch(error:any){return res.status(503).json({error:error.message||'CRICKET_BET_HISTORY_UNAVAILABLE'});}
 });
-cricketRouter.post('/matches/:matchId/settle', authenticateJWT, requireRole(UserRole.OWNER), async(req:AuthenticatedRequest,res)=>{
-  const outcome=String(req.body?.outcome||'').toUpperCase();
-  if(!['A','B','VOID'].includes(outcome))return res.status(400).json({error:'INVALID_CRICKET_BET_OUTCOME'});
-  try{
-    const result=await supabaseRequest<any>('POST','rpc/cricket_settle_virtual_token_bets',{p_match_id:String(req.params.matchId),p_outcome:outcome,p_actor_id:req.user!.id});
-    db.logAudit({actorId:req.user!.id,actorUsername:req.user!.username,actorRole:req.user!.role,action:'CRICKET_VIRTUAL_BETS_SETTLED',targetType:'CRICKET_MATCH',targetId:String(req.params.matchId),details:{outcome}});
+cricketRouter.post('/matches/:matchId/settle', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res) => {
+  const outcome = String(req.body?.outcome || '').toUpperCase();
+  if (!['A', 'B', 'VOID'].includes(outcome)) return res.status(400).json({ error: 'INVALID_CRICKET_BET_OUTCOME' });
+  try {
+    const result = await supabaseRequest<any>('POST', 'rpc/cricket_settle_virtual_token_bets', {
+      p_match_id: String(req.params.matchId), p_outcome: outcome, p_actor_id: req.user!.id,
+    });
+    db.logAudit({
+      actorId: req.user!.id, actorUsername: req.user!.username, actorRole: req.user!.role,
+      action: 'CRICKET_MAIN_WALLET_BETS_SETTLED', targetType: 'CRICKET_MATCH',
+      targetId: String(req.params.matchId), details: { outcome, ...result },
+    });
     return res.json(result);
-  }catch(error:any){return res.status(400).json({error:error.message||'CRICKET_BET_SETTLEMENT_FAILED'});}
+  } catch (error: any) {
+    return res.status(400).json({ error: error.message || 'CRICKET_BET_SETTLEMENT_FAILED' });
+  }
 });
-
 cricketRouter.post('/matches', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res) => {
   const body=req.body||{};
   const teamA=String(body.teamA||'').trim(), teamB=String(body.teamB||'').trim();
