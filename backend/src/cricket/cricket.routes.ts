@@ -57,6 +57,57 @@ function publicMatch(row: any) {
   };
 }
 
+
+function sigmoid(value:number) { return 1/(1+Math.exp(-Math.max(-8,Math.min(8,value)))); }
+function automaticCricketMarket(match:any, existing:any) {
+  let probabilityA=0.5;
+  const format=String(match.format||'T20').toUpperCase();
+  const oversLimit=Math.max(1,Number(match.overs_limit)||20);
+  const ballsPerInnings=oversLimit*6;
+  const balls=Math.max(0,Math.min(ballsPerInnings,Number(match.legal_balls)||0));
+  const runs=Math.max(0,Number(match.runs)||0);
+  const wickets=Math.max(0,Math.min(10,Number(match.wickets)||0));
+  const innings=Number(match.current_innings)||1;
+  const batting=match.batting_team;
+  const battingIsA=batting===match.team_a;
+  if(match.status==='INNINGS_BREAK') {
+    probabilityA=0.5;
+  } else if(match.status==='LIVE') {
+    if(innings===1 && batting) {
+      const remainingOvers=Math.max(0,(ballsPerInnings-balls)/6);
+      const currentRate=balls>0?runs/(balls/6):(format==='ODI'?5.4:8.0);
+      const projected=runs+remainingOvers*currentRate*(0.58+Math.max(0,10-wickets)*0.042);
+      const par=oversLimit*(format==='ODI'?5.35:7.9);
+      const pBat=0.05+0.90*sigmoid((projected-par)/(format==='ODI'?34:25));
+      probabilityA=battingIsA?pBat:1-pBat;
+    } else if(innings===2 && batting && Number(match.target)>0) {
+      const remainingRuns=Math.max(0,Number(match.target)-runs);
+      const remainingBalls=Math.max(0,ballsPerInnings-balls);
+      const requiredRate=remainingBalls>0?remainingRuns/(remainingBalls/6):remainingRuns>0?1000:0;
+      const parRate=format==='ODI'?5.35:7.9;
+      const wicketAdjustment=(5-wickets)*0.20*Math.min(1,balls/30);
+      const pBat=0.05+0.90*sigmoid((parRate-requiredRate)*0.62+wicketAdjustment);
+      probabilityA=battingIsA?pBat:1-pBat;
+    }
+  } else if(match.toss_winner && match.batting_team) {
+    const advantage=String(match.toss_decision||'')==='BAT'?0.025:0.015;
+    probabilityA=match.batting_team===match.team_a?0.5+advantage:0.5-advantage;
+  }
+  probabilityA=Math.max(0.05,Math.min(0.95,probabilityA));
+  const price=(p:number,margin:number)=>Math.max(1.01,Math.min(1000,Math.round((margin/p)*100)/100));
+  const probabilityB=1-probabilityA;
+  const backA=price(probabilityA,0.98),backB=price(probabilityB,0.98);
+  return {probabilityA:Number(probabilityA.toFixed(6)),backOddsA:backA,layOddsA:Math.max(backA,price(probabilityA,1.02)),backOddsB:backB,layOddsB:Math.max(backB,price(probabilityB,1.02)),bettingOpen:!['COMPLETED','ABANDONED'].includes(String(match.status))&&(existing?.betting_open!==false)};
+}
+async function refreshAutomaticCricketMarket(match:any, existing:any) {
+  const m=automaticCricketMarket(match,existing);
+  const saved=await supabaseRequest<any>('POST','rpc/cricket_set_auto_market',{
+    p_match_id:String(match.id),p_probability_a:m.probabilityA,p_back_odds_a:m.backOddsA,
+    p_lay_odds_a:m.layOddsA,p_back_odds_b:m.backOddsB,p_lay_odds_b:m.layOddsB,p_betting_open:m.bettingOpen
+  });
+  return saved?.market||null;
+}
+
 cricketRouter.post('/admin/login', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res) => {
   const username = String(req.body?.username || '').trim();
   const password = String(req.body?.password || '');
@@ -122,11 +173,12 @@ cricketRouter.get('/matches/:matchId/market', authenticateJWT, async(req:Authent
   try{
     const id=encodeURIComponent(String(req.params.matchId));
     const [matches,markets]=await Promise.all([
-      supabaseRequest<any[]>('GET',`cricket_matches?select=id,team_a,team_b,status,result&id=eq.${id}&limit=1`),
-      supabaseRequest<any[]>('GET',`cricket_betting_markets?select=odds_a,odds_b,betting_open,updated_at&match_id=eq.${id}&limit=1`)
+      supabaseRequest<any[]>('GET',`cricket_matches?select=*&id=eq.${id}&limit=1`),
+      supabaseRequest<any[]>('GET',`cricket_betting_markets?select=*&match_id=eq.${id}&limit=1`)
     ]);
     if(!matches?.[0])return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
-    return res.json({match:matches[0],market:markets?.[0]||null});
+    const market=await refreshAutomaticCricketMarket(matches[0],markets?.[0]||null);
+    return res.json({match:publicMatch(matches[0]),market});
   }catch(error:any){return res.status(503).json({error:error.message||'CRICKET_MARKET_UNAVAILABLE'});}
 });
 cricketRouter.patch('/matches/:matchId/market', authenticateJWT, requireRole(UserRole.OWNER), async(req:AuthenticatedRequest,res)=>{
@@ -139,31 +191,32 @@ cricketRouter.patch('/matches/:matchId/market', authenticateJWT, requireRole(Use
 });
 cricketRouter.post('/matches/:matchId/bets', authenticateJWT, async (req: AuthenticatedRequest, res) => {
   if (req.user!.role !== UserRole.PLAYER) return res.status(403).json({ error: 'PLAYER_ONLY_VIRTUAL_TOKEN_BETTING' });
-  const selection = String(req.body?.selection || '').toUpperCase();
-  const amount = String(req.body?.amount || '').trim();
-  const idempotencyKey = String(req.get('Idempotency-Key') || '').trim();
-  if (!['A', 'B'].includes(selection) || !/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(amount) || Number(amount) <= 0 || Number(amount) > 100000 || !idempotencyKey) {
-    return res.status(400).json({ error: 'INVALID_CRICKET_BET_OR_IDEMPOTENCY_KEY' });
-  }
-  try {
-    const playerWallet = await backendWalletService.getWalletByUserId(req.user!.id, UserRole.PLAYER);
-    const escrowWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.BET_ESCROW);
-    if (!playerWallet || !escrowWallet) return res.status(503).json({ error: 'MAIN_WALLET_OR_ESCROW_UNAVAILABLE' });
-    const result = await supabaseRequest<any>('POST', 'rpc/cricket_place_virtual_token_bet', {
-      p_match_id: String(req.params.matchId), p_user_id: req.user!.id,
-      p_selection: selection, p_stake: amount, p_idempotency_key: idempotencyKey,
+  const selection=String(req.body?.selection||'').toUpperCase();
+  const side=String(req.body?.side||'BACK').toUpperCase();
+  const amount=String(req.body?.amount||'').trim();
+  const idempotencyKey=String(req.get('Idempotency-Key')||'').trim();
+  if(!['A','B'].includes(selection)||!['BACK','LAY'].includes(side)||!/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(amount)||Number(amount)<=0||Number(amount)>100000||!idempotencyKey)
+    return res.status(400).json({error:'INVALID_CRICKET_BET_OR_IDEMPOTENCY_KEY'});
+  try{
+    const playerWallet=await backendWalletService.getWalletByUserId(req.user!.id,UserRole.PLAYER);
+    const escrowWallet=await backendWalletService.getWallet(SYSTEM_WALLETS.BET_ESCROW);
+    if(!playerWallet||!escrowWallet)return res.status(503).json({error:'MAIN_WALLET_OR_ESCROW_UNAVAILABLE'});
+    const matchRows=await supabaseRequest<any[]>('GET',`cricket_matches?select=*&id=eq.${encodeURIComponent(String(req.params.matchId))}&limit=1`);
+    if(!matchRows?.[0])return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
+    const marketRows=await supabaseRequest<any[]>('GET',`cricket_betting_markets?select=*&match_id=eq.${encodeURIComponent(String(req.params.matchId))}&limit=1`);
+    await refreshAutomaticCricketMarket(matchRows[0],marketRows?.[0]||null);
+    const result=await supabaseRequest<any>('POST','rpc/cricket_place_virtual_token_bet',{
+      p_match_id:String(req.params.matchId),p_user_id:req.user!.id,p_selection:selection,p_side:side,p_stake:amount,p_idempotency_key:idempotencyKey
     });
-    const wallet = await backendWalletService.getWalletByUserId(req.user!.id, UserRole.PLAYER);
-    return res.status(201).json({ ...result, balance: wallet?.balance ?? null });
-  } catch (error: any) {
-    return res.status(400).json({ error: error.message || 'CRICKET_BET_FAILED' });
-  }
+    const wallet=await backendWalletService.getWalletByUserId(req.user!.id,UserRole.PLAYER);
+    return res.status(201).json({...result,balance:wallet?.balance??null});
+  }catch(error:any){return res.status(400).json({error:error.message||'CRICKET_BET_FAILED'});}
 });
 cricketRouter.get('/matches/:matchId/bets', authenticateJWT, async(req:AuthenticatedRequest,res)=>{
   try{
     const id=encodeURIComponent(String(req.params.matchId));
     const own=req.user!.role===UserRole.OWNER?'':`&user_id=eq.${encodeURIComponent(req.user!.id)}`;
-    const rows=await supabaseRequest<any[]>('GET',`cricket_virtual_bets?select=id,match_id,user_id,selection,odds,stake,potential_return,status,created_at,settled_at&match_id=eq.${id}${own}&order=created_at.desc&limit=100`);
+    const rows=await supabaseRequest<any[]>('GET',`cricket_virtual_bets?select=id,match_id,user_id,selection,bet_side,odds,stake,liability,potential_return,status,created_at,settled_at&match_id=eq.${id}${own}&order=created_at.desc&limit=100`);
     return res.json({bets:rows||[]});
   }catch(error:any){return res.status(503).json({error:error.message||'CRICKET_BET_HISTORY_UNAVAILABLE'});}
 });
