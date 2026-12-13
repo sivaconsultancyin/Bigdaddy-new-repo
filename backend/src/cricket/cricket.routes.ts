@@ -44,7 +44,7 @@ async function supabaseRequest<T>(method: 'GET'|'POST'|'PATCH', path: string, bo
 function publicMatch(row: any) {
   return {
     id: row.id, tournament: row.tournament, format: row.format, matchCategory: row.match_category || 'INTERNATIONAL',
-    teamA: row.team_a, teamB: row.team_b, venue: row.venue, matchDate: row.match_date, startTime: row.start_time,
+    teamA: row.team_a, teamB: row.team_b, teamASquad:row.team_a_squad||row.team_a_players||[], teamBSquad:row.team_b_squad||row.team_b_players||[], venue: row.venue, matchDate: row.match_date, startTime: row.start_time,
     oversLimit: row.overs_limit, teamAPlayers: row.team_a_players || [], teamBPlayers: row.team_b_players || [],
     teamACaptain: row.team_a_captain, teamBCaptain: row.team_b_captain,
     teamAWicketkeeper: row.team_a_wicketkeeper, teamBWicketkeeper: row.team_b_wicketkeeper, status: row.status,
@@ -192,6 +192,8 @@ cricketRouter.post('/matches', authenticateJWT, requireRole(UserRole.OWNER), asy
   const oversLimit=Number(body.oversLimit);
   const a=Array.isArray(body.teamAPlayers)?body.teamAPlayers.map((v:any)=>String(v).trim()):[];
   const b=Array.isArray(body.teamBPlayers)?body.teamBPlayers.map((v:any)=>String(v).trim()):[];
+  const squadA=Array.isArray(body.teamASquad)?body.teamASquad.map((v:any)=>String(v).trim()):[];
+  const squadB=Array.isArray(body.teamBSquad)?body.teamBSquad.map((v:any)=>String(v).trim()):[];
   const captainA=String(body.teamACaptain||'').trim(), captainB=String(body.teamBCaptain||'').trim();
   const keeperA=String(body.teamAWicketkeeper||'').trim(), keeperB=String(body.teamBWicketkeeper||'').trim();
   const validDate=/^\d{4}-\d{2}-\d{2}$/.test(matchDate)&&!Number.isNaN(Date.parse(matchDate+'T00:00:00Z'));
@@ -201,16 +203,16 @@ cricketRouter.post('/matches', authenticateJWT, requireRole(UserRole.OWNER), asy
   if(!teamA||!teamB||teamA.length>80||teamB.length>80||teamA.toLowerCase()===teamB.toLowerCase()||
     !['T20','ODI','LEAGUE'].includes(format)||!['INTERNATIONAL','DOMESTIC'].includes(matchCategory)||tournament.length>120||venue.length>160||!validDate||!validTime||!isUpcoming||
     !Number.isInteger(oversLimit)||oversLimit<1||oversLimit>50||(format==='T20'&&oversLimit!==20)||(format==='ODI'&&oversLimit!==50)||
-    a.length!==11||b.length!==11||a.some((v:string)=>!v||v.length>80)||b.some((v:string)=>!v||v.length>80)||
-    new Set(a.map((v:string)=>v.toLowerCase())).size!==11||new Set(b.map((v:string)=>v.toLowerCase())).size!==11||
+    squadA.length<15||squadA.length>25||squadB.length<15||squadB.length>25||a.length!==11||b.length!==11||squadA.some((v:string)=>!v||v.length>80)||squadB.some((v:string)=>!v||v.length>80)||a.some((v:string)=>!v||v.length>80)||b.some((v:string)=>!v||v.length>80)||
+    new Set(squadA.map((v:string)=>v.toLowerCase())).size!==squadA.length||new Set(squadB.map((v:string)=>v.toLowerCase())).size!==squadB.length||new Set(a.map((v:string)=>v.toLowerCase())).size!==11||new Set(b.map((v:string)=>v.toLowerCase())).size!==11||a.some((v:string)=>!squadA.some((x:string)=>x.toLowerCase()===v.toLowerCase()))||b.some((v:string)=>!squadB.some((x:string)=>x.toLowerCase()===v.toLowerCase()))||
     !a.includes(captainA)||!b.includes(captainB)||!a.includes(keeperA)||!b.includes(keeperB)) {
-    return res.status(400).json({error:'INVALID_CRICKET_MATCH',message:'Need match date/time, venue, 11 unique players per team, and captain/wicketkeeper from each XI.'});
+    return res.status(400).json({error:'INVALID_CRICKET_MATCH',message:'Need match date/time, venue, 15–25 unique squad members, a Playing XI of 11 from each squad, and captain/wicketkeeper from each XI.'});
   }
   try {
     const id = randomUUID();
     const rows = await supabaseRequest<any[]>('POST', 'cricket_matches?select=*', {
       id, tournament, format, match_category:matchCategory, team_a: teamA, team_b: teamB, venue, match_date:matchDate, start_time:startTime, overs_limit:oversLimit,
-      team_a_players:a, team_b_players:b, team_a_captain:captainA, team_b_captain:captainB,
+      team_a_squad:squadA, team_b_squad:squadB, team_a_players:a, team_b_players:b, team_a_captain:captainA, team_b_captain:captainB,
       team_a_wicketkeeper:keeperA, team_b_wicketkeeper:keeperB,
       status: 'SCHEDULED', current_innings: 1, runs: 0, wickets: 0,
       legal_balls: 0, extras: 0, created_by: req.user!.id, updated_by: req.user!.id,
