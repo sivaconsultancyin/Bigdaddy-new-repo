@@ -89,6 +89,7 @@ export const CricketAdminPanel: React.FC = () => {
           <div className="mt-1 text-2xl font-black text-amber-300">{selected.runs}/{selected.wickets} <span className="text-xs font-medium text-zinc-400">({overs(selected.legalBalls)} ov)</span></div>
           <div className="text-[10px] text-zinc-500">Innings {selected.currentInnings} · Extras {selected.extras}</div>
         </div>
+        {selected.status!=='LIVE'&&selected.status!=='COMPLETED'&&<div className="grid grid-cols-2 gap-2"><input className={inputClass} placeholder="Opening striker" value={batter} onChange={e=>setBatter(e.target.value)}/><input className={inputClass} placeholder="Opening non-striker" value={nonStriker} onChange={e=>setNonStriker(e.target.value)}/></div>}
         <div className="flex flex-wrap gap-2">
           <button className={buttonClass} disabled={busy} onClick={()=>void updateStatus('LIVE')}><Radio className="mr-1 inline h-3 w-3"/> Start / Resume</button>
           <button className="rounded-xl border border-amber-500/40 px-3 py-2 text-xs font-bold text-amber-300" disabled={busy} onClick={()=>void updateStatus('INNINGS_BREAK')}>Innings Break</button>
