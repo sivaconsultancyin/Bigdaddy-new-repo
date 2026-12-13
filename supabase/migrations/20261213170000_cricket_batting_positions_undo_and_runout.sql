@@ -74,9 +74,14 @@ BEGIN
       AND NOT (COALESCE(batting_xi,'[]'::jsonb) ? trim(p_new_batter)) THEN
      RAISE EXCEPTION 'CRICKET_REPLACEMENT_BATTER_NOT_IN_PLAYING_XI';
    END IF;
+   IF p_wicket_type<>'RUN_OUT' AND dismissed<>COALESCE(NULLIF(m.striker,''),trim(p_batter)) THEN
+     RAISE EXCEPTION 'CRICKET_ONLY_STRIKER_CAN_BE_DISMISSED_BY_THIS_WICKET_TYPE';
+   END IF;
    IF dismissed=next_striker THEN
      next_striker:=trim(p_new_batter);
    ELSIF dismissed=next_non_striker AND p_wicket_type='RUN_OUT' THEN
+     next_non_striker:=trim(p_new_batter);
+   ELSIF p_wicket_type<>'RUN_OUT' AND dismissed=COALESCE(NULLIF(m.striker,''),trim(p_batter)) THEN
      next_non_striker:=trim(p_new_batter);
    ELSE
      RAISE EXCEPTION 'CRICKET_DISMISSED_BATTER_NOT_AT_CREASE';
