@@ -164,3 +164,18 @@ VALUES
 ON CONFLICT (fixture_key) DO UPDATE SET
  team_a=EXCLUDED.team_a, team_b=EXCLUDED.team_b, match_date=EXCLUDED.match_date,
  start_time=EXCLUDED.start_time, venue=EXCLUDED.venue, updated_at=NOW();
+
+-- Vijay Hazare Trophy 2026-27 January knockout dates. Qualified teams are determined by the group standings.
+INSERT INTO public.cricket_fixtures
+(fixture_key,tournament,category,format,team_a,team_b,match_date,start_time,time_zone,venue,source_name,source_url)
+VALUES
+('vht-2027-01-02-qf1','Vijay Hazare Trophy Elite 2026-27','DOMESTIC','LIST_A','Group A 1st','Group C 2nd','2027-01-02','09:00','Asia/Kolkata','Visakhapatnam (ground TBC)','Vijay Hazare schedule','https://vijayhazaretrophy.com/vijay-hazare-trophy-2026-27-schedule/'),
+('vht-2027-01-02-qf2','Vijay Hazare Trophy Elite 2026-27','DOMESTIC','LIST_A','Group B 1st','Group D 2nd','2027-01-02','09:00','Asia/Kolkata','Visakhapatnam (ground TBC)','Vijay Hazare schedule','https://vijayhazaretrophy.com/vijay-hazare-trophy-2026-27-schedule/'),
+('vht-2027-01-03-qf3','Vijay Hazare Trophy Elite 2026-27','DOMESTIC','LIST_A','Group C 1st','Group A 2nd','2027-01-03','09:00','Asia/Kolkata','Visakhapatnam (ground TBC)','Vijay Hazare schedule','https://vijayhazaretrophy.com/vijay-hazare-trophy-2026-27-schedule/'),
+('vht-2027-01-03-qf4','Vijay Hazare Trophy Elite 2026-27','DOMESTIC','LIST_A','Group D 1st','Group B 2nd','2027-01-03','09:00','Asia/Kolkata','Visakhapatnam (ground TBC)','Vijay Hazare schedule','https://vijayhazaretrophy.com/vijay-hazare-trophy-2026-27-schedule/'),
+('vht-2027-01-05-sf1','Vijay Hazare Trophy Elite 2026-27','DOMESTIC','LIST_A','Quarter-final winner 1','Quarter-final winner 4','2027-01-05','09:00','Asia/Kolkata','Visakhapatnam (ground TBC)','Vijay Hazare schedule','https://vijayhazaretrophy.com/vijay-hazare-trophy-2026-27-schedule/'),
+('vht-2027-01-06-sf2','Vijay Hazare Trophy Elite 2026-27','DOMESTIC','LIST_A','Quarter-final winner 2','Quarter-final winner 3','2027-01-06','09:00','Asia/Kolkata','Visakhapatnam (ground TBC)','Vijay Hazare schedule','https://vijayhazaretrophy.com/vijay-hazare-trophy-2026-27-schedule/'),
+('vht-2027-01-08-final','Vijay Hazare Trophy Elite 2026-27','DOMESTIC','LIST_A','Semi-final winner 1','Semi-final winner 2','2027-01-08','09:00','Asia/Kolkata','Visakhapatnam (ground TBC)','Vijay Hazare schedule','https://vijayhazaretrophy.com/vijay-hazare-trophy-2026-27-schedule/')
+ON CONFLICT (fixture_key) DO UPDATE SET
+ team_a=EXCLUDED.team_a, team_b=EXCLUDED.team_b, match_date=EXCLUDED.match_date,
+ start_time=EXCLUDED.start_time, venue=EXCLUDED.venue, updated_at=NOW();
