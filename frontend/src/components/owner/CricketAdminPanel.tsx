@@ -74,8 +74,12 @@ export const CricketAdminPanel: React.FC = () => {
   const openingBowlingXI = bowlingTeamForSelection === selected?.teamA ? teamAPlayingXI : teamBPlayingXI;
   const secondInningsBattingTeam = selected?.bowlingTeam || (battingTeamForSelection === selected?.teamA ? selected?.teamB : selected?.teamA);
   const secondInningsBowlingTeam = selected?.battingTeam || battingTeamForSelection;
-  const secondInningsBattingXI = secondInningsBattingTeam === selected?.teamA ? teamAPlayingXI : teamBPlayingXI;
-  const secondInningsBowlingXI = secondInningsBowlingTeam === selected?.teamA ? teamAPlayingXI : teamBPlayingXI;
+  const savedTeamAXI = playerNames((selected as any)?.teamAPlayers ?? (selected as any)?.teamAPlayingXI ?? (selected as any)?.playingXI?.teamA);
+  const savedTeamBXI = playerNames((selected as any)?.teamBPlayers ?? (selected as any)?.teamBPlayingXI ?? (selected as any)?.playingXI?.teamB);
+  const effectiveTeamAXI = teamAPlayingXI.length === 11 ? teamAPlayingXI : savedTeamAXI.length === 11 ? savedTeamAXI : selectedTeamASquad;
+  const effectiveTeamBXI = teamBPlayingXI.length === 11 ? teamBPlayingXI : savedTeamBXI.length === 11 ? savedTeamBXI : selectedTeamBSquad;
+  const secondInningsBattingXI = secondInningsBattingTeam === selected?.teamA ? effectiveTeamAXI : effectiveTeamBXI;
+  const secondInningsBowlingXI = secondInningsBowlingTeam === selected?.teamA ? effectiveTeamAXI : effectiveTeamBXI;
   const load=async()=>{const data=await ApiClient.getCricketMatches();setMatches(data.matches||[]);};
   useEffect(()=>{if(!authenticated)return;void load().catch(e=>setMessage(e.message));const timer=window.setInterval(()=>void load().catch(()=>{}),5000);return()=>window.clearInterval(timer);},[authenticated]);
   useEffect(()=>{if(activeTab==='create')return;if(visibleMatches.length===0){setSelectedId('');return;}if(!visibleMatches.some(m=>m.id===selectedId))setSelectedId(visibleMatches[0].id);},[activeTab,visibleMatches,selectedId]);
