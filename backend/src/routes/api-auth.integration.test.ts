@@ -187,7 +187,7 @@ test('user creation and listing enforce the OWNER > SUPER_ADMIN > ADMIN > PLAYER
         method: 'POST',
         headers: { authorization: bearer(actor), 'content-type': 'application/json' },
         body: JSON.stringify({
-          username: `${suffix}_no_${({ OWNER: 'o', SUPER_ADMIN: 'sa', ADMIN: 'a', PLAYER: 'p' } as const)[actor.role]}`,
+          username: `${suffix}_no_${({ OWNER: 'o', SUPER_ADMIN: 'sa', ADMIN: 'a', CRICKET_ADMIN: 'ca', PLAYER: 'p' } as const)[actor.role]}`,
           email: `${suffix}_no_${actor.role.toLowerCase()}@example.test`,
           password: 'test-password-123',
           role: forbiddenRole,
