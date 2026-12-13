@@ -59,7 +59,7 @@ BEGIN
  next_striker:=COALESCE(NULLIF(m.striker,''),trim(p_batter));
  next_non_striker:=NULLIF(m.non_striker,'');
  -- Runs rotate the ends; a completed over rotates them once more.
- IF total%2=1 THEN
+ IF p_extra_type<>'PENALTY' AND total%2=1 THEN
    temp_player:=next_striker; next_striker:=next_non_striker; next_non_striker:=temp_player;
  END IF;
  IF legal AND next_ball%6=0 THEN
