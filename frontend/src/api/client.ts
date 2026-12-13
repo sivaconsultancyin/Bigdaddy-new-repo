@@ -621,14 +621,18 @@ export class ApiClient {
     return this.request<{ matches: any[] }>('/cricket/matches');
   }
 
-  public static async createCricketMatch(payload: { tournament:string; format:'T20'|'ODI'|'TEST'; teamA:string; teamB:string }) {
+  public static async getCricketFixtures(month='2027-01') {
+    return this.request<{ fixtures:any[] }>(`/cricket/fixtures?month=${encodeURIComponent(month)}`);
+  }
+
+  public static async createCricketMatch(payload: { tournament:string; format:'T20'|'ODI'|'LEAGUE'; oversLimit:number; teamA:string; teamB:string; venue:string; matchDate:string; startTime:string; teamAPlayers:string[]; teamBPlayers:string[]; teamACaptain:string; teamBCaptain:string; teamAWicketkeeper:string; teamBWicketkeeper:string }) {
     return this.request('/cricket/matches', { method:'POST', body:JSON.stringify(payload) });
   }
 
   public static async recordCricketDelivery(matchId:string, payload: {
     batter:string; bowler:string; batterRuns:number; extras:number;
     extraType:'NONE'|'WIDE'|'NO_BALL'|'BYE'|'LEG_BYE'|'PENALTY';
-    isWicket:boolean; wicketType?:string;
+    isWicket:boolean; wicketType?:string; newBatter?:string; dismissedBatter?:string;
   }) {
     return this.request(`/cricket/matches/${encodeURIComponent(matchId)}/deliveries`, {
       method:'POST', body:JSON.stringify(payload),

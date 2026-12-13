@@ -42,7 +42,10 @@ async function supabaseRequest<T>(method: 'GET'|'POST'|'PATCH', path: string, bo
 function publicMatch(row: any) {
   return {
     id: row.id, tournament: row.tournament, format: row.format,
-    teamA: row.team_a, teamB: row.team_b, status: row.status,
+    teamA: row.team_a, teamB: row.team_b, venue: row.venue, matchDate: row.match_date, startTime: row.start_time,
+    oversLimit: row.overs_limit, teamAPlayers: row.team_a_players || [], teamBPlayers: row.team_b_players || [],
+    teamACaptain: row.team_a_captain, teamBCaptain: row.team_b_captain,
+    teamAWicketkeeper: row.team_a_wicketkeeper, teamBWicketkeeper: row.team_b_wicketkeeper, status: row.status,
     currentInnings: row.current_innings, runs: row.runs, wickets: row.wickets,
     legalBalls: row.legal_balls, extras: row.extras, target: row.target,
     result: row.result, battingTeam: row.batting_team, bowlingTeam: row.bowling_team,
@@ -59,6 +62,26 @@ cricketRouter.post('/admin/login', authenticateJWT, requireRole(UserRole.OWNER),
     return res.status(401).json({ error: 'INVALID_CRICKET_ADMIN_CREDENTIALS' });
   }
   return res.json({ authenticated: true, username: user.username });
+});
+
+cricketRouter.get('/fixtures', async (req, res) => {
+  const month = String(req.query.month || '2027-01');
+  if (!/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ error:'INVALID_FIXTURE_MONTH' });
+  const [year, monthNumber] = month.split('-').map(Number);
+  if (monthNumber < 1 || monthNumber > 12) return res.status(400).json({ error:'INVALID_FIXTURE_MONTH' });
+  const fromDate = `${month}-01`;
+  const toDate = new Date(Date.UTC(year, monthNumber, 1)).toISOString().slice(0,10);
+  try {
+    const rows = await supabaseRequest<any[]>('GET', `cricket_fixtures?select=*&match_date=gte.${fromDate}&match_date=lt.${toDate}&order=match_date.asc,start_time.asc&limit=500`);
+    return res.json({ fixtures:(rows || []).map((row:any) => ({
+      id:row.fixture_key, tournament:row.tournament, category:row.category, format:row.format,
+      teamA:row.team_a, teamB:row.team_b, matchDate:row.match_date, endDate:row.end_date,
+      startTime:row.start_time, timeZone:row.time_zone, venue:row.venue,
+      sourceName:row.source_name, sourceUrl:row.source_url, status:row.status,
+    })) });
+  } catch (error:any) {
+    return res.status(503).json({ error:error.message || 'CRICKET_FIXTURES_UNAVAILABLE' });
+  }
 });
 
 cricketRouter.get('/matches', async (_req, res) => {
@@ -83,23 +106,36 @@ cricketRouter.get('/matches/:matchId', async (req, res) => {
 });
 
 cricketRouter.post('/matches', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res) => {
-  const teamA = String(req.body?.teamA || '').trim();
-  const teamB = String(req.body?.teamB || '').trim();
-  const format = String(req.body?.format || '').toUpperCase();
-  const tournament = String(req.body?.tournament || '').trim();
-  if (!teamA || !teamB || teamA.length > 80 || teamB.length > 80 || teamA.toLowerCase() === teamB.toLowerCase() ||
-      !['T20','ODI','TEST'].includes(format) || tournament.length > 120) {
-    return res.status(400).json({ error: 'INVALID_CRICKET_MATCH' });
+  const body=req.body||{};
+  const teamA=String(body.teamA||'').trim(), teamB=String(body.teamB||'').trim();
+  const format=String(body.format||'').toUpperCase(), tournament=String(body.tournament||'').trim();
+  const venue=String(body.venue||'').trim(), matchDate=String(body.matchDate||''), startTime=String(body.startTime||'');
+  const oversLimit=Number(body.oversLimit);
+  const a=Array.isArray(body.teamAPlayers)?body.teamAPlayers.map((v:any)=>String(v).trim()):[];
+  const b=Array.isArray(body.teamBPlayers)?body.teamBPlayers.map((v:any)=>String(v).trim()):[];
+  const captainA=String(body.teamACaptain||'').trim(), captainB=String(body.teamBCaptain||'').trim();
+  const keeperA=String(body.teamAWicketkeeper||'').trim(), keeperB=String(body.teamBWicketkeeper||'').trim();
+  const validDate=/^\d{4}-\d{2}-\d{2}$/.test(matchDate)&&!Number.isNaN(Date.parse(matchDate+'T00:00:00Z'));
+  const validTime=/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(startTime);
+  if(!teamA||!teamB||teamA.length>80||teamB.length>80||teamA.toLowerCase()===teamB.toLowerCase()||
+    !['T20','ODI','LEAGUE'].includes(format)||tournament.length>120||venue.length>160||!validDate||!validTime||
+    !Number.isInteger(oversLimit)||oversLimit<1||oversLimit>50||(format==='T20'&&oversLimit!==20)||(format==='ODI'&&oversLimit!==50)||
+    a.length!==11||b.length!==11||a.some((v:string)=>!v||v.length>80)||b.some((v:string)=>!v||v.length>80)||
+    new Set(a.map((v:string)=>v.toLowerCase())).size!==11||new Set(b.map((v:string)=>v.toLowerCase())).size!==11||
+    !a.includes(captainA)||!b.includes(captainB)||!a.includes(keeperA)||!b.includes(keeperB)) {
+    return res.status(400).json({error:'INVALID_CRICKET_MATCH',message:'Need match date/time, venue, 11 unique players per team, and captain/wicketkeeper from each XI.'});
   }
   try {
     const id = randomUUID();
     const rows = await supabaseRequest<any[]>('POST', 'cricket_matches?select=*', {
-      id, tournament, format, team_a: teamA, team_b: teamB,
+      id, tournament, format, team_a: teamA, team_b: teamB, venue, match_date:matchDate, start_time:startTime, overs_limit:oversLimit,
+      team_a_players:a, team_b_players:b, team_a_captain:captainA, team_b_captain:captainB,
+      team_a_wicketkeeper:keeperA, team_b_wicketkeeper:keeperB,
       status: 'SCHEDULED', current_innings: 1, runs: 0, wickets: 0,
       legal_balls: 0, extras: 0, created_by: req.user!.id, updated_by: req.user!.id,
     }, 'return=representation');
     db.logAudit({ actorId:req.user!.id, actorUsername:req.user!.username, actorRole:req.user!.role,
-      action:'CRICKET_MATCH_CREATED', targetType:'CRICKET_MATCH', targetId:id, details:{teamA,teamB,format,tournament} });
+      action:'CRICKET_MATCH_CREATED', targetType:'CRICKET_MATCH', targetId:id, details:{teamA,teamB,format,tournament,venue,matchDate,startTime,oversLimit} });
     return res.status(201).json({ match: publicMatch(rows[0]) });
   } catch (error: any) {
     return res.status(503).json({ error: error.message || 'CRICKET_MATCH_CREATE_FAILED' });
@@ -121,6 +157,8 @@ cricketRouter.post('/matches/:matchId/deliveries', authenticateJWT, requireRole(
       p_batter: String(body.batter || ''), p_bowler: String(body.bowler || ''),
       p_batter_runs: batterRuns, p_extras: extras, p_extra_type: extraType,
       p_is_wicket: Boolean(body.isWicket), p_wicket_type: wicketType,
+      p_new_batter: Boolean(body.isWicket) ? String(body.newBatter || '') : '',
+      p_dismissed_batter: Boolean(body.isWicket) ? String(body.dismissedBatter || body.batter || '') : '',
     });
     db.logAudit({ actorId:req.user!.id, actorUsername:req.user!.username, actorRole:req.user!.role,
       action:'CRICKET_DELIVERY_RECORDED', targetType:'CRICKET_MATCH', targetId:String(req.params.matchId),
