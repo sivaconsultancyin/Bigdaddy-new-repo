@@ -285,8 +285,9 @@ cricketRouter.patch('/matches/:matchId/status', authenticateJWT, requireRole(Use
     if(!existing)return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
     const currentInnings=Number(req.body?.currentInnings??existing.current_innings);
     if(!Number.isInteger(currentInnings)||currentInnings<1||currentInnings>2)return res.status(400).json({error:'INVALID_CRICKET_INNINGS'});
-    const battingTeam=currentInnings===2?existing.bowling_team:existing.batting_team;
-    const bowlingTeam=currentInnings===2?existing.batting_team:existing.bowling_team;
+    const startingSecondInnings=currentInnings===2&&existing.status==='INNINGS_BREAK';
+    const battingTeam=startingSecondInnings?existing.bowling_team:existing.batting_team;
+    const bowlingTeam=startingSecondInnings?existing.batting_team:existing.bowling_team;
     const squadA=existing.team_a_squad||existing.team_a_players||[];
     const squadB=existing.team_b_squad||existing.team_b_players||[];
     const teamAPlayers=Array.isArray(req.body?.teamAPlayers)?req.body.teamAPlayers.map((v:any)=>String(v).trim()):(existing.team_a_players||[]);
