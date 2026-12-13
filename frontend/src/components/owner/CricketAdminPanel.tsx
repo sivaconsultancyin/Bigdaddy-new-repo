@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiClient } from '../../api/client';
 import { Trophy, Plus, RefreshCw, Radio, CheckCircle2 } from 'lucide-react';
 import { CricketVirtualTokenAdmin } from './CricketVirtualTokenAdmin';
@@ -17,7 +17,7 @@ const inputClass = "w-full rounded-xl border border-zinc-700 bg-zinc-900 px-3 py
 const buttonClass = "rounded-xl bg-amber-500 px-3 py-2 text-xs font-black text-zinc-950 disabled:opacity-50";
 function overs(balls:number) { return `${Math.floor((balls||0)/6)}.${(balls||0)%6}`; }
 function isMatchTimeReached(match:Match) {
-  const start = new Date(`${match.matchDate}T${match.startTime}:00+05:30`).getTime();
+  const time = String(match.startTime || '').slice(0,5);\n  const start = new Date(`${match.matchDate}T${time}:00+05:30`).getTime();
   return Number.isFinite(start) && start <= Date.now();
 }
 
@@ -52,7 +52,7 @@ export const CricketAdminPanel: React.FC = () => {
   const load=async()=>{const data=await ApiClient.getCricketMatches();setMatches(data.matches||[]);};
   useEffect(()=>{if(!authenticated)return;void load().catch(e=>setMessage(e.message));const timer=window.setInterval(()=>void load().catch(()=>{}),5000);return()=>window.clearInterval(timer);},[authenticated]);
   useEffect(()=>{if(activeTab==='create')return;if(visibleMatches.length===0){setSelectedId('');return;}if(!visibleMatches.some(m=>m.id===selectedId))setSelectedId(visibleMatches[0].id);},[activeTab,visibleMatches,selectedId]);
-  useEffect(()=>{if(!selected)return;setBatter(selected.striker||'');setNonStriker(selected.nonStriker||'');setBowler(selected.currentBowler||'');setTossWinner(selected.tossWinner||'');setTossDecision(selected.tossDecision||'BAT');setTeamAPlayingXI(selected.teamAPlayers||[]);setTeamBPlayingXI(selected.teamBPlayers||[]);},[selectedId]);
+  useEffect(()=>{if(!selected||initializedMatchId.current===selected.id)return;initializedMatchId.current=selected.id;setBatter(selected.striker||'');setNonStriker(selected.nonStriker||'');setBowler(selected.currentBowler||'');setTossWinner(selected.tossWinner||'');setTossDecision(selected.tossDecision||'BAT');setTeamAPlayingXI(selected.teamAPlayers||[]);setTeamBPlayingXI(selected.teamBPlayers||[]);},[selected,selectedId]);
   const toggleXI=(team:'A'|'B',player:string)=>{const setter=team==='A'?setTeamAPlayingXI:setTeamBPlayingXI;const current=team==='A'?teamAPlayingXI:teamBPlayingXI;setter(current.includes(player)?current.filter(p=>p!==player):current.length<11?[...current,player]:current);};
 
   const createMatch=async(e:React.FormEvent)=>{e.preventDefault();setMessage('');const parse=(v:string)=>v.replaceAll(',',String.fromCharCode(10)).split(String.fromCharCode(10)).map(x=>x.trim()).filter(Boolean);const sa=parse(teamASquadText),sb=parse(teamBSquadText);const valid=(sq:string[])=>sq.length>=15&&sq.length<=25&&sq.every(x=>x.length<=80)&&new Set(sq.map(x=>x.toLowerCase())).size===sq.length;if(!teamA.trim()||!teamB.trim()||!venue.trim()||!matchDate||!startTime){setMessage('Match details and both team squads are required.');return;}const scheduledAt=new Date(matchDate+'T'+startTime+':00+05:30');if(!Number.isFinite(scheduledAt.getTime())||scheduledAt.getTime()<=Date.now()){setMessage('భవిష్యత్తులో జరగబోయే మ్యాచ్ మాత్రమే Create చేయండి (IST)');return;}if(!valid(sa)||!valid(sb)){setMessage('ప్రతి టీమ్ Squadలో 15–25 మంది unique players నమోదు చేయండి.');return;}setBusy(true);try{const data:any=await ApiClient.createCricketMatch({tournament,format,matchCategory,oversLimit:format==='T20'?20:format==='ODI'?50:leagueOvers,teamA,teamB,venue,matchDate,startTime,teamASquad:sa,teamBSquad:sb});await load();setSelectedId(data.match.id);setActiveTab('upcoming');setTeamAPlayingXI([]);setTeamBPlayingXI([]);setMessage('Upcoming match created successfully');}catch(err:any){setMessage(err.message||'Could not create match');}finally{setBusy(false);}};
