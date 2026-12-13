@@ -29,7 +29,7 @@ DECLARE
   v_transfer JSONB;
 BEGIN
   IF p_selection NOT IN ('A','B') OR p_stake IS NULL OR p_stake<=0 OR p_stake<>round(p_stake,2)
-     OR p_stake>=1e28 OR COALESCE(length(btrim(p_idempotency_key)),0)<8
+     OR p_stake>100000 OR COALESCE(length(btrim(p_idempotency_key)),0)<8
      OR length(p_idempotency_key)>180 OR COALESCE(btrim(p_user_id),'')='' THEN
     RAISE EXCEPTION 'INVALID_CRICKET_BET';
   END IF;
