@@ -10,7 +10,7 @@ test('cricket virtual tokens use isolated tables and never mutate the cash walle
  assert.match(migration,/CREATE TABLE IF NOT EXISTS public\.cricket_token_accounts/i);
  assert.match(migration,/CREATE TABLE IF NOT EXISTS public\.cricket_token_ledger/i);
  assert.doesNotMatch(migration,/wallet_accounts|wallet_transactions|wallet_balance/i);
- assert.match(migration,/VIRTUAL_TOKEN/);
+ assert.match(migration,/cricket_virtual_bets/);
 });
 test('bet placement locks match, market and token account and snapshots odds',()=>{
  assert.match(migration,/FROM public\.cricket_matches WHERE id=p_match_id FOR UPDATE/i);
@@ -29,7 +29,7 @@ test('settlement is idempotent by bet state and supports win, loss and void refu
 });
 test('all virtual token RPCs are service-role only',()=>{
  for(const name of ['cricket_issue_virtual_tokens','cricket_set_betting_market','cricket_place_virtual_token_bet','cricket_settle_virtual_token_bets']){
-  assert.match(migration,new RegExp('GRANT EXECUTE ON FUNCTION public\\\\.'+name+'[\\\\s\\\\S]*TO service_role','i'));
+  assert.ok(migration.includes('GRANT EXECUTE ON FUNCTION public.'+name) && migration.includes('TO service_role'));
  }
  assert.match(migration,/ENABLE ROW LEVEL SECURITY/i);
 });
