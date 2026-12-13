@@ -1,6 +1,5 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {ApiClient} from '../../api/client';
-import {Trophy} from 'lucide-react';
 type Match={id:string;teamA:string;teamB:string;tournament?:string;format:string;status:string;runs:number;wickets:number;legalBalls:number;currentInnings:number;oversLimit:number;matchDate?:string;startTime?:string};
 const overText=(n:number)=>String(Math.floor((n||0)/6))+'.'+String((n||0)%6);
 export const CricketVirtualTokenBetting:React.FC=()=>{
@@ -13,8 +12,7 @@ export const CricketVirtualTokenBetting:React.FC=()=>{
  useEffect(()=>{void load();const t=window.setInterval(()=>void load(),7000);return()=>window.clearInterval(t);},[]);
  useEffect(()=>{void loadSelected();if(!selectedId)return;const t=window.setInterval(()=>void loadSelected(),7000);return()=>window.clearInterval(t);},[selectedId]);
  const place=async()=>{if(!selected||!market?.betting_open)return;const stake=Number(amount);if(!Number.isFinite(stake)||stake<=0||stake>100000||!/^\d+(?:\.\d{1,2})?$/.test(amount)){setMessage('Enter a valid amount (up to 2 decimals)');return;}setBusy(true);setMessage('');try{await ApiClient.request('/cricket/matches/'+encodeURIComponent(selected.id)+'/bets',{method:'POST',headers:{'Idempotency-Key':'CRICKET_BET_'+crypto.randomUUID()},body:JSON.stringify({selection,amount})});setAmount('');await Promise.all([load(),loadSelected()]);setMessage('Bet placed');}catch(e:any){setMessage(e.message||'Bet failed');}finally{setBusy(false);}};
- return <section className="mb-4 rounded-2xl border border-sky-500/25 bg-zinc-950 p-3.5 shadow-xl">
-  <div className="mb-3 flex items-center gap-2 border-b border-zinc-800 pb-2"><Trophy className="h-4 w-4 text-sky-300"/><h2 className="text-sm font-black text-sky-200">Cricket</h2></div>
+ return <div className="mb-4 space-y-2">
   <div className="space-y-2">{matches.filter(m=>['SCHEDULED','LIVE','INNINGS_BREAK'].includes(m.status)).map(m=><button key={m.id} onClick={()=>setSelectedId(selectedId===m.id?'':m.id)} className={'w-full rounded-xl border p-3 text-left '+(selectedId===m.id?'border-sky-400/60 bg-sky-500/5':'border-zinc-800 bg-zinc-900/60')}>
    <div className="flex justify-between text-[9px] text-zinc-500"><span>{m.tournament||'Cricket'} · {m.format}</span><b className={m.status==='LIVE'?'text-emerald-300':'text-amber-300'}>{m.status}</b></div>
    <div className="mt-1 text-xs font-bold text-zinc-100">{m.teamA} vs {m.teamB}</div><div className="mt-1 text-lg font-black text-amber-300">{m.runs}/{m.wickets} <span className="text-[10px] text-zinc-400">({overText(m.legalBalls)} ov)</span></div>
