@@ -64,6 +64,22 @@ cricketRouter.post('/admin/login', authenticateJWT, requireRole(UserRole.OWNER),
   return res.json({ authenticated: true, username: user.username });
 });
 
+cricketRouter.get('/fixtures', async (req, res) => {
+  const month = String(req.query.month || '2027-01');
+  if (!/^\\d{4}-\\d{2}$/.test(month)) return res.status(400).json({ error:'INVALID_FIXTURE_MONTH' });
+  try {
+    const rows = await supabaseRequest<any[]>('GET', `cricket_fixtures?select=*&match_date=gte.${month}-01&match_date=lt.${month}-32&order=match_date.asc,start_time.asc&limit=500`);
+    return res.json({ fixtures:(rows || []).map((row:any) => ({
+      id:row.fixture_key, tournament:row.tournament, category:row.category, format:row.format,
+      teamA:row.team_a, teamB:row.team_b, matchDate:row.match_date, endDate:row.end_date,
+      startTime:row.start_time, timeZone:row.time_zone, venue:row.venue,
+      sourceName:row.source_name, sourceUrl:row.source_url, status:row.status,
+    })) });
+  } catch (error:any) {
+    return res.status(503).json({ error:error.message || 'CRICKET_FIXTURES_UNAVAILABLE' });
+  }
+});
+
 cricketRouter.get('/matches', async (_req, res) => {
   try {
     const rows = await supabaseRequest<any[]>('GET', 'cricket_matches?select=*&order=updated_at.desc&limit=50');
