@@ -141,7 +141,7 @@ cricketRouter.post('/matches/:matchId/bets', authenticateJWT, async (req: Authen
   const selection = String(req.body?.selection || '').toUpperCase();
   const amount = String(req.body?.amount || '').trim();
   const idempotencyKey = String(req.get('Idempotency-Key') || '').trim();
-  if (!['A', 'B'].includes(selection) || !/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(amount) || Number(amount) <= 0 || !idempotencyKey) {
+  if (!['A', 'B'].includes(selection) || !/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(amount) || Number(amount) <= 0 || Number(amount) > 100000 || !idempotencyKey) {
     return res.status(400).json({ error: 'INVALID_CRICKET_BET_OR_IDEMPOTENCY_KEY' });
   }
   try {
