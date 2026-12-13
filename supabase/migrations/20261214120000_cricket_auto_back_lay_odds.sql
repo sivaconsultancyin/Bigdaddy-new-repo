@@ -65,7 +65,13 @@ BEGIN
     back_odds_b=EXCLUDED.back_odds_b,lay_odds_b=EXCLUDED.lay_odds_b,
     probability_a=EXCLUDED.probability_a,odds_source='AUTO_MODEL',
     betting_open=EXCLUDED.betting_open,updated_at=NOW()
+  WHERE public.cricket_betting_markets.back_odds_a IS DISTINCT FROM EXCLUDED.back_odds_a
+     OR public.cricket_betting_markets.lay_odds_a IS DISTINCT FROM EXCLUDED.lay_odds_a
+     OR public.cricket_betting_markets.back_odds_b IS DISTINCT FROM EXCLUDED.back_odds_b
+     OR public.cricket_betting_markets.lay_odds_b IS DISTINCT FROM EXCLUDED.lay_odds_b
+     OR public.cricket_betting_markets.betting_open IS DISTINCT FROM EXCLUDED.betting_open
   RETURNING * INTO v_market;
+  IF NOT FOUND THEN SELECT * INTO v_market FROM public.cricket_betting_markets WHERE match_id=p_match_id; END IF;
   RETURN jsonb_build_object('market',to_jsonb(v_market));
 END $$;
 
@@ -116,6 +122,7 @@ BEGIN
   IF v_odds IS NULL OR v_odds<1.01 THEN RAISE EXCEPTION 'CRICKET_MARKET_ODDS_UNAVAILABLE'; END IF;
   v_locked:=CASE WHEN p_side='BACK' THEN p_stake ELSE round(p_stake*(v_odds-1),2) END;
   v_potential:=CASE WHEN p_side='BACK' THEN round(p_stake*v_odds,2) ELSE round(v_locked+p_stake,2) END;
+  IF v_locked>100000 THEN RAISE EXCEPTION 'CRICKET_BET_LOCK_LIMIT_EXCEEDED'; END IF;
   SELECT * INTO v_player FROM public.wallets WHERE user_id=p_user_id AND wallet_type='PLAYER' FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'MAIN_WALLET_NOT_FOUND'; END IF;
   SELECT * INTO v_escrow FROM public.wallets WHERE id='wallet-system-escrow' AND wallet_type='ESCROW' FOR UPDATE;
