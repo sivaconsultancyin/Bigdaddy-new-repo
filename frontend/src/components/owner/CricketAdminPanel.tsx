@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ApiClient } from '../../api/client';
-import { LockKeyhole, Trophy, Plus, RefreshCw, Radio, CheckCircle2, ExternalLink } from 'lucide-react';
+import { LockKeyhole, Trophy, Plus, RefreshCw, Radio, CheckCircle2 } from 'lucide-react';
 import { CricketVirtualTokenAdmin } from './CricketVirtualTokenAdmin';
 
 type Match = {
@@ -65,7 +65,6 @@ export const CricketAdminPanel: React.FC = () => {
       <div className="flex items-center gap-2"><div className="flex h-8 w-8 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-300"><Trophy className="h-4 w-4"/></div><div><h2 className="text-sm font-black text-emerald-200">Cricket Admin</h2><p className="text-[10px] text-zinc-500">Manual ball-by-ball live scoring</p></div></div>
       {authenticated&&<button onClick={()=>{setAuthenticated(false);setMatches([]);}} className="text-[10px] text-rose-300">Lock</button>}
     </div>
-    {authenticated&&<a href="https://cricketguru.com/" target="_blank" rel="noopener noreferrer" className="flex w-full items-center justify-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-3 text-xs font-black text-sky-200 hover:bg-sky-500/20"><ExternalLink className="h-4 w-4"/> Open Cricket Guru Website</a>}
     {!authenticated?<form onSubmit={login} className="space-y-2">
       <div className="flex items-center gap-2 text-xs text-zinc-300"><LockKeyhole className="h-4 w-4 text-amber-400"/> Re-enter Owner credentials to unlock scoring</div>
       <input className={inputClass} placeholder="Owner username" autoComplete="username" value={username} onChange={e=>setUsername(e.target.value)} required/>
