@@ -70,7 +70,9 @@ function automaticCricketMarket(match:any, existing:any) {
   const innings=Number(match.current_innings)||1;
   const batting=match.batting_team;
   const battingIsA=batting===match.team_a;
-  if(match.status==='LIVE'||match.status==='INNINGS_BREAK') {
+  if(match.status==='INNINGS_BREAK') {
+    probabilityA=0.5;
+  } else if(match.status==='LIVE') {
     if(innings===1 && batting) {
       const remainingOvers=Math.max(0,(ballsPerInnings-balls)/6);
       const currentRate=balls>0?runs/(balls/6):(format==='ODI'?5.4:8.0);
