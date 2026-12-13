@@ -130,3 +130,37 @@ ON CONFLICT (fixture_key) DO UPDATE SET
  end_date=EXCLUDED.end_date, start_time=EXCLUDED.start_time, time_zone=EXCLUDED.time_zone,
  venue=EXCLUDED.venue, source_name=EXCLUDED.source_name, source_url=EXCLUDED.source_url,
  updated_at=NOW();
+
+-- Super Smash January league games and playoffs. All times are IST; grounds from NZ Cricket fixture listings.
+INSERT INTO public.cricket_fixtures
+(fixture_key,tournament,category,format,team_a,team_b,match_date,start_time,time_zone,venue,source_name,source_url)
+VALUES
+('ss-2027-01-02-07','Super Smash 2026-27','LEAGUE','T20','Central Stags','Canterbury Kings','2027-01-02','08:15','Asia/Kolkata','Pukekura Park, New Plymouth','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-02-08','Super Smash 2026-27','LEAGUE','T20','Northern Brave','Auckland Aces','2027-01-02','08:15','Asia/Kolkata','Seddon Park, Hamilton','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-02-09','Super Smash 2026-27','LEAGUE','T20','Wellington Firebirds','Otago Volts','2027-01-02','08:45','Asia/Kolkata','Basin Reserve, Wellington','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-04-10','Super Smash 2026-27','LEAGUE','T20','Wellington Firebirds','Northern Brave','2027-01-04','07:30','Asia/Kolkata','Basin Reserve, Wellington','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-04-11','Super Smash 2026-27','LEAGUE','T20','Auckland Aces','Central Stags','2027-01-04','08:55','Asia/Kolkata','Eden Park Outer Oval, Auckland','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-04-12','Super Smash 2026-27','LEAGUE','T20','Canterbury Kings','Otago Volts','2027-01-04','10:15','Asia/Kolkata','Hagley Oval, Christchurch','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-07-13','Super Smash 2026-27','LEAGUE','T20','Canterbury Kings','Northern Brave','2027-01-07','08:15','Asia/Kolkata','Hagley Oval, Christchurch','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-07-14','Super Smash 2026-27','LEAGUE','T20','Wellington Firebirds','Central Stags','2027-01-07','08:45','Asia/Kolkata','Basin Reserve, Wellington','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-07-15','Super Smash 2026-27','LEAGUE','T20','Otago Volts','Auckland Aces','2027-01-07','08:50','Asia/Kolkata','University Oval, Dunedin','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-10-16','Super Smash 2026-27','LEAGUE','T20','Central Stags','Auckland Aces','2027-01-10','08:15','Asia/Kolkata','Saxton Oval, Nelson','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-10-17','Super Smash 2026-27','LEAGUE','T20','Otago Volts','Northern Brave','2027-01-10','08:50','Asia/Kolkata','University Oval, Dunedin','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-10-18','Super Smash 2026-27','LEAGUE','T20','Canterbury Kings','Wellington Firebirds','2027-01-10','10:15','Asia/Kolkata','Hagley Oval, Christchurch','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-14-19','Super Smash 2026-27','LEAGUE','T20','Northern Brave','Otago Volts','2027-01-14','08:15','Asia/Kolkata','Bay Oval, Mount Maunganui','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-14-20','Super Smash 2026-27','LEAGUE','T20','Auckland Aces','Wellington Firebirds','2027-01-14','08:55','Asia/Kolkata','Eden Park Outer Oval, Auckland','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-14-21','Super Smash 2026-27','LEAGUE','T20','Canterbury Kings','Central Stags','2027-01-14','10:15','Asia/Kolkata','Hagley Oval, Christchurch','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-17-22','Super Smash 2026-27','LEAGUE','T20','Central Stags','Otago Volts','2027-01-17','08:15','Asia/Kolkata','Pukekura Park, New Plymouth','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-17-23','Super Smash 2026-27','LEAGUE','T20','Auckland Aces','Canterbury Kings','2027-01-17','08:55','Asia/Kolkata','Eden Park Outer Oval, Auckland','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-17-24','Super Smash 2026-27','LEAGUE','T20','Northern Brave','Wellington Firebirds','2027-01-17','10:15','Asia/Kolkata','Seddon Park, Hamilton','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-21-25','Super Smash 2026-27','LEAGUE','T20','Wellington Firebirds','Canterbury Kings','2027-01-21','07:30','Asia/Kolkata','Basin Reserve, Wellington','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-21-26','Super Smash 2026-27','LEAGUE','T20','Auckland Aces','Otago Volts','2027-01-21','08:45','Asia/Kolkata','Eden Park Outer Oval, Auckland','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-21-27','Super Smash 2026-27','LEAGUE','T20','Central Stags','Northern Brave','2027-01-21','09:00','Asia/Kolkata','McLean Park, Napier','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-24-28','Super Smash 2026-27','LEAGUE','T20','Wellington Firebirds','Auckland Aces','2027-01-24','07:30','Asia/Kolkata','Basin Reserve, Wellington','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-24-29','Super Smash 2026-27','LEAGUE','T20','Otago Volts','Central Stags','2027-01-24','08:30','Asia/Kolkata','University Oval, Dunedin','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-24-30','Super Smash 2026-27','LEAGUE','T20','Northern Brave','Canterbury Kings','2027-01-24','10:15','Asia/Kolkata','Seddon Park, Hamilton','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-28-elim','Super Smash 2026-27','LEAGUE','T20','Eliminator qualifier 2','Eliminator qualifier 3','2027-01-28','08:45','Asia/Kolkata','Eden Park Outer Oval, Auckland','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html'),
+('ss-2027-01-30-final','Super Smash 2026-27','LEAGUE','T20','Top qualifier','Eliminator winner','2027-01-30','08:45','Asia/Kolkata','Eden Park Outer Oval, Auckland','NZ Cricket fixture archive','https://archive.nzc.nz/Events/Super_Smash_2026-27.html')
+ON CONFLICT (fixture_key) DO UPDATE SET
+ team_a=EXCLUDED.team_a, team_b=EXCLUDED.team_b, match_date=EXCLUDED.match_date,
+ start_time=EXCLUDED.start_time, venue=EXCLUDED.venue, updated_at=NOW();
