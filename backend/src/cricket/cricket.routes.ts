@@ -195,7 +195,7 @@ cricketRouter.post('/matches/:matchId/bets', authenticateJWT, async (req: Authen
   const side=String(req.body?.side||'BACK').toUpperCase();
   const amount=String(req.body?.amount||'').trim();
   const idempotencyKey=String(req.get('Idempotency-Key')||'').trim();
-  if(!['A','B'].includes(selection)||!['BACK','LAY'].includes(side)||!/^(?:0|[1-9][0-9]{0,11})(?:\\.[0-9]{1,2})?$/.test(amount)||Number(amount)<=0||Number(amount)>100000||!idempotencyKey)
+  if(!['A','B'].includes(selection)||!['BACK','LAY'].includes(side)||!/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(amount)||Number(amount)<=0||Number(amount)>100000||!idempotencyKey)
     return res.status(400).json({error:'INVALID_CRICKET_BET_OR_IDEMPOTENCY_KEY'});
   try{
     const playerWallet=await backendWalletService.getWalletByUserId(req.user!.id,UserRole.PLAYER);
