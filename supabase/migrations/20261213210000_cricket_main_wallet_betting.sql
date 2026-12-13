@@ -110,7 +110,7 @@ BEGIN
       v_refunded:=v_refunded+1;
     ELSIF v_bet.selection=p_outcome THEN
       v_transfer:=public.execute_wallet_transfer(
-        'cricket-win-stake-'||v_bet.id::text,'CRICKET_WIN_STAKE_'||v_bet.id::text,'BET_LOSS_TREASURY',
+        'cricket-win-stake-'||v_bet.id::text,'CRICKET_WIN_STAKE_'||v_bet.id::text,'BET_WIN_STAKE_TREASURY',
         v_bet.stake,v_escrow.id,v_treasury.id,
         jsonb_build_object('cricket_match_id',p_match_id,'cricket_bet_id',v_bet.id,'purpose','winning_stake_collection'),
         v_now,'led-cricket-win-stake-debit-'||v_bet.id::text,'Winning Cricket stake collected',
