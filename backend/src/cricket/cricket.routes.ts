@@ -108,15 +108,7 @@ async function refreshAutomaticCricketMarket(match:any, existing:any) {
   return saved?.market||null;
 }
 
-cricketRouter.post('/admin/login', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res) => {
-  const username = String(req.body?.username || '').trim();
-  const password = String(req.body?.password || '');
-  const user = db.getUserByUsername(username);
-  if (!user || user.id !== req.user!.id || user.role !== UserRole.OWNER || !(await bcrypt.compare(password, user.passwordHash))) {
-    return res.status(401).json({ error: 'INVALID_CRICKET_ADMIN_CREDENTIALS' });
-  }
-  return res.json({ authenticated: true, username: user.username });
-});
+// Cricket Admin identities authenticate through the standard username/password login.\n
 
 cricketRouter.get('/fixtures', async (req, res) => {
   const month = String(req.query.month || '2027-01');
@@ -181,7 +173,7 @@ cricketRouter.get('/matches/:matchId/market', authenticateJWT, async(req:Authent
     return res.json({match:publicMatch(matches[0]),market});
   }catch(error:any){return res.status(503).json({error:error.message||'CRICKET_MARKET_UNAVAILABLE'});}
 });
-cricketRouter.patch('/matches/:matchId/market', authenticateJWT, requireRole(UserRole.OWNER), async(req:AuthenticatedRequest,res)=>{
+cricketRouter.patch('/matches/:matchId/market', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async(req:AuthenticatedRequest,res)=>{
   const oddsA=Number(req.body?.oddsA),oddsB=Number(req.body?.oddsB),bettingOpen=req.body?.bettingOpen!==false;
   if(!Number.isFinite(oddsA)||!Number.isFinite(oddsB)||oddsA<1||oddsB<1||oddsA>1000||oddsB>1000)return res.status(400).json({error:'INVALID_CRICKET_ODDS'});
   try{
