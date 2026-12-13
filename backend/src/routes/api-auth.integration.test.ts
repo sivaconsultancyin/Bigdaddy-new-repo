@@ -347,3 +347,60 @@ test('referral registration rejects an unknown referral code', async () => {
     assert.equal(response.status, 400);
   });
 });
+
+
+test('Owner creates wallet-less Cricket Admin accounts and can reset their passwords', async () => {
+  const owner = fixtureUser(UserRole.OWNER);
+  const suffix = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+  const username = `cr_${suffix}`;
+
+  await withApiServer(async (baseUrl) => {
+    const ownerHeaders = { authorization: bearer(owner), 'content-type': 'application/json' };
+    const created = await fetch(`${baseUrl}/api/auth/owner/cricket-admins`, {
+      method: 'POST',
+      headers: ownerHeaders,
+      body: JSON.stringify({ username, password: 'CricketAdmin#123' }),
+    });
+    assert.equal(created.status, 201);
+    const createdPayload = await created.json() as { admin: User };
+    const cricketAdmin = createdPayload.admin;
+    assert.equal(cricketAdmin.role, UserRole.CRICKET_ADMIN);
+    assert.equal(cricketAdmin.parentId, owner.id);
+    assert.equal(db.getWalletByUserId(cricketAdmin.id), undefined);
+
+    const listed = await fetch(`${baseUrl}/api/auth/owner/cricket-admins`, { headers: ownerHeaders });
+    assert.equal(listed.status, 200);
+    const listedPayload = await listed.json() as { admins: User[] };
+    assert.ok(listedPayload.admins.some((admin) => admin.id === cricketAdmin.id));
+
+    const login = async (password: string) => fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+    const firstLogin = await login('CricketAdmin#123');
+    assert.equal(firstLogin.status, 200);
+    const firstLoginPayload = await firstLogin.json() as { token: string; user: User; wallet?: unknown };
+    assert.equal(firstLoginPayload.user.role, UserRole.CRICKET_ADMIN);
+    assert.equal(firstLoginPayload.wallet, undefined);
+
+    const forbiddenCreate = await fetch(`${baseUrl}/api/auth/create-user`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${firstLoginPayload.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        username: `blocked_${suffix}`, email: `blocked_${suffix}@example.test`,
+        password: 'test-password-123', role: UserRole.PLAYER, initialTokens: '0',
+      }),
+    });
+    assert.equal(forbiddenCreate.status, 403);
+
+    const reset = await fetch(`${baseUrl}/api/auth/owner/cricket-admins/${encodeURIComponent(cricketAdmin.id)}/password`, {
+      method: 'PATCH',
+      headers: ownerHeaders,
+      body: JSON.stringify({ password: 'CricketAdmin#456' }),
+    });
+    assert.equal(reset.status, 200);
+    assert.equal((await login('CricketAdmin#123')).status, 401);
+    assert.equal((await login('CricketAdmin#456')).status, 200);
+  });
+});
