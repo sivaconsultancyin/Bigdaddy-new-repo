@@ -108,7 +108,7 @@ cricketRouter.get('/matches/:matchId', async (req, res) => {
 
 cricketRouter.get('/virtual-tokens/me', authenticateJWT, async (req: AuthenticatedRequest, res) => {
   try {
-    const rows=await supabaseRequest<any[]>('GET',\`cricket_token_accounts?select=balance&user_id=eq.\${encodeURIComponent(req.user!.id)}&limit=1\`);
+    const rows=await supabaseRequest<any[]>('GET',`cricket_token_accounts?select=balance&user_id=eq.${encodeURIComponent(req.user!.id)}&limit=1`);
     return res.json({balance:rows?.[0]?.balance||'0.00',currency:'VIRTUAL_TOKEN'});
   } catch(error:any){return res.status(503).json({error:error.message||'VIRTUAL_TOKEN_BALANCE_UNAVAILABLE'});}
 });
@@ -125,8 +125,8 @@ cricketRouter.get('/matches/:matchId/market', authenticateJWT, async(req:Authent
   try{
     const id=encodeURIComponent(String(req.params.matchId));
     const [matches,markets]=await Promise.all([
-      supabaseRequest<any[]>('GET',\`cricket_matches?select=id,team_a,team_b,status,result&id=eq.\${id}&limit=1\`),
-      supabaseRequest<any[]>('GET',\`cricket_betting_markets?select=odds_a,odds_b,betting_open,updated_at&match_id=eq.\${id}&limit=1\`)
+      supabaseRequest<any[]>('GET',`cricket_matches?select=id,team_a,team_b,status,result&id=eq.${id}&limit=1`),
+      supabaseRequest<any[]>('GET',`cricket_betting_markets?select=odds_a,odds_b,betting_open,updated_at&match_id=eq.${id}&limit=1`)
     ]);
     if(!matches?.[0])return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
     return res.json({match:matches[0],market:markets?.[0]||null});
@@ -152,8 +152,8 @@ cricketRouter.post('/matches/:matchId/bets', authenticateJWT, async(req:Authenti
 cricketRouter.get('/matches/:matchId/bets', authenticateJWT, async(req:AuthenticatedRequest,res)=>{
   try{
     const id=encodeURIComponent(String(req.params.matchId));
-    const own=req.user!.role===UserRole.OWNER?'':\`&user_id=eq.\${encodeURIComponent(req.user!.id)}\`;
-    const rows=await supabaseRequest<any[]>('GET',\`cricket_virtual_bets?select=id,match_id,user_id,selection,odds,stake,potential_return,status,created_at,settled_at&match_id=eq.\${id}\${own}&order=created_at.desc&limit=100\`);
+    const own=req.user!.role===UserRole.OWNER?'':`&user_id=eq.${encodeURIComponent(req.user!.id)}`;
+    const rows=await supabaseRequest<any[]>('GET',`cricket_virtual_bets?select=id,match_id,user_id,selection,odds,stake,potential_return,status,created_at,settled_at&match_id=eq.${id}${own}&order=created_at.desc&limit=100`);
     return res.json({bets:rows||[]});
   }catch(error:any){return res.status(503).json({error:error.message||'CRICKET_BET_HISTORY_UNAVAILABLE'});}
 });
