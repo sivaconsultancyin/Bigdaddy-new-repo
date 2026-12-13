@@ -330,8 +330,19 @@ cricketRouter.patch('/matches/:matchId/status', authenticateJWT, requireRole(Use
     const currentInnings=Number(req.body?.currentInnings??existing.current_innings);
     if(!Number.isInteger(currentInnings)||currentInnings<1||currentInnings>2)return res.status(400).json({error:'INVALID_CRICKET_INNINGS'});
     const startingSecondInnings=currentInnings===2&&existing.status==='INNINGS_BREAK';
-    const battingTeam=startingSecondInnings?existing.bowling_team:existing.batting_team;
-    const bowlingTeam=startingSecondInnings?existing.batting_team:existing.bowling_team;
+    // Older matches may have toss details but missing batting_team/bowling_team.
+    // Reconstruct the first-innings teams from the recorded toss before swapping.
+    const tossWinnerIsValid=[existing.team_a,existing.team_b].includes(existing.toss_winner);
+    const tossBattingTeam=tossWinnerIsValid&&['BAT','BOWL'].includes(String(existing.toss_decision||'').toUpperCase())
+      ? (String(existing.toss_decision).toUpperCase()==='BAT'
+          ? existing.toss_winner
+          : (existing.toss_winner===existing.team_a?existing.team_b:existing.team_a))
+      : null;
+    const firstInningsBattingTeam=existing.batting_team||tossBattingTeam;
+    const firstInningsBowlingTeam=existing.bowling_team||
+      (firstInningsBattingTeam===existing.team_a?existing.team_b:firstInningsBattingTeam===existing.team_b?existing.team_a:null);
+    const battingTeam=startingSecondInnings?firstInningsBowlingTeam:firstInningsBattingTeam;
+    const bowlingTeam=startingSecondInnings?firstInningsBattingTeam:firstInningsBowlingTeam;
     const squadA=existing.team_a_squad||existing.team_a_players||[];
     const squadB=existing.team_b_squad||existing.team_b_players||[];
     const teamAPlayers=Array.isArray(req.body?.teamAPlayers)?req.body.teamAPlayers.map((v:any)=>String(v).trim()):(existing.team_a_players||[]);
