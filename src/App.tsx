@@ -19,6 +19,7 @@ const PlayerReferralPage = lazy(() => import('../frontend/src/pages/PlayerReferr
 const PlayerTierPage = lazy(() => import('../frontend/src/pages/PlayerTierPage').then((module) => ({ default: module.PlayerTierPage })));
 const PlayerHistoryPage = lazy(() => import('../frontend/src/pages/PlayerHistoryPage').then((module) => ({ default: module.PlayerHistoryPage })));
 const Login = lazy(() => import('../frontend/src/pages/Login').then((module) => ({ default: module.Login })));
+const CricketAdminPanel = lazy(() => import('../frontend/src/components/owner/CricketAdminPanel').then((module) => ({ default: module.CricketAdminPanel })));
 
 const PageLoading: React.FC = () => (
   <div className="flex min-h-[45vh] w-full items-center justify-center text-amber-300">
@@ -30,7 +31,7 @@ const PageLoading: React.FC = () => (
 );
 
 const MainLayout: React.FC = () => {
-  const { user, loading, refreshWallet, refreshUser, configError, authError } = useAuth();
+  const { user, loading, refreshWallet, refreshUser, configError, authError, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<MobileTab>('games');
   const [activeGameCode, setActiveGameCode] = useState<string | null>(null);
   const [isTokenRequestOpen, setIsTokenRequestOpen] = useState(false);
@@ -39,6 +40,7 @@ const MainLayout: React.FC = () => {
   const [pendingWithdrawalCount, setPendingWithdrawalCount] = useState<number>(0);
   const isPlayer = user?.role === UserRole.PLAYER;
   const isOwner = user?.role === UserRole.OWNER;
+  const isCricketAdmin = user?.role === UserRole.CRICKET_ADMIN;
   const isAdmin = user?.role === UserRole.ADMIN;
   const isSuperAdmin = user?.role === UserRole.SUPER_ADMIN;
   const isStaffDepositPortal = isAdmin || isSuperAdmin;
@@ -67,6 +69,20 @@ const MainLayout: React.FC = () => {
       return <div className="min-h-screen w-full bg-zinc-950 flex justify-center items-center p-4"><div className="w-full max-w-[430px] bg-zinc-950 border border-amber-500/30 rounded-3xl p-6 text-center shadow-2xl"><div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-300 flex items-center justify-center mx-auto mb-3"><AlertTriangle className="w-6 h-6" /></div><h1 className="text-lg font-bold text-amber-200 mb-2">Session verification temporarily unavailable</h1><p role="alert" className="text-xs text-zinc-300 leading-relaxed break-words mb-4">The server could not verify your saved session. Your login token has been kept; you do not need to sign in again.</p><button type="button" onClick={() => void refreshUser()} className="w-full rounded-xl bg-amber-400 px-4 py-3 text-sm font-bold text-zinc-950 active:scale-[0.99]">Retry session check</button></div></div>;
     }
     return <div className="min-h-screen w-full bg-zinc-950 flex justify-center items-start"><div className="w-full max-w-[430px] min-h-screen bg-zinc-950 border-x border-zinc-800/60 shadow-[0_0_50px_rgba(0,0,0,0.85)] flex flex-col relative overflow-x-hidden">{authError && <div role="alert" className="mx-4 mt-4 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300 break-words">{authError}</div>}<Suspense fallback={<PageLoading />}><Login /></Suspense></div></div>;
+  }
+
+  if (isCricketAdmin) {
+    return (
+      <div className="min-h-[100dvh] w-full bg-zinc-950 flex justify-center">
+        <div className="w-full max-w-[900px] min-h-[100dvh] px-3 py-4">
+          <header className="mb-3 flex items-center justify-between rounded-2xl border border-emerald-500/30 bg-zinc-900 p-3">
+            <div><h1 className="text-sm font-black text-emerald-200">Cricket Admin Portal</h1><p className="text-[10px] text-zinc-400">Dedicated account · Manual scoring</p></div>
+            <button type="button" onClick={logout} className="rounded-lg border border-zinc-700 px-3 py-2 text-xs font-bold text-rose-300">Logout</button>
+          </header>
+          <Suspense fallback={<PageLoading />}><CricketAdminPanel /></Suspense>
+        </div>
+      </div>
+    );
   }
 
   const playerNavigate = (tab: MobileTab) => {
