@@ -1703,13 +1703,18 @@ class UnifiedSupabaseStore {
 
   public persistUserCreated(params: {
     user: StoredUserRecord;
-    wallet: Wallet;
+    wallet?: Wallet;
     referral?: ReferralCodeRecord;
   }) {
     if (this.useHttps()) {
       return this.httpsStore.persistUserCreated(params);
     }
     return this.pgStore.persistUserCreated(params);
+  }
+
+  public async persistUserPassword(userId: string, passwordHash: string, updatedAt: string): Promise<void> {
+    if (this.useHttps()) return this.httpsStore.persistUserPassword(userId, passwordHash, updatedAt);
+    return this.pgStore.persistUserPassword(userId, passwordHash, updatedAt);
   }
 
   public async persistUserStatus(userId: string, isActive: boolean, updatedAt: string): Promise<void> {
