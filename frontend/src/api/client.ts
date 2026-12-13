@@ -632,7 +632,7 @@ export class ApiClient {
   public static async recordCricketDelivery(matchId:string, payload: {
     batter:string; bowler:string; batterRuns:number; extras:number;
     extraType:'NONE'|'WIDE'|'NO_BALL'|'BYE'|'LEG_BYE'|'PENALTY';
-    isWicket:boolean; wicketType?:string; newBatter?:string;
+    isWicket:boolean; wicketType?:string; newBatter?:string; dismissedBatter?:string;
   }) {
     return this.request(`/cricket/matches/${encodeURIComponent(matchId)}/deliveries`, {
       method:'POST', body:JSON.stringify(payload),
