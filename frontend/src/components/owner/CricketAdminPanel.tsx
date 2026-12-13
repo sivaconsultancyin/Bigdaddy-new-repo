@@ -56,34 +56,38 @@ export const CricketAdminPanel: React.FC = () => {
   const [isWicket,setIsWicket]=useState(false),[wicketType,setWicketType]=useState('BOWLED');
   const [newBatter,setNewBatter]=useState(''),[dismissedBatter,setDismissedBatter]=useState('');
   const initializedMatchId=useRef('');
+  const initializedMatchInnings=useRef('');
 
   const upcomingMatches=useMemo(()=>matches.filter(m=>normalizedStatus(m.status)==='SCHEDULED'&&!isMatchTimeReached(m)),[matches]);
   const liveMatches=useMemo(()=>matches.filter(m=>normalizedStatus(m.status)==='LIVE'||normalizedStatus(m.status)==='INNINGS_BREAK'||(normalizedStatus(m.status)==='SCHEDULED'&&isMatchTimeReached(m))),[matches]);
   const visibleMatches=activeTab==='upcoming'?upcomingMatches:activeTab==='live'?liveMatches:[];
   const selected=useMemo(()=>matches.find(m=>m.id===selectedId)||null,[matches,selectedId]);
   const selectedVisible=!!selected&&visibleMatches.some(m=>m.id===selected.id);
-  // Derive innings teams from the saved toss if the API response omits battingTeam/bowlingTeam.
+  // Toss determines first-innings teams; innings two always swaps them.
   const tossBattingTeam = selected?.tossWinner
     ? (selected.tossDecision === 'BAT' ? selected.tossWinner : selected.tossWinner === selected.teamA ? selected.teamB : selected.teamA)
     : '';
-  const battingTeamForSelection = selected?.battingTeam || tossBattingTeam;
-  const bowlingTeamForSelection = selected?.bowlingTeam || (battingTeamForSelection ? (battingTeamForSelection === selected?.teamA ? selected?.teamB : selected?.teamA) : '');
+  const firstInningsBattingTeam = selected?.battingTeam || tossBattingTeam;
+  const firstInningsBowlingTeam = selected?.bowlingTeam || (firstInningsBattingTeam ? (firstInningsBattingTeam === selected?.teamA ? selected?.teamB : selected?.teamA) : '');
+  const isSecondInnings = Number(selected?.currentInnings || 1) >= 2 || normalizedStatus(selected?.status) === 'INNINGS_BREAK';
+  const battingTeamForSelection = isSecondInnings ? firstInningsBowlingTeam : firstInningsBattingTeam;
+  const bowlingTeamForSelection = isSecondInnings ? firstInningsBattingTeam : firstInningsBowlingTeam;
   const selectedTeamASquad = playerNames(selected?.teamASquad?.length ? selected.teamASquad : selected?.teamAPlayers);
   const selectedTeamBSquad = playerNames(selected?.teamBSquad?.length ? selected.teamBSquad : selected?.teamBPlayers);
-  const openingBattingXI = battingTeamForSelection === selected?.teamA ? teamAPlayingXI : teamBPlayingXI;
-  const openingBowlingXI = bowlingTeamForSelection === selected?.teamA ? teamAPlayingXI : teamBPlayingXI;
-  const secondInningsBattingTeam = selected?.bowlingTeam || (battingTeamForSelection === selected?.teamA ? selected?.teamB : selected?.teamA);
-  const secondInningsBowlingTeam = selected?.battingTeam || battingTeamForSelection;
   const savedTeamAXI = playerNames((selected as any)?.teamAPlayers ?? (selected as any)?.teamAPlayingXI ?? (selected as any)?.playingXI?.teamA);
   const savedTeamBXI = playerNames((selected as any)?.teamBPlayers ?? (selected as any)?.teamBPlayingXI ?? (selected as any)?.playingXI?.teamB);
   const effectiveTeamAXI = teamAPlayingXI.length === 11 ? teamAPlayingXI : savedTeamAXI.length === 11 ? savedTeamAXI : selectedTeamASquad;
   const effectiveTeamBXI = teamBPlayingXI.length === 11 ? teamBPlayingXI : savedTeamBXI.length === 11 ? savedTeamBXI : selectedTeamBSquad;
+  const openingBattingXI = battingTeamForSelection === selected?.teamA ? effectiveTeamAXI : effectiveTeamBXI;
+  const openingBowlingXI = bowlingTeamForSelection === selected?.teamA ? effectiveTeamAXI : effectiveTeamBXI;
+  const secondInningsBattingTeam = firstInningsBowlingTeam;
+  const secondInningsBowlingTeam = firstInningsBattingTeam;
   const secondInningsBattingXI = secondInningsBattingTeam === selected?.teamA ? effectiveTeamAXI : effectiveTeamBXI;
   const secondInningsBowlingXI = secondInningsBowlingTeam === selected?.teamA ? effectiveTeamAXI : effectiveTeamBXI;
   const load=async()=>{const data=await ApiClient.getCricketMatches();setMatches(data.matches||[]);};
   useEffect(()=>{if(!authenticated)return;void load().catch(e=>setMessage(e.message));const timer=window.setInterval(()=>void load().catch(()=>{}),5000);return()=>window.clearInterval(timer);},[authenticated]);
   useEffect(()=>{if(activeTab==='create')return;if(visibleMatches.length===0){setSelectedId('');return;}if(!visibleMatches.some(m=>m.id===selectedId))setSelectedId(visibleMatches[0].id);},[activeTab,visibleMatches,selectedId]);
-  useEffect(()=>{if(!selected||initializedMatchId.current===selected.id)return;initializedMatchId.current=selected.id;setBatter(selected.striker||'');setNonStriker(selected.nonStriker||'');setBowler(selected.currentBowler||'');setTossWinner(selected.tossWinner||'');setTossDecision(selected.tossDecision||'BAT');setTeamAPlayingXI(playerNames(selected.teamAPlayers).length===11?playerNames(selected.teamAPlayers):[]);setTeamBPlayingXI(playerNames(selected.teamBPlayers).length===11?playerNames(selected.teamBPlayers):[]);},[selected,selectedId]);
+  useEffect(()=>{if(!selected)return;const inningsKey=selected.id+':'+String(selected.currentInnings||1);if(initializedMatchInnings.current===inningsKey)return;const sameMatch=initializedMatchId.current===selected.id;initializedMatchId.current=selected.id;initializedMatchInnings.current=inningsKey;setBatter(sameMatch?'':selected.striker||'');setNonStriker(sameMatch?'':selected.nonStriker||'');setBowler(sameMatch?'':selected.currentBowler||'');setTossWinner(selected.tossWinner||'');setTossDecision(selected.tossDecision||'BAT');setTeamAPlayingXI(playerNames(selected.teamAPlayers).length===11?playerNames(selected.teamAPlayers):[]);setTeamBPlayingXI(playerNames(selected.teamBPlayers).length===11?playerNames(selected.teamBPlayers):[]);},[selected,selectedId]);
   const toggleXI=(team:'A'|'B',player:string)=>{const setter=team==='A'?setTeamAPlayingXI:setTeamBPlayingXI;const current=team==='A'?teamAPlayingXI:teamBPlayingXI;setter(current.includes(player)?current.filter(p=>p!==player):current.length<11?[...current,player]:current);};
 
   const createMatch=async(e:React.FormEvent)=>{e.preventDefault();setMessage('');const parse=(v:string)=>v.replaceAll(',',String.fromCharCode(10)).split(String.fromCharCode(10)).map(x=>x.trim()).filter(Boolean);const sa=parse(teamASquadText),sb=parse(teamBSquadText);const valid=(sq:string[])=>sq.length>=15&&sq.length<=25&&sq.every(x=>x.length<=80)&&new Set(sq.map(x=>x.toLowerCase())).size===sq.length;if(!teamA.trim()||!teamB.trim()||!venue.trim()||!matchDate||!startTime){setMessage('Match details and both team squads are required.');return;}const scheduledAt=new Date(matchDate+'T'+startTime+':00+05:30');if(!Number.isFinite(scheduledAt.getTime())||scheduledAt.getTime()<=Date.now()){setMessage('భవిష్యత్తులో జరగబోయే మ్యాచ్ మాత్రమే Create చేయండి (IST)');return;}if(!valid(sa)||!valid(sb)){setMessage('ప్రతి టీమ్ Squadలో 15–25 మంది unique players నమోదు చేయండి.');return;}setBusy(true);try{const data:any=await ApiClient.createCricketMatch({tournament,format,matchCategory,oversLimit:format==='T20'?20:format==='ODI'?50:leagueOvers,teamA,teamB,venue,matchDate,startTime,teamASquad:sa,teamBSquad:sb});await load();setSelectedId(data.match.id);setActiveTab('upcoming');setTeamAPlayingXI([]);setTeamBPlayingXI([]);setMessage('Upcoming match created successfully');}catch(err:any){setMessage(err.message||'Could not create match');}finally{setBusy(false);}};
