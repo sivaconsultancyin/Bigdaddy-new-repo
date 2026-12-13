@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { CricketAdminPanel } from '../components/owner/CricketAdminPanel';
-import { CricketLiveScores } from '../components/player/CricketLiveScores';
 import { useAuth } from '../context/AuthContext';
 import { ApiClient } from '../api/client';
 import {
@@ -748,8 +747,6 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
       {/* =========================================================================
           CARD 1: GAMES CARD (PLAYERS ONLY!)
           ========================================================================= */}
-      {isPlayer && (activeTab === 'dashboard' || activeTab === 'games') && <CricketLiveScores />}
-
       {showGamesCard && (
         <section className="bg-zinc-950 rounded-2xl border border-amber-500/30 p-3 shadow-xl relative overflow-hidden transition-all">
           {/* Card Header */}
