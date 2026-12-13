@@ -1070,7 +1070,8 @@ export class StorageEngine {
         ? WalletType.ADMIN
         : WalletType.PLAYER;
 
-    const createdWallet = this.createWalletForUser(id, walletType);
+    // Cricket Admin accounts are staff-only identities and must never receive a wallet.
+    const createdWallet = params.role === UserRole.CRICKET_ADMIN ? undefined : this.createWalletForUser(id, walletType);
 
     // If Player has a referral code, register it
     let referralRecord: { code: string; ownerUserId: string; adminId: string; active: boolean } | undefined;
@@ -1089,11 +1090,22 @@ export class StorageEngine {
     if (this.isInitialized) {
       postgresStore.persistUserCreated({
         user: storedUser,
-        wallet: createdWallet,
+        ...(createdWallet ? { wallet: createdWallet } : {}),
         referral: referralRecord,
       });
     }
     return safeUser;
+  }
+
+  public async updateUserPassword(userId: string, password: string): Promise<StoredUser> {
+    const user = this.users.get(userId);
+    if (!user) throw new Error('User not found');
+    user.passwordHash = bcrypt.hashSync(password, bcrypt.genSaltSync(12));
+    user.updatedAt = new Date().toISOString();
+    this.users.set(userId, user);
+    this.scheduleSave();
+    if (postgresStore.isReady()) await postgresStore.persistUserPassword(userId, user.passwordHash, user.updatedAt);
+    return user;
   }
 
   public async updateUserStatus(userId: string, isActive: boolean): Promise<StoredUser> {
