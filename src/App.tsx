@@ -11,6 +11,7 @@ import { GameResultPopup } from '../frontend/src/components/common/GameResultPop
 import { UserRole } from '../shared/src/types';
 
 const MobileDashboard = lazy(() => import('../frontend/src/pages/MobileDashboard').then((module) => ({ default: module.MobileDashboard })));
+const CricketLiveScores = lazy(() => import('../frontend/src/components/player/CricketLiveScores').then((module) => ({ default: module.CricketLiveScores })));
 const PlayerProfilePage = lazy(() => import('../frontend/src/pages/PlayerProfilePage').then((module) => ({ default: module.PlayerProfilePage })));
 const PlayerDepositPage = lazy(() => import('../frontend/src/pages/PlayerDepositPage').then((module) => ({ default: module.PlayerDepositPage })));
 const PlayerWithdrawalPage = lazy(() => import('../frontend/src/pages/PlayerWithdrawalPage').then((module) => ({ default: module.PlayerWithdrawalPage })));
@@ -84,12 +85,23 @@ const MainLayout: React.FC = () => {
           onOpenWithdrawal={() => playerNavigate('withdrawal')}
         />
         <div className={isPlayer && !activeGameCode ? 'flex flex-1 min-w-0 items-stretch' : 'flex-1 min-w-0 flex flex-col'}>
-          {isPlayer && !activeGameCode && (
+          {isPlayer && !activeGameCode && activeTab !== 'cricket' && (
             <PlayerSideNav activeTab={activeTab} onSelectTab={playerNavigate} />
           )}
           <main className="flex-1 min-w-0">
             <Suspense fallback={<PageLoading />}>
-            {isPlayer && activeTab === 'profile' ? (
+            {isPlayer && activeTab === 'cricket' ? (
+              <div className="w-full min-w-0 px-3 py-3 pb-6">
+                <button
+                  type="button"
+                  onClick={() => playerNavigate('games')}
+                  className="mb-3 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-bold text-zinc-200 hover:border-amber-500/40 hover:text-amber-300"
+                >
+                  ← Back to Games
+                </button>
+                <CricketLiveScores />
+              </div>
+            ) : {isPlayer && activeTab === 'profile' ? (
               <PlayerProfilePage onBack={() => playerNavigate('games')} />
             ) : isPlayer && activeTab === 'history' ? (
               <PlayerHistoryPage onBack={() => playerNavigate('games')} />
