@@ -124,7 +124,17 @@ export const CricketVirtualTokenBetting:React.FC=()=>{
      <label className="mt-3 block text-[10px] text-zinc-400">{pick.side==='LAY'?'Desired Lay profit (Tokens)':'Back stake (Tokens)'}</label>
      <input className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-3 text-base text-white" inputMode="decimal" placeholder="Enter amount" value={amount} onChange={e=>setAmount(e.target.value)}/>
      <div className="mt-2 space-y-1 text-[11px] text-zinc-300">
-      {pick.side==='LAY'?<><div className="flex justify-between"><span>Liability to lock from Main Wallet</span><b className="text-rose-300">{money(liability)}</b></div><div className="flex justify-between"><span>If Lay wins · profit</span><b className="text-emerald-300">{money(potential)}</b></div></>:<div className="flex justify-between"><span>Potential return (includes stake)</span><b className="text-emerald-300">{money(potential)}</b></div>}
+      {pick.side==='LAY'?<>
+       <div className="flex justify-between"><span>Liability locked from Main Wallet</span><b className="text-rose-300">{money(liability)}</b></div>
+       <div className="flex justify-between"><span>If Lay wins · profit</span><b className="text-emerald-300">{money(potential)}</b></div>
+       <div className="flex justify-between"><span>Total credited if Lay wins (liability + profit)</span><b className="text-emerald-300">{money(liability+potential)}</b></div>
+       <div className="flex justify-between"><span>If Lay loses · amount lost</span><b className="text-rose-300">{money(liability)}</b></div>
+      </>:<>
+       <div className="flex justify-between"><span>Stake deducted from Main Wallet</span><b>{money(stake)}</b></div>
+       <div className="flex justify-between"><span>Total payout if Back wins (includes stake)</span><b className="text-emerald-300">{money(potential)}</b></div>
+       <div className="flex justify-between"><span>Net profit if Back wins</span><b className="text-emerald-300">{money(Math.max(0,potential-stake))}</b></div>
+       <div className="flex justify-between"><span>If Back loses · amount lost</span><b className="text-rose-300">{money(stake)}</b></div>
+      </>}
      </div>
      <button type="button" disabled={busy||!amount||!market?.betting_open} onClick={()=>void place()} className="mt-3 w-full rounded-lg bg-emerald-400 px-3 py-3 text-sm font-black text-zinc-950 disabled:opacity-50">{busy?'Placing bet…':'Place Bet'}</button>
     </div>}
