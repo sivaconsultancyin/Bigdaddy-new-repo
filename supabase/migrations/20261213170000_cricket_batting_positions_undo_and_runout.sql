@@ -20,6 +20,7 @@ DECLARE
  next_ball INTEGER;
  delivery_id BIGINT;
  total INTEGER;
+ completed_runs INTEGER;
  next_striker TEXT;
  next_non_striker TEXT;
  batting_xi JSONB;
@@ -58,8 +59,17 @@ BEGIN
  next_ball:=m.legal_balls+CASE WHEN legal THEN 1 ELSE 0 END;
  next_striker:=COALESCE(NULLIF(m.striker,''),trim(p_batter));
  next_non_striker:=NULLIF(m.non_striker,'');
- -- Runs rotate the ends; a completed over rotates them once more.
- IF p_extra_type<>'PENALTY' AND total%2=1 THEN
+ -- The no-ball/wide penalty run is not a completed run and never changes ends.
+ -- For BYE/LEG_BYE, all extras are completed runs. Penalty runs do not rotate.
+ IF p_extra_type IN ('WIDE','NO_BALL') THEN
+   completed_runs:=total-1;
+ ELSIF p_extra_type='PENALTY' THEN
+   completed_runs:=0;
+ ELSE
+   completed_runs:=total;
+ END IF;
+ -- Rotate for an odd number of completed runs, then rotate again after a legal over.
+ IF completed_runs%2=1 THEN
    temp_player:=next_striker; next_striker:=next_non_striker; next_non_striker:=temp_player;
  END IF;
  IF legal AND next_ball%6=0 THEN
