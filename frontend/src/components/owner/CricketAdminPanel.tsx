@@ -67,8 +67,13 @@ export const CricketAdminPanel: React.FC = () => {
   const tossBattingTeam = selected?.tossWinner
     ? (selected.tossDecision === 'BAT' ? selected.tossWinner : selected.tossWinner === selected.teamA ? selected.teamB : selected.teamA)
     : '';
-  const firstInningsBattingTeam = selected?.battingTeam || tossBattingTeam;
-  const firstInningsBowlingTeam = selected?.bowlingTeam || (firstInningsBattingTeam ? (firstInningsBattingTeam === selected?.teamA ? selected?.teamB : selected?.teamA) : '');
+  // Toss is the immutable source of first-innings teams. The backend swaps
+  // battingTeam/bowlingTeam when innings two starts, so those live fields must
+  // not be used to reconstruct the first-innings sides after that transition.
+  const firstInningsBattingTeam = tossBattingTeam || selected?.battingTeam || '';
+  const firstInningsBowlingTeam = firstInningsBattingTeam
+    ? (firstInningsBattingTeam === selected?.teamA ? selected?.teamB : selected?.teamA)
+    : (selected?.bowlingTeam || '');
   const isSecondInnings = Number(selected?.currentInnings || 1) >= 2 || normalizedStatus(selected?.status) === 'INNINGS_BREAK';
   const battingTeamForSelection = isSecondInnings ? firstInningsBowlingTeam : firstInningsBattingTeam;
   const bowlingTeamForSelection = isSecondInnings ? firstInningsBattingTeam : firstInningsBowlingTeam;
