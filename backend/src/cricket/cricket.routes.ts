@@ -43,7 +43,7 @@ async function supabaseRequest<T>(method: 'GET'|'POST'|'PATCH', path: string, bo
 
 function publicMatch(row: any) {
   return {
-    id: row.id, tournament: row.tournament, format: row.format,
+    id: row.id, tournament: row.tournament, format: row.format, matchCategory: row.match_category || 'INTERNATIONAL',
     teamA: row.team_a, teamB: row.team_b, venue: row.venue, matchDate: row.match_date, startTime: row.start_time,
     oversLimit: row.overs_limit, teamAPlayers: row.team_a_players || [], teamBPlayers: row.team_b_players || [],
     teamACaptain: row.team_a_captain, teamBCaptain: row.team_b_captain,
@@ -51,6 +51,7 @@ function publicMatch(row: any) {
     currentInnings: row.current_innings, runs: row.runs, wickets: row.wickets,
     legalBalls: row.legal_balls, extras: row.extras, target: row.target,
     result: row.result, battingTeam: row.batting_team, bowlingTeam: row.bowling_team,
+    tossWinner: row.toss_winner, tossDecision: row.toss_decision,
     striker: row.striker, nonStriker: row.non_striker, currentBowler: row.current_bowler,
     updatedAt: row.updated_at,
   };
@@ -186,7 +187,7 @@ cricketRouter.post('/matches/:matchId/settle', authenticateJWT, requireRole(User
 cricketRouter.post('/matches', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res) => {
   const body=req.body||{};
   const teamA=String(body.teamA||'').trim(), teamB=String(body.teamB||'').trim();
-  const format=String(body.format||'').toUpperCase(), tournament=String(body.tournament||'').trim();
+  const format=String(body.format||'').toUpperCase(), matchCategory=String(body.matchCategory||'INTERNATIONAL').toUpperCase(), tournament=String(body.tournament||'').trim();
   const venue=String(body.venue||'').trim(), matchDate=String(body.matchDate||''), startTime=String(body.startTime||'');
   const oversLimit=Number(body.oversLimit);
   const a=Array.isArray(body.teamAPlayers)?body.teamAPlayers.map((v:any)=>String(v).trim()):[];
@@ -195,8 +196,10 @@ cricketRouter.post('/matches', authenticateJWT, requireRole(UserRole.OWNER), asy
   const keeperA=String(body.teamAWicketkeeper||'').trim(), keeperB=String(body.teamBWicketkeeper||'').trim();
   const validDate=/^\d{4}-\d{2}-\d{2}$/.test(matchDate)&&!Number.isNaN(Date.parse(matchDate+'T00:00:00Z'));
   const validTime=/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(startTime);
+  const scheduledAt=new Date(matchDate+'T'+startTime+':00+05:30');
+  const isUpcoming=Number.isFinite(scheduledAt.getTime())&&scheduledAt.getTime()>Date.now();
   if(!teamA||!teamB||teamA.length>80||teamB.length>80||teamA.toLowerCase()===teamB.toLowerCase()||
-    !['T20','ODI','LEAGUE'].includes(format)||tournament.length>120||venue.length>160||!validDate||!validTime||
+    !['T20','ODI','LEAGUE'].includes(format)||!['INTERNATIONAL','DOMESTIC'].includes(matchCategory)||tournament.length>120||venue.length>160||!validDate||!validTime||!isUpcoming||
     !Number.isInteger(oversLimit)||oversLimit<1||oversLimit>50||(format==='T20'&&oversLimit!==20)||(format==='ODI'&&oversLimit!==50)||
     a.length!==11||b.length!==11||a.some((v:string)=>!v||v.length>80)||b.some((v:string)=>!v||v.length>80)||
     new Set(a.map((v:string)=>v.toLowerCase())).size!==11||new Set(b.map((v:string)=>v.toLowerCase())).size!==11||
@@ -206,14 +209,14 @@ cricketRouter.post('/matches', authenticateJWT, requireRole(UserRole.OWNER), asy
   try {
     const id = randomUUID();
     const rows = await supabaseRequest<any[]>('POST', 'cricket_matches?select=*', {
-      id, tournament, format, team_a: teamA, team_b: teamB, venue, match_date:matchDate, start_time:startTime, overs_limit:oversLimit,
+      id, tournament, format, match_category:matchCategory, team_a: teamA, team_b: teamB, venue, match_date:matchDate, start_time:startTime, overs_limit:oversLimit,
       team_a_players:a, team_b_players:b, team_a_captain:captainA, team_b_captain:captainB,
       team_a_wicketkeeper:keeperA, team_b_wicketkeeper:keeperB,
       status: 'SCHEDULED', current_innings: 1, runs: 0, wickets: 0,
       legal_balls: 0, extras: 0, created_by: req.user!.id, updated_by: req.user!.id,
     }, 'return=representation');
     db.logAudit({ actorId:req.user!.id, actorUsername:req.user!.username, actorRole:req.user!.role,
-      action:'CRICKET_MATCH_CREATED', targetType:'CRICKET_MATCH', targetId:id, details:{teamA,teamB,format,tournament,venue,matchDate,startTime,oversLimit} });
+      action:'CRICKET_MATCH_CREATED', targetType:'CRICKET_MATCH', targetId:id, details:{teamA,teamB,format,matchCategory,tournament,venue,matchDate,startTime,oversLimit} });
     return res.status(201).json({ match: publicMatch(rows[0]) });
   } catch (error: any) {
     return res.status(503).json({ error: error.message || 'CRICKET_MATCH_CREATE_FAILED' });
@@ -247,6 +250,27 @@ cricketRouter.post('/matches/:matchId/deliveries', authenticateJWT, requireRole(
   }
 });
 
+
+cricketRouter.patch('/matches/:matchId/toss', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res) => {
+  const tossWinner=String(req.body?.tossWinner||'').trim();
+  const tossDecision=String(req.body?.tossDecision||'').toUpperCase();
+  if(!tossWinner||!['BAT','BOWL'].includes(tossDecision))return res.status(400).json({error:'INVALID_CRICKET_TOSS'});
+  try{
+    const id=encodeURIComponent(String(req.params.matchId));
+    const current=await supabaseRequest<any[]>('GET','cricket_matches?select=id,team_a,team_b,status&id=eq.'+id+'&limit=1');
+    if(!current?.[0])return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
+    const match=current[0];
+    if(match.status!=='SCHEDULED')return res.status(409).json({error:'CRICKET_TOSS_ONLY_BEFORE_MATCH_START'});
+    if(![match.team_a,match.team_b].includes(tossWinner))return res.status(400).json({error:'INVALID_CRICKET_TOSS_WINNER'});
+    const other=tossWinner===match.team_a?match.team_b:match.team_a;
+    const battingTeam=tossDecision==='BAT'?tossWinner:other;
+    const bowlingTeam=battingTeam===match.team_a?match.team_b:match.team_a;
+    const rows=await supabaseRequest<any[]>('PATCH','cricket_matches?id=eq.'+id+'&select=*',{toss_winner:tossWinner,toss_decision:tossDecision,batting_team:battingTeam,bowling_team:bowlingTeam,updated_by:req.user!.id,updated_at:new Date().toISOString()},'return=representation');
+    db.logAudit({actorId:req.user!.id,actorUsername:req.user!.username,actorRole:req.user!.role,action:'CRICKET_TOSS_UPDATED',targetType:'CRICKET_MATCH',targetId:String(req.params.matchId),details:{tossWinner,tossDecision,battingTeam,bowlingTeam}});
+    return res.json({match:publicMatch(rows[0])});
+  }catch(error:any){return res.status(400).json({error:error.message||'CRICKET_TOSS_UPDATE_FAILED'});}
+});
+
 cricketRouter.patch('/matches/:matchId/status', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res) => {
   const status = String(req.body?.status || '').toUpperCase();
   if (!['LIVE','INNINGS_BREAK','COMPLETED','ABANDONED'].includes(status)) {
@@ -254,6 +278,21 @@ cricketRouter.patch('/matches/:matchId/status', authenticateJWT, requireRole(Use
   }
   try {
     const matchId = encodeURIComponent(String(req.params.matchId));
+    const existingRows=await supabaseRequest<any[]>('GET','cricket_matches?select=*&id=eq.'+matchId+'&limit=1');
+    const existing=existingRows?.[0];
+    if(!existing)return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
+    const currentInnings=Number(req.body?.currentInnings??existing.current_innings);
+    const battingTeam=currentInnings===2?existing.bowling_team:existing.batting_team;
+    const bowlingTeam=currentInnings===2?existing.batting_team:existing.bowling_team;
+    const battingPlayers=battingTeam===existing.team_a?(existing.team_a_players||[]):(existing.team_b_players||[]);
+    const bowlingPlayers=bowlingTeam===existing.team_a?(existing.team_a_players||[]):(existing.team_b_players||[]);
+    const striker=String(req.body?.striker||existing.striker||'').trim();
+    const nonStriker=String(req.body?.nonStriker||existing.non_striker||'').trim();
+    const openingBowler=String(req.body?.bowler||existing.current_bowler||'').trim();
+    if(status==='LIVE'){
+      if(!existing.toss_winner||!existing.toss_decision||!battingTeam||!bowlingTeam)return res.status(409).json({error:'CRICKET_TOSS_REQUIRED'});
+      if(!striker||!nonStriker||striker===nonStriker||!battingPlayers.includes(striker)||!battingPlayers.includes(nonStriker)||!openingBowler||!bowlingPlayers.includes(openingBowler))return res.status(400).json({error:'INVALID_CRICKET_OPENING_PLAYERS'});
+    }
     const rows = await supabaseRequest<any[]>('PATCH', `cricket_matches?id=eq.${matchId}&select=*`, {
       status, updated_by:req.user!.id, updated_at:new Date().toISOString(),
       ...(req.body?.result ? { result:String(req.body.result).slice(0,240) } : {}),
@@ -265,9 +304,10 @@ cricketRouter.patch('/matches/:matchId/status', authenticateJWT, requireRole(Use
       ...(req.body?.extras !== undefined ? { extras:Math.max(0,Math.min(1000,Number(req.body.extras))) } : {}),
       ...(req.body?.battingTeam ? { batting_team:String(req.body.battingTeam).slice(0,80) } : {}),
       ...(req.body?.bowlingTeam ? { bowling_team:String(req.body.bowlingTeam).slice(0,80) } : {}),
-      ...(req.body?.striker ? { striker:String(req.body.striker).slice(0,80) } : {}),
-      ...(req.body?.nonStriker ? { non_striker:String(req.body.nonStriker).slice(0,80) } : {}),
-      ...(req.body?.bowler ? { current_bowler:String(req.body.bowler).slice(0,80) } : {}),
+      ...(status==='LIVE' ? { batting_team:battingTeam, bowling_team:bowlingTeam, striker, non_striker:nonStriker, current_bowler:openingBowler } : {}),
+      ...(req.body?.striker && status!=='LIVE' ? { striker:String(req.body.striker).slice(0,80) } : {}),
+      ...(req.body?.nonStriker && status!=='LIVE' ? { non_striker:String(req.body.nonStriker).slice(0,80) } : {}),
+      ...(req.body?.bowler && status!=='LIVE' ? { current_bowler:String(req.body.bowler).slice(0,80) } : {}),
     }, 'return=representation');
     if (!rows?.[0]) return res.status(404).json({ error:'CRICKET_MATCH_NOT_FOUND' });
     db.logAudit({ actorId:req.user!.id, actorUsername:req.user!.username, actorRole:req.user!.role,
