@@ -192,8 +192,8 @@ cricketRouter.post('/matches', authenticateJWT, requireRole(UserRole.OWNER), asy
   const oversLimit=Number(body.oversLimit);
   const squadA=Array.isArray(body.teamASquad)?body.teamASquad.map((v:any)=>String(v).trim()):[];
   const squadB=Array.isArray(body.teamBSquad)?body.teamBSquad.map((v:any)=>String(v).trim()):[];
-  const validDate=/^\\d{4}-\\d{2}-\\d{2}$/.test(matchDate)&&!Number.isNaN(Date.parse(matchDate+'T00:00:00Z'));
-  const validTime=/^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(startTime);
+  const validDate=/^\d{4}-\d{2}-\d{2}$/.test(matchDate)&&!Number.isNaN(Date.parse(matchDate+'T00:00:00Z'));
+  const validTime=/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(startTime);
   const scheduledAt=new Date(matchDate+'T'+startTime+':00+05:30');
   const isUpcoming=Number.isFinite(scheduledAt.getTime())&&scheduledAt.getTime()>Date.now();
   const validSquad=(s:string[])=>s.length>=15&&s.length<=25&&s.every(v=>v.length>0&&v.length<=80)&&new Set(s.map(v=>v.toLowerCase())).size===s.length;
