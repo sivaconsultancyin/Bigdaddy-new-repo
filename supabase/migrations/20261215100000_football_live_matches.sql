@@ -22,3 +22,25 @@ alter table public.football_matches enable row level security;
 drop policy if exists football_matches_service_role_only on public.football_matches;
 create policy football_matches_service_role_only on public.football_matches
   for all to service_role using (true) with check (true);
+
+-- Atomic score increment prevents simultaneous goal updates from overwriting one another.
+create or replace function public.football_record_goal(p_match_id uuid,p_team text,p_actor_id uuid)
+returns setof public.football_matches
+language plpgsql
+security definer
+set search_path=public
+as $$
+begin
+  if upper(p_team) not in ('A','B') then raise exception 'INVALID_GOAL_TEAM'; end if;
+  return query
+    update public.football_matches
+       set team_a_score=case when upper(p_team)='A' then team_a_score+1 else team_a_score end,
+           team_b_score=case when upper(p_team)='B' then team_b_score+1 else team_b_score end,
+           status='LIVE',updated_by=p_actor_id,updated_at=now()
+     where id=p_match_id and status in ('UPCOMING','LIVE')
+     returning *;
+  if not found then raise exception 'FOOTBALL_MATCH_NOT_FOUND_OR_INACTIVE'; end if;
+end;
+$$;
+revoke all on function public.football_record_goal(uuid,text,uuid) from public,anon,authenticated;
+grant execute on function public.football_record_goal(uuid,text,uuid) to service_role;
