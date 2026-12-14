@@ -180,3 +180,7 @@ export const CricketAdminPanel: React.FC = () => {
             <span className="mt-0.5 text-[10px] leading-none tracking-tight">{label}</span>
           </button>;
         })}
+      </div>
+    </nav>
+  </div>;
+};
