@@ -329,7 +329,7 @@ cricketRouter.patch('/matches/:matchId/status', authenticateJWT, requireRole(Use
     if(!existing)return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
     const currentInnings=Number(req.body?.currentInnings??existing.current_innings);
     if(!Number.isInteger(currentInnings)||currentInnings<1||currentInnings>2)return res.status(400).json({error:'INVALID_CRICKET_INNINGS'});
-    const startingSecondInnings=currentInnings===2&&existing.status==='INNINGS_BREAK';
+    const startingSecondInnings=currentInnings===2&&(existing.status==='INNINGS_BREAK'||Number(existing.current_innings)===2);
     // Resolve the two innings teams as a strict pair. Toss is the canonical
     // source; persisted live team fields can be stale or accidentally identical
     // on older matches, so never trust them independently.
