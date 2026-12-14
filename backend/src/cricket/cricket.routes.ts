@@ -308,7 +308,7 @@ cricketRouter.patch('/matches/:matchId/toss', authenticateJWT, requireRole(UserR
     const current=await supabaseRequest<any[]>('GET','cricket_matches?select=id,team_a,team_b,status&id=eq.'+id+'&limit=1');
     if(!current?.[0])return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
     const match=current[0];
-    if(match.status!=='SCHEDULED')return res.status(409).json({error:'CRICKET_TOSS_ONLY_BEFORE_MATCH_START'});
+    if(!['SCHEDULED','INNINGS_BREAK'].includes(match.status))return res.status(409).json({error:'CRICKET_TOSS_REPAIR_ONLY_AT_INNINGS_BREAK'});
     if(![match.team_a,match.team_b].includes(tossWinner))return res.status(400).json({error:'INVALID_CRICKET_TOSS_WINNER'});
     const other=tossWinner===match.team_a?match.team_b:match.team_a;
     const battingTeam=tossDecision==='BAT'?tossWinner:other;
