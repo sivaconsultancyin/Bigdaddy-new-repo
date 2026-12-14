@@ -92,10 +92,10 @@ export const CricketAdminPanel: React.FC = () => {
   const openingBowlingXI = sameTeamName(bowlingTeamForSelection,selected?.teamA) ? effectiveTeamAXI : effectiveTeamBXI;
   const openingBattingSquad = sameTeamName(battingTeamForSelection,selected?.teamA) ? selectedTeamASquad : selectedTeamBSquad;
   const openingBowlingSquad = sameTeamName(bowlingTeamForSelection,selected?.teamA) ? selectedTeamASquad : selectedTeamBSquad;
-  const secondInningsBattingSquad = sameTeamName(secondInningsBattingTeam,selected?.teamA) ? selectedTeamASquad : selectedTeamBSquad;
-  const secondInningsBowlingSquad = sameTeamName(secondInningsBowlingTeam,selected?.teamA) ? selectedTeamASquad : selectedTeamBSquad;
   const secondInningsBattingTeam = firstInningsBowlingTeam;
   const secondInningsBowlingTeam = firstInningsBattingTeam;
+  const secondInningsBattingSquad = sameTeamName(secondInningsBattingTeam,selected?.teamA) ? selectedTeamASquad : selectedTeamBSquad;
+  const secondInningsBowlingSquad = sameTeamName(secondInningsBowlingTeam,selected?.teamA) ? selectedTeamASquad : selectedTeamBSquad;
   // Second-innings selectors must use the persisted Playing XI (11), never the full squad.
   // If the first innings did not save both XIs, keep selectors empty and require repair.
   const availableTeamAXI = savedTeamAXI.length===11 ? savedTeamAXI : teamAPlayingXI.length===11 ? teamAPlayingXI : [];
