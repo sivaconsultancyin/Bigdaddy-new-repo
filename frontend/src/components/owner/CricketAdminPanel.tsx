@@ -111,7 +111,8 @@ export const CricketAdminPanel: React.FC = () => {
 
   const renderMatchList=(items:Match[],empty:string)=> <div className="space-y-2">{items.length===0?<p className="rounded-xl border border-zinc-800 bg-zinc-900 p-4 text-center text-xs text-zinc-500">{empty}</p>:items.map(m=><button type="button" key={m.id} onClick={()=>setSelectedId(m.id)} className={`w-full rounded-xl border p-3 text-left ${selectedId===m.id?'border-amber-400 bg-amber-500/10':'border-zinc-800 bg-zinc-900'}`}><div className="flex items-center justify-between gap-2"><span className="text-xs font-bold text-zinc-100">{m.teamA} vs {m.teamB}</span><span className="text-[10px] text-amber-300">{m.status==='SCHEDULED'?'Ready for toss':m.status}</span></div><p className="mt-1 text-[10px] text-zinc-400">{m.matchDate} · {m.startTime} IST · {m.format} · {m.oversLimit} overs</p></button>)}</div>;
 
-  return <section className="rounded-2xl border border-emerald-500/30 bg-zinc-950 p-3.5 shadow-xl space-y-3">
+  return <div className="flex min-h-full flex-col gap-3 p-3">
+  <section className="rounded-2xl border border-emerald-500/30 bg-zinc-950 p-3.5 shadow-xl space-y-3">
     <div className="flex items-center justify-between border-b border-zinc-800 pb-2"><div className="flex items-center gap-2"><div className="flex h-8 w-8 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-300"><Trophy className="h-4 w-4"/></div><div><h2 className="text-sm font-black text-emerald-200">Cricket Admin</h2><p className="text-[10px] text-zinc-500">Match management · Manual live scoring</p></div></div><button type="button" onClick={()=>void load()} className="rounded-xl border border-zinc-700 p-2 text-zinc-300"><RefreshCw className="h-4 w-4"/></button></div>
     {activeTab==='create'&&<form onSubmit={createMatch} className="grid grid-cols-2 gap-2">
       <h3 className="col-span-2 text-xs font-black text-amber-200">Create Upcoming Match</h3>
@@ -146,8 +147,9 @@ export const CricketAdminPanel: React.FC = () => {
     </div>}
     {activeTab==='market'&&authenticated&&<CricketVirtualTokenAdmin/>}
     {message&&<div className="flex items-center gap-2 rounded-lg bg-zinc-900 p-2 text-[10px] text-zinc-300"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-400"/>{message}</div>}
-    <nav className="sticky bottom-0 z-20 grid grid-cols-4 gap-1 rounded-xl border border-zinc-700 bg-zinc-950/95 p-1 shadow-2xl backdrop-blur" aria-label="Cricket Admin bottom navigation">
+  </section>
+    <nav className="sticky bottom-0 z-20 grid grid-cols-4 gap-1 rounded-2xl border border-amber-500/25 bg-zinc-900 p-2 shadow-xl" aria-label="Cricket Admin bottom navigation">
       {([['create','Match Create'],['upcoming','Upcoming'],['live','Live'],['market','Odds / Settle']] as [Tab,string][]).map(([tab,label])=><button key={tab} type="button" aria-current={activeTab===tab?'page':undefined} onClick={()=>{setActiveTab(tab);setMessage('');}} className={`min-h-12 rounded-lg border px-1 py-2 text-[10px] font-black leading-tight ${activeTab===tab?'border-amber-400 bg-amber-500 text-zinc-950':'border-zinc-700 bg-zinc-900 text-zinc-300'}`}>{label}{tab==='upcoming'?<span className="ml-1">({upcomingMatches.length})</span>:tab==='live'?<span className="ml-1">({liveMatches.length})</span>:null}</button>)}
     </nav>
-  </section>;
+  </div>;
 };
