@@ -27,7 +27,7 @@ function playerNames(value:unknown):string[] {
   return source.map((entry:any) => typeof entry === 'string' ? entry.trim() : String(entry?.name || entry?.playerName || entry?.fullName || '').trim()).filter(Boolean);
 }
 function normalizedStatus(status:unknown) { return String(status||'').trim().toUpperCase().replace(/[\s-]+/g,'_'); }
-function sameTeamName(left:unknown,right:unknown) { const a=String(left||'').trim().replace(/\\s+/g,' ').toLocaleLowerCase(); const b=String(right||'').trim().replace(/\\s+/g,' ').toLocaleLowerCase(); return !!a&&!!b&&a===b; }
+function sameTeamName(left:unknown,right:unknown) { const a=String(left||'').trim().replace(/\s+/g,' ').toLocaleLowerCase(); const b=String(right||'').trim().replace(/\s+/g,' ').toLocaleLowerCase(); return !!a&&!!b&&a===b; }
 function isMatchTimeReached(match:Match) {
   const time = String(match.startTime || '').slice(0,5);
   const start = new Date(`${match.matchDate}T${time}:00+05:30`).getTime();
