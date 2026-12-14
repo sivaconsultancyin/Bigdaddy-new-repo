@@ -256,8 +256,7 @@ authRouter.post('/owner/football-admins', authenticateJWT, requireRole(UserRole.
   try {
     const user = db.createUser({ username, email: `football-admin+${username.toLowerCase()}@accounts.bigdaddy.local`, password, role: UserRole.FOOTBALL_ADMIN, parentId: req.user!.id });
     db.logAudit({ actorId:req.user!.id, actorUsername:req.user!.username, actorRole:UserRole.OWNER, action:'FOOTBALL_ADMIN_CREATED', targetType:'USER', targetId:user.id, details:{username} });
-    const { passwordHash: _passwordHash, ...safeUser } = user;
-    return res.status(201).json({ admin:safeUser, message:'Football Admin account created' });
+    return res.status(201).json({ admin:user, message:'Football Admin account created' });
   } catch (error:any) { return res.status(409).json({ error:error.message || 'FOOTBALL_ADMIN_CREATE_FAILED' }); }
 });
 authRouter.patch('/owner/football-admins/:userId/password', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res: Response) => {
