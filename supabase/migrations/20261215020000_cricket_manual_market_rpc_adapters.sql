@@ -36,6 +36,9 @@ BEGIN
   IF NOT m.betting_open THEN RAISE EXCEPTION 'CRICKET_BETTING_CLOSED'; END IF;
  END IF;
  r:=public.cricket_place_virtual_token_bet(p_match_id,p_user_id,p_selection,p_side,p_stake,p_idempotency_key);
+ IF COALESCE((r->>'duplicate')::BOOLEAN,FALSE) AND COALESCE(r->'bet'->>'market_type','MATCH_ODDS')<>p_market_type THEN
+  RAISE EXCEPTION 'CRICKET_IDEMPOTENCY_KEY_REUSED';
+ END IF;
  bet_id:=(r->'bet'->>'id')::UUID;
  UPDATE public.cricket_virtual_bets SET market_type=p_market_type WHERE id=bet_id;
  UPDATE public.cricket_betting_markets SET
