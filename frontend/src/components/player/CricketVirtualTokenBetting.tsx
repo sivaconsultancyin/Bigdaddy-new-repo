@@ -81,18 +81,18 @@ export const CricketVirtualTokenBetting:React.FC=()=>{
  const teamCard=(team:'A'|'B',name:string)=>{
   const back=Number(team==='A'?market?.back_odds_a:market?.back_odds_b);
   const lay=Number(team==='A'?market?.lay_odds_a:market?.lay_odds_b);
-  return <div className="rounded-xl border border-zinc-700 bg-zinc-950/70 p-3">
-   <div className="mb-3 text-sm font-black text-white">{name}</div>
-   <div className="grid grid-cols-2 gap-2">
-    <button type="button" disabled={!market?.betting_open} onClick={()=>choose(team,'BACK')} className={'rounded-lg border p-3 text-left '+(pick?.selection===team&&pick.side==='BACK'?'border-emerald-400 bg-emerald-500/10':'border-zinc-700 bg-zinc-900')}>
-     <span className="block text-[10px] font-bold text-emerald-300">BACK</span><b className="mt-1 block text-xl text-white">{Number.isFinite(back)?back.toFixed(2):'—'}</b>
-    </button>
-    <button type="button" disabled={!market?.betting_open} onClick={()=>choose(team,'LAY')} className={'rounded-lg border p-3 text-left '+(pick?.selection===team&&pick.side==='LAY'?'border-rose-400 bg-rose-500/10':'border-zinc-700 bg-zinc-900')}>
-     <span className="block text-[10px] font-bold text-rose-300">LAY</span><b className="mt-1 block text-xl text-white">{Number.isFinite(lay)?lay.toFixed(2):'—'}</b>
-    </button>
-   </div>
+  const fmt=(v:number)=>Number.isFinite(v)&&v>=1.01?v.toFixed(2):'—';
+  return <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.72fr)_minmax(0,0.72fr)] items-stretch border-b border-zinc-200 bg-white text-black">
+   <div className="flex items-center px-2 py-3 text-[clamp(14px,4vw,20px)] font-bold leading-tight">{name}</div>
+   <button type="button" disabled={!market?.betting_open||!Number.isFinite(back)||back<1.01} onClick={()=>choose(team,'BACK')} className={'mx-[2px] my-1 flex min-h-[64px] flex-col items-center justify-center rounded-md bg-sky-400 px-1 py-2 text-black disabled:opacity-60 '+(pick?.selection===team&&pick.side==='BACK'?'ring-2 ring-sky-800':'')}>
+    <span className="text-[clamp(17px,4.5vw,23px)] font-black leading-tight">{fmt(back)}</span><span className="mt-1 text-[clamp(10px,2.8vw,14px)] font-bold">—</span>
+   </button>
+   <button type="button" disabled={!market?.betting_open||!Number.isFinite(lay)||lay<1.01} onClick={()=>choose(team,'LAY')} className={'mx-[2px] my-1 flex min-h-[64px] flex-col items-center justify-center rounded-md bg-rose-300 px-1 py-2 text-black disabled:opacity-60 '+(pick?.selection===team&&pick.side==='LAY'?'ring-2 ring-rose-800':'')}>
+    <span className="text-[clamp(17px,4.5vw,23px)] font-black leading-tight">{fmt(lay)}</span><span className="mt-1 text-[clamp(10px,2.8vw,14px)] font-bold">—</span>
+   </button>
   </div>;
  };
+ const marketHeader=(title:string)=><div className="flex items-center justify-between bg-cyan-600 px-2 py-2 text-white"><div className="flex items-center gap-2 text-[clamp(16px,4.5vw,22px)] font-black"><span className="rounded border border-white/50 px-1">▣</span>{title}</div><span className="rounded bg-zinc-300 px-3 py-1 text-sm font-bold text-zinc-700">Cashout</span></div>;
  return <div className="mb-4 space-y-2">
   <div className="space-y-2">
    {matches.filter(m=>['SCHEDULED','LIVE','INNINGS_BREAK'].includes(m.status)||m.id===selectedId).map(m=><button type="button" key={m.id} onClick={()=>setSelectedId(m.id)} className="w-full rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 text-left">
@@ -115,10 +115,28 @@ export const CricketVirtualTokenBetting:React.FC=()=>{
      <div className="mt-3 text-center text-[10px] text-zinc-400">{selected.matchDate||''} · {selected.startTime||''} IST · {selected.venue||'Venue TBC'}</div>
      {selected.tossWinner&&<div className="mt-2 text-center text-[10px] text-emerald-300">Toss: {selected.tossWinner} won · chose to {selected.tossDecision==='BAT'?'bat':'bowl'}</div>}
     </div>
-    <div className="mt-4 flex items-center justify-between"><h2 className="text-sm font-black">Match Odds</h2><span className="inline-flex items-center gap-1 text-[9px] text-sky-300"><RefreshCw className="h-3 w-3"/> Auto-updated</span></div>
-    <p className="mt-1 text-[10px] text-zinc-500">Odds are app-calculated estimates based on match state and manual score updates; they are not live bookmaker prices.</p>
-    <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">{teamCard('A',selected.teamA)}{teamCard('B',selected.teamB)}</div>
-    {market?.betting_open===false&&<p className="mt-2 text-xs text-amber-300">Betting is currently closed.</p>}
+    <div className="mt-3 overflow-hidden rounded-sm border border-zinc-300 bg-white text-black shadow">
+         {marketHeader('Match Odds')}
+     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.72fr)_minmax(0,0.72fr)] items-center border-b border-zinc-200 bg-white px-1 py-1 text-[clamp(11px,3vw,15px)] font-bold text-zinc-600">
+      <span>Min: 1.00 | Max: 100000.00</span><span className="rounded-t-md bg-sky-400 py-1 text-center text-black">Back</span><span className="rounded-t-md bg-rose-300 py-1 text-center text-black">Lay</span>
+     </div>
+     {teamCard('A',selected.teamA)}{teamCard('B',selected.teamB)}
+     {market?.betting_open===false&&<div className="bg-zinc-200 py-2 text-center text-sm font-black text-rose-600">Suspended</div>}
+     <div className="bg-white px-2 py-2 text-[10px] text-zinc-500">Odds are app-calculated estimates and update automatically. Values shown only when supplied by the match market.</div>
+    </div>
+    <div className="mt-3 overflow-hidden rounded-sm border border-zinc-300 bg-white text-black shadow">
+         {marketHeader('Bookmaker 0 Commission')}
+     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.72fr)_minmax(0,0.72fr)] items-center bg-white px-1 py-1 text-[clamp(11px,3vw,15px)] font-bold text-zinc-600"><span>Min: 100.00 | Max: 100000.00</span><span className="bg-sky-400 py-1 text-center">Back</span><span className="bg-rose-300 py-1 text-center">Lay</span></div>
+     {[selected.teamA,selected.teamB].map(team=><div key={team} className="grid min-h-[64px] grid-cols-[minmax(0,1fr)_minmax(0,0.72fr)_minmax(0,0.72fr)] border-b border-zinc-200 bg-white"><div className="flex items-center px-2 text-[clamp(14px,4vw,20px)] font-bold">{team}</div><div className="m-[2px] rounded-md bg-zinc-200"/><div className="m-[2px] rounded-md bg-zinc-200"/></div>)}
+     <div className="bg-zinc-200 py-2 text-center text-sm font-black text-rose-600">Bookmaker odds not available</div>
+    </div>
+    <div className="mt-3 overflow-hidden rounded-sm border border-zinc-300 bg-white text-black shadow">
+         {marketHeader('To Win The Toss')}
+     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.72fr)_minmax(0,0.72fr)] items-center bg-white px-1 py-1 text-[clamp(11px,3vw,15px)] font-bold text-zinc-600"><span>Min: 100.00 | Max: 100000.00</span><span className="bg-sky-400 py-1 text-center">Back</span><span className="bg-rose-300 py-1 text-center">Lay</span></div>
+     {[selected.teamA,selected.teamB].map(team=><div key={team} className="grid min-h-[64px] grid-cols-[minmax(0,1fr)_minmax(0,0.72fr)_minmax(0,0.72fr)] border-b border-zinc-200 bg-white"><div className="flex items-center px-2 text-[clamp(14px,4vw,20px)] font-bold">{team}</div><div className="m-[2px] rounded-md bg-zinc-200"/><div className="m-[2px] rounded-md bg-zinc-200"/></div>)}
+     <div className="bg-zinc-200 py-2 text-center text-sm font-black text-rose-600">Toss market not available</div>
+    </div>
+    <p className="mt-2 text-[10px] text-zinc-500">Only Match Odds are currently connected to the app market. Bookmaker and Toss sections are visual placeholders until their odds and bet-settlement APIs exist.</p>
     {pick&&<div className="mt-3 rounded-xl border border-sky-500/40 bg-sky-500/5 p-3">
      <div className="text-xs font-black">{pick.side} · {pick.selection==='A'?selected.teamA:selected.teamB} @ {pick.odds.toFixed(2)}</div>
      <label className="mt-3 block text-[10px] text-zinc-400">{pick.side==='LAY'?'Desired Lay profit (Tokens)':'Back stake (Tokens)'}</label>
