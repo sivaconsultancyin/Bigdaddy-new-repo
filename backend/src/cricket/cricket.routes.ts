@@ -357,9 +357,9 @@ cricketRouter.patch('/matches/:matchId/status', authenticateJWT, requireRole(Use
     const teamBPlayers=Array.isArray(req.body?.teamBPlayers)?req.body.teamBPlayers.map((v:any)=>String(v).trim()):(existing.team_b_players||[]);
     const validXI=(xi:string[],squad:string[])=>xi.length===11&&xi.every(v=>v&&v.length<=80&&squad.some((p:string)=>p.toLowerCase()===v.toLowerCase()))&&new Set(xi.map(v=>v.toLowerCase())).size===11;
     if(status==='LIVE'){
-      // Toss is required only to start the match's first innings. The second
-      // innings reuses the batting/bowling teams established by that toss.
-      if(!startingSecondInnings&&(!existing.toss_winner||!existing.toss_decision||!battingTeam||!bowlingTeam))return res.status(409).json({error:'CRICKET_TOSS_REQUIRED'});
+      // Both innings depend on the original toss and the exact Playing XIs
+      // persisted when the first innings began. Never infer missing match data.
+      if(!existing.toss_winner||!existing.toss_decision||!tossBattingTeam)return res.status(409).json({error:'CRICKET_TOSS_REQUIRED'});
       if(!battingTeam||!bowlingTeam)return res.status(409).json({error:'CRICKET_INNINGS_TEAMS_NOT_SET'});
       if(!validXI(teamAPlayers,squadA)||!validXI(teamBPlayers,squadB))return res.status(400).json({error:'CRICKET_PLAYING_XI_MUST_HAVE_11_FROM_SQUAD'});
     }
