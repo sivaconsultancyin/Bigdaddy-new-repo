@@ -243,6 +243,36 @@ authRouter.patch('/owner/cricket-admins/:userId/password', authenticateJWT, requ
   }
 });
 
+// Owner-only Football Admin account management. Football Admins have no wallet.
+authRouter.get('/owner/football-admins', authenticateJWT, requireRole(UserRole.OWNER), (req: AuthenticatedRequest, res: Response) => {
+  const admins = db.getAllUsers().filter((user) => user.role === UserRole.FOOTBALL_ADMIN && user.parentId === req.user!.id);
+  return res.json({ admins });
+});
+authRouter.post('/owner/football-admins', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res: Response) => {
+  const username = String(req.body?.username || '').trim();
+  const password = String(req.body?.password || '');
+  if (!/^[a-zA-Z0-9_]{3,30}$/.test(username)) return res.status(400).json({ error: 'Username must be 3–30 letters, numbers or underscores' });
+  if (password.length < 8 || password.length > 128) return res.status(400).json({ error: 'Password must be between 8 and 128 characters' });
+  try {
+    const user = db.createUser({ username, email: `football-admin+${username.toLowerCase()}@accounts.bigdaddy.local`, password, role: UserRole.FOOTBALL_ADMIN, parentId: req.user!.id });
+    db.logAudit({ actorId:req.user!.id, actorUsername:req.user!.username, actorRole:UserRole.OWNER, action:'FOOTBALL_ADMIN_CREATED', targetType:'USER', targetId:user.id, details:{username} });
+    const { passwordHash: _passwordHash, ...safeUser } = user;
+    return res.status(201).json({ admin:safeUser, message:'Football Admin account created' });
+  } catch (error:any) { return res.status(409).json({ error:error.message || 'FOOTBALL_ADMIN_CREATE_FAILED' }); }
+});
+authRouter.patch('/owner/football-admins/:userId/password', authenticateJWT, requireRole(UserRole.OWNER), async (req: AuthenticatedRequest, res: Response) => {
+  const password=String(req.body?.password||'');
+  if(password.length<8||password.length>128)return res.status(400).json({error:'Password must be between 8 and 128 characters'});
+  const admin=db.getUserById(String(req.params.userId||''));
+  if(!admin||admin.role!==UserRole.FOOTBALL_ADMIN||admin.parentId!==req.user!.id)return res.status(404).json({error:'FOOTBALL_ADMIN_NOT_FOUND'});
+  try {
+    const updated=await db.updateUserPassword(admin.id,password);
+    db.logAudit({actorId:req.user!.id,actorUsername:req.user!.username,actorRole:UserRole.OWNER,action:'FOOTBALL_ADMIN_PASSWORD_CHANGED',targetType:'USER',targetId:admin.id,details:{username:admin.username}});
+    const {passwordHash:_passwordHash,...safeUser}=updated;
+    return res.json({admin:safeUser,message:'Football Admin password updated'});
+  } catch(error:any){return res.status(503).json({error:error.message||'FOOTBALL_ADMIN_PASSWORD_UPDATE_FAILED'});}
+});
+
 // GET /api/auth/me
 authRouter.get('/me', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {
   const user = db.getUserById(req.user!.id);
