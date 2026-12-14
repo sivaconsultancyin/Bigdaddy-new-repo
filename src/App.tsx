@@ -34,6 +34,7 @@ const MainLayout: React.FC = () => {
   const { user, loading, refreshWallet, refreshUser, configError, authError, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<MobileTab>('games');
   const [activeGameCode, setActiveGameCode] = useState<string | null>(null);
+  const [isCricketProfileOpen, setIsCricketProfileOpen] = useState(false);
   const [isTokenRequestOpen, setIsTokenRequestOpen] = useState(false);
   const [pendingRequestsCount, setPendingRequestsCount] = useState<number>(0);
   const [pendingDepositCount, setPendingDepositCount] = useState<number>(0);
@@ -73,13 +74,21 @@ const MainLayout: React.FC = () => {
 
   if (isCricketAdmin) {
     return (
-      <div className="min-h-[100dvh] w-full bg-zinc-950 flex justify-center">
-        <div className="w-full max-w-[900px] min-h-[100dvh] px-3 py-4">
-          <header className="mb-3 flex items-center justify-between rounded-2xl border border-emerald-500/30 bg-zinc-900 p-3">
-            <div><h1 className="text-sm font-black text-emerald-200">Cricket Admin Portal</h1><p className="text-[10px] text-zinc-400">Dedicated account · Manual scoring</p></div>
-            <button type="button" onClick={logout} className="rounded-lg border border-zinc-700 px-3 py-2 text-xs font-bold text-rose-300">Logout</button>
-          </header>
-          <Suspense fallback={<PageLoading />}><CricketAdminPanel /></Suspense>
+      <div className="min-h-[100dvh] w-full bg-zinc-950 flex justify-center items-start">
+        <div className="w-full max-w-[430px] min-h-[100dvh] border-x border-zinc-800/60 bg-zinc-950 shadow-[0_0_60px_rgba(0,0,0,0.9)] flex flex-col relative overflow-x-clip">
+          <Header onOpenProfile={() => setIsCricketProfileOpen((open) => !open)} />
+          {isCricketProfileOpen && (
+            <div className="absolute right-3 top-[calc(env(safe-area-inset-top)+3.75rem)] z-50 w-56 rounded-2xl border border-amber-500/30 bg-zinc-900 p-3 shadow-2xl">
+              <div className="mb-2 border-b border-zinc-800 pb-2">
+                <p className="text-xs font-bold text-zinc-100">{user.username}</p>
+                <p className="mt-0.5 text-[10px] text-zinc-400">Cricket Admin</p>
+              </div>
+              <button type="button" onClick={() => { setIsCricketProfileOpen(false); logout(); }} className="w-full rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-left text-xs font-bold text-rose-300">Logout</button>
+            </div>
+          )}
+          <main className="min-h-0 flex-1 pb-2">
+            <Suspense fallback={<PageLoading />}><CricketAdminPanel /></Suspense>
+          </main>
         </div>
       </div>
     );
