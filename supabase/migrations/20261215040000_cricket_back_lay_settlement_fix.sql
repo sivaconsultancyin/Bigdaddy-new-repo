@@ -8,10 +8,15 @@ ALTER TABLE public.cricket_virtual_bets
 UPDATE public.cricket_virtual_bets
    SET liability=stake
  WHERE liability IS NULL OR liability<=0;
+UPDATE public.cricket_virtual_bets
+   SET bet_side='BACK'
+ WHERE bet_side IS NULL;
 
 ALTER TABLE public.cricket_virtual_bets
   ALTER COLUMN liability SET NOT NULL,
-  ALTER COLUMN liability SET DEFAULT 0;
+  ALTER COLUMN liability SET DEFAULT 0,
+  ALTER COLUMN bet_side SET NOT NULL,
+  ALTER COLUMN bet_side SET DEFAULT 'BACK';
 
 ALTER TABLE public.cricket_virtual_bets
   DROP CONSTRAINT IF EXISTS cricket_virtual_bets_bet_side_check;
