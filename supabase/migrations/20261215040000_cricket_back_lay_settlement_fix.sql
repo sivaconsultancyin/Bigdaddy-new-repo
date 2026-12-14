@@ -165,14 +165,16 @@ BEGIN
   SELECT * INTO v_match FROM public.cricket_matches WHERE id=p_match_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'CRICKET_MATCH_NOT_FOUND'; END IF;
 
+  v_early_toss:=(p_outcome='VOID');
   IF p_market_type='TOSS' THEN
-    IF v_match.toss_winner IS NULL THEN RAISE EXCEPTION 'CRICKET_TOSS_NOT_RECORDED'; END IF;
-    IF p_outcome<>'VOID'
-       AND p_outcome<>(CASE WHEN v_match.toss_winner=v_match.team_a THEN 'A' ELSE 'B' END) THEN
-      RAISE EXCEPTION 'TOSS_OUTCOME_MUST_MATCH_RECORDED_TOSS';
+    IF p_outcome<>'VOID' THEN
+      IF v_match.toss_winner IS NULL THEN RAISE EXCEPTION 'CRICKET_TOSS_NOT_RECORDED'; END IF;
+      IF p_outcome<>(CASE WHEN v_match.toss_winner=v_match.team_a THEN 'A' ELSE 'B' END) THEN
+        RAISE EXCEPTION 'TOSS_OUTCOME_MUST_MATCH_RECORDED_TOSS';
+      END IF;
     END IF;
     v_early_toss:=TRUE;
-  ELSIF v_match.status NOT IN ('COMPLETED','ABANDONED') THEN
+  ELSIF p_outcome<>'VOID' AND v_match.status NOT IN ('COMPLETED','ABANDONED') THEN
     RAISE EXCEPTION 'CRICKET_MATCH_MUST_BE_COMPLETED_OR_ABANDONED';
   END IF;
 
