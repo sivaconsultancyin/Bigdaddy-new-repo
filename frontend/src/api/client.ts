@@ -627,6 +627,25 @@ export class ApiClient {
     });
   }
 
+  // Owner-managed Football Admin identities
+  public static async getFootballAdmins() { return this.request<{admins:User[]}>('/auth/owner/football-admins'); }
+  public static async createFootballAdmin(payload:{username:string;password:string}) {
+    return this.request('/auth/owner/football-admins',{method:'POST',body:JSON.stringify(payload)});
+  }
+  public static async updateFootballAdminPassword(userId:string,password:string) {
+    return this.request('/auth/owner/football-admins/'+encodeURIComponent(userId)+'/password',{method:'PATCH',body:JSON.stringify({password})});
+  }
+  public static async getFootballMatches() { return this.request<{matches:any[]}>('/football/matches'); }
+  public static async createFootballMatch(payload:{teamA:string;teamB:string;matchDate:string;startTime:string;durationMinutes:number}) {
+    return this.request('/football/matches',{method:'POST',body:JSON.stringify(payload)});
+  }
+  public static async recordFootballGoal(matchId:string,team:'A'|'B') {
+    return this.request('/football/matches/'+encodeURIComponent(matchId)+'/goal',{method:'PATCH',body:JSON.stringify({team})});
+  }
+  public static async updateFootballMatchStatus(matchId:string,status:'LIVE'|'COMPLETED'|'UPCOMING') {
+    return this.request('/football/matches/'+encodeURIComponent(matchId)+'/status',{method:'PATCH',body:JSON.stringify({status})});
+  }
+
   // Cricket — owner-only manual scoring tools
   public static async cricketAdminLogin(credentials: { username: string; password: string }) {
     return this.request('/cricket/admin/login', { method:'POST', body:JSON.stringify(credentials) });
