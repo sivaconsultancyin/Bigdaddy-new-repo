@@ -93,18 +93,6 @@ export const CricketVirtualTokenBetting:React.FC=()=>{
   </div>;
  };
  const marketHeader=(title:string)=><div className="flex items-center justify-between bg-cyan-600 px-2 py-2 text-white"><div className="flex items-center gap-2 text-[clamp(16px,4.5vw,22px)] font-black"><span className="rounded border border-white/50 px-1">▣</span>{title}</div><span className="rounded bg-zinc-300 px-3 py-1 text-sm font-bold text-zinc-700">Cashout</span></div>;
- return <div className="rounded-xl border border-zinc-700 bg-zinc-950/70 p-3">
-   <div className="mb-3 text-sm font-black text-white">{name}</div>
-   <div className="grid grid-cols-2 gap-2">
-    <button type="button" disabled={!market?.betting_open} onClick={()=>choose(team,'BACK')} className={'rounded-lg border p-3 text-left '+(pick?.selection===team&&pick.side==='BACK'?'border-emerald-400 bg-emerald-500/10':'border-zinc-700 bg-zinc-900')}>
-     <span className="block text-[10px] font-bold text-emerald-300">BACK</span><b className="mt-1 block text-xl text-white">{Number.isFinite(back)?back.toFixed(2):'—'}</b>
-    </button>
-    <button type="button" disabled={!market?.betting_open} onClick={()=>choose(team,'LAY')} className={'rounded-lg border p-3 text-left '+(pick?.selection===team&&pick.side==='LAY'?'border-rose-400 bg-rose-500/10':'border-zinc-700 bg-zinc-900')}>
-     <span className="block text-[10px] font-bold text-rose-300">LAY</span><b className="mt-1 block text-xl text-white">{Number.isFinite(lay)?lay.toFixed(2):'—'}</b>
-    </button>
-   </div>
-  </div>;
- };
  return <div className="mb-4 space-y-2">
   <div className="space-y-2">
    {matches.filter(m=>['SCHEDULED','LIVE','INNINGS_BREAK'].includes(m.status)||m.id===selectedId).map(m=><button type="button" key={m.id} onClick={()=>setSelectedId(m.id)} className="w-full rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 text-left">
