@@ -19,6 +19,7 @@ import { isExpectedValidationProbe, isLoginPath } from './backend/src/services/r
 import { postgresStore } from './backend/src/db/postgres';
 import { attachRealtimeWebSocketServer } from './backend/src/services/realtime-ws.service';
 import { cricketRouter } from './backend/src/cricket/cricket.routes';
+import { footballRouter } from './backend/src/football/football.routes';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -120,6 +121,7 @@ async function startServer() {
     auditRouter,
     healthMonitorRouter,
     cricketRouter,
+    footballRouter,
     ...getBackendGameRouters(),
   ];
   routers.forEach(wrapAsyncRouter);
