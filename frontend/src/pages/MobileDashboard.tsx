@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { CricketAdminPanel } from '../components/owner/CricketAdminPanel';
+import { FootballAdminManagement } from '../components/owner/FootballAdminManagement';
 import { useAuth } from '../context/AuthContext';
 import { ApiClient } from '../api/client';
 import {
@@ -1748,6 +1749,7 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
       {/* =========================================================================
           OWNER MANAGEMENT TAB: 3-LEVEL HIERARCHY (SUPER ADMINS -> ADMINS -> PLAYERS)
           ========================================================================= */}
+      {showOwnerManagementCard && <FootballAdminManagement />}
       {showOwnerManagementCard && (
         <section className="bg-zinc-950 rounded-2xl border border-amber-500/30 p-3 shadow-xl space-y-2.5">
           {/* Header */}
