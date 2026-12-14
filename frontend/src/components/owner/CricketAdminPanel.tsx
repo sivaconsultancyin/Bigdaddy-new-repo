@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiClient } from '../../api/client';
-import { Trophy, Plus, RefreshCw, Radio, CheckCircle2 } from 'lucide-react';
+import { Trophy, Plus, RefreshCw, Radio, CheckCircle2, CalendarDays, Coins } from 'lucide-react';
 import { CricketVirtualTokenAdmin } from './CricketVirtualTokenAdmin';
 
 type Match = {
@@ -148,8 +148,22 @@ export const CricketAdminPanel: React.FC = () => {
     {activeTab==='market'&&authenticated&&<CricketVirtualTokenAdmin/>}
     {message&&<div className="flex items-center gap-2 rounded-lg bg-zinc-900 p-2 text-[10px] text-zinc-300"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-400"/>{message}</div>}
   </section>
-    <nav className="sticky bottom-0 z-20 grid grid-cols-4 gap-1 rounded-2xl border border-amber-500/25 bg-zinc-900 p-2 shadow-xl" aria-label="Cricket Admin bottom navigation">
-      {([['create','Match Create'],['upcoming','Upcoming'],['live','Live'],['market','Odds / Settle']] as [Tab,string][]).map(([tab,label])=><button key={tab} type="button" aria-current={activeTab===tab?'page':undefined} onClick={()=>{setActiveTab(tab);setMessage('');}} className={`min-h-12 rounded-lg border px-1 py-2 text-[10px] font-black leading-tight ${activeTab===tab?'border-amber-400 bg-amber-500 text-zinc-950':'border-zinc-700 bg-zinc-900 text-zinc-300'}`}>{label}{tab==='upcoming'?<span className="ml-1">({upcomingMatches.length})</span>:tab==='live'?<span className="ml-1">({liveMatches.length})</span>:null}</button>)}
+    <nav className="fixed bottom-0 left-1/2 z-40 w-full max-w-[430px] -translate-x-1/2 border-t border-amber-500/20 bg-zinc-950/95 px-2 pb-[env(safe-area-inset-bottom)] pt-1 shadow-[0_-8px_20px_rgba(0,0,0,0.6)] backdrop-blur-xl" aria-label="Cricket Admin bottom navigation">
+      <div className="flex h-13 items-center justify-around">
+        {([
+          ['create','Match Create',Plus],
+          ['upcoming','Upcoming',CalendarDays],
+          ['live','Live',Radio],
+          ['market','Odds / Settle',Coins],
+        ] as [Tab,string,React.ComponentType<{className?:string}>][]).map(([tab,label,Icon])=>{
+          const active=activeTab===tab;
+          return <button key={tab} type="button" aria-current={active?'page':undefined} onClick={()=>{setActiveTab(tab);setMessage('');}} className={`relative flex flex-1 flex-col items-center justify-center py-1 transition active:scale-90 ${active?'font-bold text-amber-400':'font-medium text-zinc-500'}`}>
+            {active&&<span className="absolute -top-1 h-1 w-8 rounded-full bg-gradient-to-r from-amber-400 to-yellow-500"/>}
+            <span className="relative"><Icon className={`h-5 w-5 ${active?'text-amber-400':'text-zinc-400'}`}/>{tab==='upcoming'&&upcomingMatches.length>0&&<span className="absolute -right-2 -top-1 rounded-full border border-zinc-950 bg-rose-500 px-1 font-mono text-[9px] font-bold text-white">{upcomingMatches.length}</span>}{tab==='live'&&liveMatches.length>0&&<span className="absolute -right-2 -top-1 rounded-full border border-zinc-950 bg-rose-500 px-1 font-mono text-[9px] font-bold text-white">{liveMatches.length}</span>}</span>
+            <span className="mt-0.5 text-[10px] leading-none tracking-tight">{label}</span>
+          </button>;
+        })}
+      </div>
     </nav>
   </div>;
 };
