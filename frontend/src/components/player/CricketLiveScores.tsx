@@ -71,6 +71,7 @@ export const CricketLiveScores:React.FC = () => {
     return acc;
   },{});
 
+  const overGroups = deliveries.reduce((groups:any[],d:any)=>{const key=`${d.innings||1}:${d.over_number}`;let group=groups.find(g=>g.key===key);if(!group){group={key,innings:d.innings||1,over:Number(d.over_number||0),balls:[]};groups.push(group);}group.balls.push(d);return groups;},[] as any[]);
   const visible=matches.filter(m=>['LIVE','INNINGS_BREAK','SCHEDULED','COMPLETED'].includes(m.status));
   const filteredFixtures=fixtures.filter(f=>fixtureCategory==='ALL'||f.category===fixtureCategory);
   const dateLabel=(value:string)=>value?new Date(value+'T00:00:00').toLocaleDateString('en-IN',{day:'2-digit',month:'short'}):'';
@@ -144,10 +145,7 @@ export const CricketLiveScores:React.FC = () => {
       </div>
       <div>
         <h3 className="mb-2 text-xs font-black text-amber-200">Ball-by-Ball Commentary</h3>
-        {deliveries.slice(-12).reverse().map((d:any)=><div key={d.id} className="flex justify-between border-b border-zinc-800/70 py-1 text-[10px] text-zinc-400">
-          <span>{d.over_number}.{d.ball_in_over} · {d.bowler} to {d.batter}{d.is_wicket?' · WICKET':d.extra_type!=='NONE'? ` · ${d.extra_type}`:''}</span>
-          <b className="text-zinc-200">{d.total_runs} run(s)</b>
-        </div>)}
+        {overGroups.slice(-5).reverse().map((group:any)=><div key={group.key} className="mb-2 rounded-lg border border-zinc-800 bg-zinc-900/60 p-2"><div className="mb-2 text-[10px] font-black text-amber-200">Innings {group.innings} · Over {group.over+1}</div><div className="flex flex-wrap gap-1">{group.balls.map((d:any,index:number)=><span key={d.id} className={`min-w-7 rounded-md px-2 py-1 text-center text-[10px] font-black ${d.is_wicket?'bg-rose-500/20 text-rose-300':'bg-zinc-800 text-zinc-200'}`}>{d.is_wicket?'W':d.extra_type==='WIDE'?'Wd':d.extra_type==='NO_BALL'?'Nb':d.total_runs}</span>)}</div>{group.balls.map((d:any,index:number)=><div key={`detail-${d.id}`} className="flex justify-between border-b border-zinc-800/70 py-1 text-[10px] text-zinc-400"><span>{group.over+1}.{index+1} · {d.bowler} to {d.batter}{d.is_wicket?' · OUT':d.extra_type!=='NONE'?` · ${d.extra_type}`:''}</span><b className="text-zinc-200">{d.total_runs} run(s)</b></div>)}</div>)}
       </div>
     </div>}
   </section></>;
