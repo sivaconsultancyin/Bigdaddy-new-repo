@@ -1,5 +1,5 @@
 import React from 'react';
-import { Gamepad2, Trophy, Gift, History, Crown, Radio } from 'lucide-react';
+import { Gamepad2, Trophy, Gift, History, Crown, Radio, Goal } from 'lucide-react';
 import { MobileTab } from '../common/MobileBottomNav';
 
 interface PlayerSideNavProps {
@@ -25,6 +25,12 @@ export const PlayerSideNav: React.FC<PlayerSideNavProps> = ({ activeTab, onSelec
       label: 'Cricket',
       icon: Radio,
       isActive: activeTab === 'cricket',
+    },
+    {
+      id: 'football',
+      label: 'Football',
+      icon: Goal,
+      isActive: activeTab === 'football',
     },
     {
       id: 'leaderboard',
