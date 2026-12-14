@@ -33,7 +33,8 @@ const PageLoading: React.FC = () => (
 const MainLayout: React.FC = () => {
   const { user, loading, refreshWallet, refreshUser, configError, authError, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<MobileTab>('games');
-  const [activeGameCode, setActiveGameCode] = useState<string | null>(null);\n  const [isCricketProfileOpen, setIsCricketProfileOpen] = useState(false);
+  const [activeGameCode, setActiveGameCode] = useState<string | null>(null);
+  const [isCricketProfileOpen, setIsCricketProfileOpen] = useState(false);
   const [isTokenRequestOpen, setIsTokenRequestOpen] = useState(false);
   const [pendingRequestsCount, setPendingRequestsCount] = useState<number>(0);
   const [pendingDepositCount, setPendingDepositCount] = useState<number>(0);
