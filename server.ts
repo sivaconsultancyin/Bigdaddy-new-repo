@@ -310,6 +310,7 @@ async function startServer() {
   app.use('/api/games', gameRouter);
   app.use('/api/audit', auditRouter);
   app.use('/api/cricket', cricketRouter);
+  app.use('/api/football', footballRouter);
 
   // Unknown /api routes must return JSON 404 rather than SPA index.html
   app.use('/api', (_req, res) => {
