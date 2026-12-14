@@ -240,12 +240,12 @@ cricketRouter.post('/matches', authenticateJWT, requireRole(UserRole.OWNER, User
   const validTime=/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(startTime);
   const scheduledAt=new Date(matchDate+'T'+startTime+':00+05:30');
   const isUpcoming=Number.isFinite(scheduledAt.getTime())&&scheduledAt.getTime()>Date.now();
-  const validSquad=(s:string[])=>s.length>=15&&s.length<=25&&s.every(v=>v.length>0&&v.length<=80)&&new Set(s.map(v=>v.toLowerCase())).size===s.length;
+  const validSquad=(s:string[])=>s.length>=10&&s.length<=25&&s.every(v=>v.length>0&&v.length<=80)&&new Set(s.map(v=>v.toLowerCase())).size===s.length;
   if(!teamA||!teamB||teamA.length>80||teamB.length>80||teamA.toLowerCase()===teamB.toLowerCase()||
     !['T20','ODI','LEAGUE'].includes(format)||!['INTERNATIONAL','DOMESTIC'].includes(matchCategory)||tournament.length>120||venue.length>160||!validDate||!validTime||!isUpcoming||
     !Number.isInteger(oversLimit)||oversLimit<1||oversLimit>50||(format==='T20'&&oversLimit!==20)||(format==='ODI'&&oversLimit!==50)||
     !validSquad(squadA)||!validSquad(squadB)) {
-    return res.status(400).json({error:'INVALID_CRICKET_MATCH',message:'Need future match details and 15–25 unique squad members for each team. Playing XI is selected when the match goes LIVE.'});
+    return res.status(400).json({error:'INVALID_CRICKET_MATCH',message:'Need future match details and 10–25 unique squad members for each team. Playing XI is selected when the match goes LIVE.'});
   }
   try {
     const id = randomUUID();
@@ -329,7 +329,7 @@ cricketRouter.patch('/matches/:matchId/status', authenticateJWT, requireRole(Use
     if(!existing)return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
     const currentInnings=Number(req.body?.currentInnings??existing.current_innings);
     if(!Number.isInteger(currentInnings)||currentInnings<1||currentInnings>2)return res.status(400).json({error:'INVALID_CRICKET_INNINGS'});
-    const startingSecondInnings=currentInnings===2&&existing.status==='INNINGS_BREAK';
+    const startingSecondInnings=currentInnings===2&&(existing.status==='INNINGS_BREAK'||Number(existing.current_innings)===2);
     // Resolve the two innings teams as a strict pair. Toss is the canonical
     // source; persisted live team fields can be stale or accidentally identical
     // on older matches, so never trust them independently.
@@ -355,13 +355,13 @@ cricketRouter.patch('/matches/:matchId/status', authenticateJWT, requireRole(Use
     const squadB=existing.team_b_squad||existing.team_b_players||[];
     const teamAPlayers=Array.isArray(req.body?.teamAPlayers)?req.body.teamAPlayers.map((v:any)=>String(v).trim()):(existing.team_a_players||[]);
     const teamBPlayers=Array.isArray(req.body?.teamBPlayers)?req.body.teamBPlayers.map((v:any)=>String(v).trim()):(existing.team_b_players||[]);
-    const validXI=(xi:string[],squad:string[])=>xi.length===11&&xi.every(v=>v&&v.length<=80&&squad.some((p:string)=>p.toLowerCase()===v.toLowerCase()))&&new Set(xi.map(v=>v.toLowerCase())).size===11;
+    const validXI=(xi:string[],squad:string[])=>xi.length>=10&&xi.length<=25&&xi.every(v=>v&&v.length<=80&&squad.some((p:string)=>p.toLowerCase()===v.toLowerCase()))&&new Set(xi.map(v=>v.toLowerCase())).size===11;
     if(status==='LIVE'){
       // Both innings depend on the original toss and the exact Playing XIs
       // persisted when the first innings began. Never infer missing match data.
       if(!existing.toss_winner||!existing.toss_decision||!tossBattingTeam)return res.status(409).json({error:'CRICKET_TOSS_REQUIRED'});
       if(!battingTeam||!bowlingTeam)return res.status(409).json({error:'CRICKET_INNINGS_TEAMS_NOT_SET'});
-      if(!validXI(teamAPlayers,squadA)||!validXI(teamBPlayers,squadB))return res.status(400).json({error:'CRICKET_PLAYING_XI_MUST_HAVE_11_FROM_SQUAD'});
+      if(!validXI(teamAPlayers,squadA)||!validXI(teamBPlayers,squadB))return res.status(400).json({error:'CRICKET_PLAYING_XI_MUST_HAVE_10_TO_25_FROM_SQUAD'});
     }
     const battingPlayers=battingTeam===existing.team_a?teamAPlayers:teamBPlayers;
     const bowlingPlayers=bowlingTeam===existing.team_a?teamAPlayers:teamBPlayers;
