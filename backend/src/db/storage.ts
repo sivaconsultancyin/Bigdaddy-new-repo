@@ -1071,7 +1071,7 @@ export class StorageEngine {
         : WalletType.PLAYER;
 
     // Cricket Admin accounts are staff-only identities and must never receive a wallet.
-    const createdWallet = params.role === UserRole.CRICKET_ADMIN ? undefined : this.createWalletForUser(id, walletType);
+    const createdWallet = (params.role === UserRole.CRICKET_ADMIN || params.role === UserRole.FOOTBALL_ADMIN) ? undefined : this.createWalletForUser(id, walletType);
 
     // If Player has a referral code, register it
     let referralRecord: { code: string; ownerUserId: string; adminId: string; active: boolean } | undefined;
