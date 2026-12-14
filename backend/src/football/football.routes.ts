@@ -58,13 +58,9 @@ footballRouter.patch('/matches/:matchId/goal',authenticateJWT,requireRole(UserRo
   const side=String(req.body?.team||'').toUpperCase();
   if(!['A','B'].includes(side))return res.status(400).json({error:'INVALID_GOAL_TEAM'});
   try {
-    const id=encodeURIComponent(String(req.params.matchId));
-    const rows=await supabase<any[]>('GET',`football_matches?select=*&id=eq.${id}&limit=1`);
-    const match=rows?.[0]; if(!match)return res.status(404).json({error:'FOOTBALL_MATCH_NOT_FOUND'});
-    if(!['LIVE','UPCOMING'].includes(match.status))return res.status(409).json({error:'FOOTBALL_MATCH_NOT_ACTIVE'});
-    const patch=side==='A'?{team_a_score:Number(match.team_a_score||0)+1}:{team_b_score:Number(match.team_b_score||0)+1};
-    const updated=await supabase<any[]>('PATCH',`football_matches?id=eq.${id}&select=*`,{...patch,status:'LIVE',updated_by:req.user!.id,updated_at:new Date().toISOString()},'return=representation');
-    return res.json({match:publicMatch(updated[0])});
+    const rows=await supabase<any[]>('POST','rpc/football_record_goal',{p_match_id:String(req.params.matchId),p_team:side,p_actor_id:req.user!.id});
+    if(!rows?.[0])return res.status(404).json({error:'FOOTBALL_MATCH_NOT_FOUND'});
+    return res.json({match:publicMatch(rows[0])});
   } catch(error:any){return res.status(400).json({error:error.message||'FOOTBALL_GOAL_UPDATE_FAILED'});}
 });
 footballRouter.patch('/matches/:matchId/status',authenticateJWT,requireRole(UserRole.OWNER,UserRole.FOOTBALL_ADMIN),async(req:AuthenticatedRequest,res)=>{
