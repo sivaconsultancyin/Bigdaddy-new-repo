@@ -22,7 +22,11 @@ async function supabase<T>(method: 'GET'|'POST'|'PATCH', path: string, body?: un
   if(!response.ok) throw new Error(data?.message||data?.error||`FOOTBALL_STORAGE_HTTP_${response.status}`);
   return data as T;
 }
-function uuidOrNull(value: unknown): string | null {\n  const id=String(value||'');\n  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)?id:null;\n}\nfunction publicMatch(row:any) {
+function uuidOrNull(value: unknown): string | null {
+  const id=String(value||'');
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)?id:null;
+}
+function publicMatch(row:any) {
   return {id:row.id,teamA:row.team_a,teamB:row.team_b,matchDate:row.match_date,startTime:row.start_time,
     durationMinutes:row.duration_minutes,status:row.status,teamAScore:row.team_a_score,teamBScore:row.team_b_score,
     result:row.result,updatedAt:row.updated_at};
