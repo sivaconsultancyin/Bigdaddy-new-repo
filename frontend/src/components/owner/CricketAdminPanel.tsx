@@ -1,6 +1,6 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {ApiClient} from '../../api/client';
-import {Trophy,Plus,RefreshCw,Radio} from 'lucide-react';
+import {Trophy,Plus,RefreshCw,Radio,CalendarDays,Coins} from 'lucide-react';
 import {CricketVirtualTokenAdmin} from './CricketVirtualTokenAdmin';
 
 type Match={id:string;tournament:string;format:'T20'|'ODI'|'LEAGUE';matchCategory:'INTERNATIONAL'|'DOMESTIC';teamA:string;teamB:string;venue?:string;matchDate:string;startTime:string;oversLimit:number;status:string;currentInnings:number;runs:number;wickets:number;legalBalls:number;extras:number;battingTeam?:string|null;bowlingTeam?:string|null;result?:string|null;tossWinner?:string|null;tossDecision?:'BAT'|'BOWL'|null};
@@ -31,7 +31,7 @@ export const CricketAdminPanel:React.FC=()=>{
  const addScore=async(value:number,isOut=false)=>{if(!selected)return;setBusy(true);try{await ApiClient.recordCricketDelivery(selected.id,{batterRuns:value,isWicket:isOut});await refresh();setMessage(isOut?'OUT saved':'Runs saved');}catch(e:any){setMessage(e.message||'Score update failed');}finally{setBusy(false);}};
  const startSecond=async()=>{if(!selected)return;setBusy(true);try{await ApiClient.updateCricketMatchStatus(selected.id,{status:'LIVE',currentInnings:2});await refresh();setMessage('Second innings started. Batting and Bowling teams swapped automatically.');}catch(e:any){setMessage(e.message||'Second innings start failed');}finally{setBusy(false);}};
  const list=(items:Match[],empty:string)=><div className="space-y-2">{items.length===0?<p className="rounded-xl border border-zinc-800 bg-zinc-900 p-4 text-center text-xs text-zinc-500">{empty}</p>:items.map(m=><button type="button" key={m.id} onClick={()=>{setSelectedId(m.id);setTab(statusOf(m.status)==='SCHEDULED'&&!reached(m)?'upcoming':'live');}} className={`w-full rounded-xl border p-3 text-left ${selectedId===m.id?'border-amber-400 bg-amber-500/10':'border-zinc-800 bg-zinc-900'}`}><div className="flex justify-between gap-2 text-xs font-bold"><span>{m.teamA} vs {m.teamB}</span><span className="text-amber-300">{m.status}</span></div><p className="mt-1 text-[10px] text-zinc-400">{m.matchDate} · {m.startTime} IST · {m.format} · {m.oversLimit} overs</p><p className="mt-1 text-sm font-black text-amber-300">{m.runs}/{m.wickets} <span className="text-[10px] font-normal text-zinc-400">({overs(m.legalBalls)} ov)</span></p></button>)}</div>;
- return <div className="flex min-h-full flex-col gap-3 p-3">
+ return <div className="flex min-h-full flex-col gap-3 p-3 pb-20">
   <section className="space-y-3 rounded-2xl border border-emerald-500/30 bg-zinc-950 p-3.5 shadow-xl">
    <div className="flex items-center justify-between border-b border-zinc-800 pb-2"><div className="flex items-center gap-2"><Trophy className="h-4 w-4 text-emerald-300"/><div><h2 className="text-sm font-black text-emerald-200">Cricket Admin</h2><p className="text-[10px] text-zinc-500">Team-based manual scoring · No player details</p></div></div><button className="text-zinc-400" onClick={()=>void refresh()}><RefreshCw className="h-4 w-4"/></button></div>
    <div className="grid grid-cols-4 gap-1">{(['create','upcoming','live','market'] as Tab[]).map(k=><button key={k} onClick={()=>setTab(k)} className={`rounded-lg px-1 py-2 text-[10px] font-bold ${tab===k?'bg-amber-500 text-black':'bg-zinc-800 text-zinc-300'}`}>{k==='create'?'Create':k==='upcoming'?'Upcoming':k==='live'?'Live':'Markets'}</button>)}</div>
@@ -41,5 +41,22 @@ export const CricketAdminPanel:React.FC=()=>{
    {tab==='market'&&<CricketVirtualTokenAdmin/>}
    {message&&<p className="rounded-lg bg-zinc-900 p-2 text-[10px] text-amber-200">{message}</p>}
   </section>
+  <nav className="fixed bottom-0 left-1/2 z-40 w-full max-w-[430px] -translate-x-1/2 border-t border-amber-500/20 bg-zinc-950/95 px-2 pb-[env(safe-area-inset-bottom)] pt-1 shadow-[0_-8px_20px_rgba(0,0,0,0.6)] backdrop-blur-xl" aria-label="Cricket Admin bottom navigation">
+   <div className="flex h-13 items-center justify-around">
+    {([
+     ['create','Match Create',Plus],
+     ['upcoming','Upcoming',CalendarDays],
+     ['live','Live',Radio],
+     ['market','Odds / Settle',Coins],
+    ] as [Tab,string,React.ComponentType<{className?:string}>][]).map(([key,label,Icon])=>{
+     const active=tab===key;
+     return <button key={key} type="button" aria-current={active?'page':undefined} onClick={()=>{setTab(key);setMessage('');}} className={`relative flex flex-1 flex-col items-center justify-center py-1 transition active:scale-90 ${active?'font-bold text-amber-400':'font-medium text-zinc-500'}`}>
+      {active&&<span className="absolute -top-1 h-1 w-8 rounded-full bg-gradient-to-r from-amber-400 to-yellow-500"/>}
+      <span className="relative"><Icon className={`h-5 w-5 ${active?'text-amber-400':'text-zinc-400'}`}/>{key==='upcoming'&&upcoming.length>0&&<span className="absolute -right-2 -top-1 rounded-full border border-zinc-950 bg-rose-500 px-1 font-mono text-[9px] font-bold text-white">{upcoming.length}</span>}{key==='live'&&live.length>0&&<span className="absolute -right-2 -top-1 rounded-full border border-zinc-950 bg-rose-500 px-1 font-mono text-[9px] font-bold text-white">{live.length}</span>}</span>
+      <span className="mt-0.5 text-[10px] leading-none tracking-tight">{label}</span>
+     </button>;
+    })}
+   </div>
+  </nav>
  </div>;
 };
