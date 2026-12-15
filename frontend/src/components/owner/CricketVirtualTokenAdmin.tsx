@@ -3,9 +3,9 @@ import {ApiClient} from '../../api/client';
 import {Settings2} from 'lucide-react';
 type MarketKey='MATCH_ODDS'|'BOOKMAKER'|'TOSS'|'FANCY_6_OVERS'|'FANCY_10_OVERS'|'FANCY_15_OVERS'|'FANCY_20_OVERS';
 type Odds={backA:string;layA:string;backB:string;layB:string;open:boolean};
-type Fancy={yes:string;no:string;open:boolean};
+type Fancy={yesScore:string;noScore:string;yesBack:string;yesLay:string;noBack:string;noLay:string;open:boolean};
 const blank=():Odds=>({backA:'2.00',layA:'2.02',backB:'2.00',layB:'2.02',open:false});
-const fancyBlank=():Fancy=>({yes:'2.00',no:'2.00',open:false});
+const fancyBlank=():Fancy=>({yesScore:'0',noScore:'0',yesBack:'2.00',yesLay:'2.02',noBack:'2.00',noLay:'2.02',open:false});
 const fancyKeys:MarketKey[]=['FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS'];
 const isFancyMarket=(key:MarketKey):key is 'FANCY_6_OVERS'|'FANCY_10_OVERS'|'FANCY_15_OVERS'|'FANCY_20_OVERS'=>fancyKeys.includes(key);
 const fancyLabels:Record<string,string>={FANCY_6_OVERS:'6 Overs',FANCY_10_OVERS:'10 Overs',FANCY_15_OVERS:'15 Overs',FANCY_20_OVERS:'20 Overs'};
@@ -25,10 +25,10 @@ export const CricketVirtualTokenAdmin:React.FC=()=>{
    TOSS:{backA:String(m.toss_back_odds_a??'2.00'),layA:String(m.toss_lay_odds_a??'2.02'),backB:String(m.toss_back_odds_b??'2.00'),layB:String(m.toss_lay_odds_b??'2.02'),open:Boolean(m.toss_betting_open)}
   });
   setFancy({
-   FANCY_6_OVERS:{yes:String(m.fancy_6_yes_odds??'2.00'),no:String(m.fancy_6_no_odds??'2.00'),open:Boolean(m.fancy_6_betting_open)},
-   FANCY_10_OVERS:{yes:String(m.fancy_10_yes_odds??'2.00'),no:String(m.fancy_10_no_odds??'2.00'),open:Boolean(m.fancy_10_betting_open)},
-   FANCY_15_OVERS:{yes:String(m.fancy_15_yes_odds??'2.00'),no:String(m.fancy_15_no_odds??'2.00'),open:Boolean(m.fancy_15_betting_open)},
-   FANCY_20_OVERS:{yes:String(m.fancy_20_yes_odds??'2.00'),no:String(m.fancy_20_no_odds??'2.00'),open:Boolean(m.fancy_20_betting_open)}
+   FANCY_6_OVERS:{yesScore:String(m.fancy_6_yes_score??'0'),noScore:String(m.fancy_6_no_score??'0'),yesBack:String(m.fancy_6_yes_back_odds??m.fancy_6_yes_odds??'2.00'),yesLay:String(m.fancy_6_yes_lay_odds??m.fancy_6_yes_odds??'2.02'),noBack:String(m.fancy_6_no_back_odds??m.fancy_6_no_odds??'2.00'),noLay:String(m.fancy_6_no_lay_odds??m.fancy_6_no_odds??'2.02'),open:Boolean(m.fancy_6_betting_open)},
+   FANCY_10_OVERS:{yesScore:String(m.fancy_10_yes_score??'0'),noScore:String(m.fancy_10_no_score??'0'),yesBack:String(m.fancy_10_yes_back_odds??m.fancy_10_yes_odds??'2.00'),yesLay:String(m.fancy_10_yes_lay_odds??m.fancy_10_yes_odds??'2.02'),noBack:String(m.fancy_10_no_back_odds??m.fancy_10_no_odds??'2.00'),noLay:String(m.fancy_10_no_lay_odds??m.fancy_10_no_odds??'2.02'),open:Boolean(m.fancy_10_betting_open)},
+   FANCY_15_OVERS:{yesScore:String(m.fancy_15_yes_score??'0'),noScore:String(m.fancy_15_no_score??'0'),yesBack:String(m.fancy_15_yes_back_odds??m.fancy_15_yes_odds??'2.00'),yesLay:String(m.fancy_15_yes_lay_odds??m.fancy_15_yes_odds??'2.02'),noBack:String(m.fancy_15_no_back_odds??m.fancy_15_no_odds??'2.00'),noLay:String(m.fancy_15_no_lay_odds??m.fancy_15_no_odds??'2.02'),open:Boolean(m.fancy_15_betting_open)},
+   FANCY_20_OVERS:{yesScore:String(m.fancy_20_yes_score??'0'),noScore:String(m.fancy_20_no_score??'0'),yesBack:String(m.fancy_20_yes_back_odds??m.fancy_20_yes_odds??'2.00'),yesLay:String(m.fancy_20_yes_lay_odds??m.fancy_20_yes_odds??'2.02'),noBack:String(m.fancy_20_no_back_odds??m.fancy_20_no_odds??'2.00'),noLay:String(m.fancy_20_no_lay_odds??m.fancy_20_no_odds??'2.02'),open:Boolean(m.fancy_20_betting_open)}
   });
  }).catch((e:any)=>setMessage(e.message||'Could not load odds'));},[matchId]);
  const selected=matches.find(m=>m.id===matchId),isFancy=isFancyMarket(marketType);
@@ -41,8 +41,8 @@ export const CricketVirtualTokenAdmin:React.FC=()=>{
   try{
    if(isFancy){
     const f=fancy[marketType],yes=Number(f.yes),no=Number(f.no);
-    if(![yes,no].every(n=>Number.isFinite(n)&&n>=1.01&&n<=1000)){setMessage('YES / NO Odds 1.01–1000 మధ్య ఉండాలి');return;}
-    await ApiClient.request('/cricket/matches/'+encodeURIComponent(matchId)+'/market',{method:'PATCH',body:JSON.stringify({marketType,yesOdds:yes,noOdds:no,bettingOpen:f.open})});
+    if(!scores.every(n=>Number.isFinite(n)&&n>=0&&n<=100000)||!prices.every(n=>Number.isFinite(n)&&n>=1.01&&n<=1000)){setMessage('Score 0–100000; Back/Lay odds 1.01–1000 మధ్య ఉండాలి');return;}
+    await ApiClient.request('/cricket/matches/'+encodeURIComponent(matchId)+'/market',{method:'PATCH',body:JSON.stringify({marketType,yesScore:scores[0],noScore:scores[1],yesBackOdds:prices[0],yesLayOdds:prices[1],noBackOdds:prices[2],noLayOdds:prices[3],bettingOpen:f.open})});
    }else{
     const o=values[marketType as 'MATCH_ODDS'|'BOOKMAKER'|'TOSS'],nums=[o.backA,o.layA,o.backB,o.layB].map(Number);
     if(!nums.every(n=>Number.isFinite(n)&&n>=1.01&&n<=1000)||Number(o.layA)<Number(o.backA)||Number(o.layB)<Number(o.backB)){setMessage('Odds 1.01–1000 ఉండాలి; Lay odds Back కంటే తక్కువ ఉండకూడదు');return;}
@@ -70,7 +70,7 @@ export const CricketVirtualTokenAdmin:React.FC=()=>{
    <div className="grid grid-cols-2 gap-1">{(['MATCH_ODDS','BOOKMAKER','TOSS',...fancyKeys] as MarketKey[]).map(k=><button key={k} type="button" onClick={()=>setMarketType(k)} className={'rounded-lg px-1 py-2 text-[10px] font-bold '+(marketType===k?'bg-sky-500 text-black':'bg-zinc-800 text-zinc-300')}>{fancyLabels[k]|| (k==='MATCH_ODDS'?'Match Odds':k==='BOOKMAKER'?'Bookmaker':'Toss')}</button>)}</div>
    <div className="rounded-lg border border-zinc-800 p-3"><b className="text-xs">{fancyLabels[marketType]?'Fancy · '+fancyLabels[marketType]:marketType==='MATCH_ODDS'?'Match Odds':marketType==='BOOKMAKER'?'Bookmaker 0 Commission':'To Win The Toss'}</b>
     {isFancy?<div className="mt-2 grid grid-cols-2 gap-2">
-      <label className="text-[10px] text-zinc-400">YES Odds<input className={input} inputMode="decimal" value={fancy[marketType].yes} onChange={e=>setFancyField('yes',e.target.value)}/></label>
+      <label className="text-[10px] text-zinc-400">YES Score Line<input className={input} inputMode="decimal" value={fancy[marketType].yesScore} onChange={e=>setFancyField('yesScore',e.target.value)}/></label><label className="text-[10px] text-zinc-400">NO Score Line<input className={input} inputMode="decimal" value={fancy[marketType].noScore} onChange={e=>setFancyField('noScore',e.target.value)}/></label><label className="text-[10px] text-zinc-400">YES Back Odds<input className={input} inputMode="decimal" value={fancy[marketType].yesBack} onChange={e=>setFancyField('yesBack',e.target.value)}/></label><label className="text-[10px] text-zinc-400">YES Lay Odds<input className={input} inputMode="decimal" value={fancy[marketType].yesLay} onChange={e=>setFancyField('yesLay',e.target.value)}/></label><label className="text-[10px] text-zinc-400">NO Back Odds<input className={input} inputMode="decimal" value={fancy[marketType].noBack} onChange={e=>setFancyField('noBack',e.target.value)}/></label><label className="text-[10px] text-zinc-400">NO Lay Odds<input className={input} inputMode="decimal" value={fancy[marketType].noLay} onChange={e=>setFancyField('noLay',e.target.value)}/></label>
       <label className="text-[10px] text-zinc-400">NO Odds<input className={input} inputMode="decimal" value={fancy[marketType].no} onChange={e=>setFancyField('no',e.target.value)}/></label>
      </div>:<div className="mt-2 grid grid-cols-2 gap-2">{field(selected.teamA+' Back','backA')}{field(selected.teamA+' Lay','layA')}{field(selected.teamB+' Back','backB')}{field(selected.teamB+' Lay','layB')}</div>}
     <label className="mt-3 flex items-center gap-2 text-[10px] text-zinc-300"><input type="checkbox" checked={Boolean(v.open)} onChange={e=>isFancy?setFancyField('open',e.target.checked):set('open',e.target.checked)}/> {isFancy?'Fancy betting open':marketType+' betting open'}</label>
