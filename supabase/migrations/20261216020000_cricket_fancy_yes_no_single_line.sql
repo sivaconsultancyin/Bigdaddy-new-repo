@@ -77,6 +77,7 @@ DECLARE
  v_innings_finished BOOLEAN;
  v_outcome TEXT;
  v_result JSONB;
+ v_early BOOLEAN:=(p_outcome='VOID');
 BEGIN
  IF p_market_type NOT IN ('MATCH_ODDS','BOOKMAKER','TOSS','FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS')
  OR p_outcome NOT IN ('A','B','VOID') THEN RAISE EXCEPTION 'INVALID_CRICKET_BET_OUTCOME'; END IF;
@@ -86,6 +87,7 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'CRICKET_MARKET_NOT_FOUND'; END IF;
 
  IF p_market_type LIKE 'FANCY_%' THEN
+  v_early:=TRUE;
   v_prefix:=CASE p_market_type WHEN 'FANCY_6_OVERS' THEN 'fancy_6_' WHEN 'FANCY_10_OVERS' THEN 'fancy_10_' WHEN 'FANCY_15_OVERS' THEN 'fancy_15_' ELSE 'fancy_20_' END;
   v_overs:=CASE p_market_type WHEN 'FANCY_6_OVERS' THEN 6 WHEN 'FANCY_10_OVERS' THEN 10 WHEN 'FANCY_15_OVERS' THEN 15 ELSE 20 END;
   v_innings:=v_market.fancy_innings;
@@ -108,6 +110,7 @@ BEGIN
  ELSE
   v_outcome:=p_outcome;
   IF p_market_type='TOSS' THEN
+   v_early:=TRUE;
    IF v_outcome<>'VOID' AND v_match.toss_winner IS NULL THEN RAISE EXCEPTION 'CRICKET_TOSS_NOT_RECORDED'; END IF;
    IF v_outcome<>'VOID' AND v_outcome<>(CASE WHEN v_match.toss_winner=v_match.team_a THEN 'A' ELSE 'B' END) THEN RAISE EXCEPTION 'TOSS_OUTCOME_MUST_MATCH_RECORDED_TOSS'; END IF;
   ELSIF v_outcome<>'VOID' AND v_match.status NOT IN ('COMPLETED','ABANDONED') THEN
@@ -117,7 +120,7 @@ BEGIN
 
  UPDATE public.cricket_virtual_bets SET status='PENDING_SETTLEMENT'
   WHERE match_id=p_match_id AND status='OPEN' AND market_type<>p_market_type;
- v_result:=public.cricket_settle_virtual_token_bets_core(p_match_id,v_outcome,p_actor_id,TRUE);
+ v_result:=public.cricket_settle_virtual_token_bets_core(p_match_id,v_outcome,p_actor_id,v_early);
  UPDATE public.cricket_virtual_bets SET status='OPEN'
   WHERE match_id=p_match_id AND status='PENDING_SETTLEMENT';
  UPDATE public.cricket_betting_markets SET
