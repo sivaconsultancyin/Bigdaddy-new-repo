@@ -59,3 +59,80 @@ GRANT EXECUTE ON FUNCTION public.cricket_set_fancy_market_v2(TEXT,TEXT,NUMERIC,N
 REVOKE ALL ON FUNCTION public.cricket_place_virtual_token_bet(TEXT,TEXT,TEXT,TEXT,NUMERIC,TEXT,TEXT) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.cricket_place_virtual_token_bet(TEXT,TEXT,TEXT,TEXT,NUMERIC,TEXT,TEXT) TO service_role;
 NOTIFY pgrst,'reload schema';
+
+
+-- Settle a Fancy market from the recorded score at its over boundary.
+-- over_number is zero-based in cricket_deliveries (0..N-1 for N completed overs).
+CREATE OR REPLACE FUNCTION public.cricket_settle_virtual_token_bets(
+ p_match_id TEXT,p_market_type TEXT,p_outcome TEXT,p_actor_id TEXT
+) RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$
+DECLARE
+ v_match public.cricket_matches%ROWTYPE;
+ v_market public.cricket_betting_markets%ROWTYPE;
+ v_prefix TEXT;
+ v_overs INTEGER;
+ v_innings SMALLINT;
+ v_score NUMERIC(10,2);
+ v_legal_balls INTEGER;
+ v_innings_finished BOOLEAN;
+ v_outcome TEXT;
+ v_result JSONB;
+BEGIN
+ IF p_market_type NOT IN ('MATCH_ODDS','BOOKMAKER','TOSS','FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS')
+ OR p_outcome NOT IN ('A','B','VOID') THEN RAISE EXCEPTION 'INVALID_CRICKET_BET_OUTCOME'; END IF;
+ SELECT * INTO v_match FROM public.cricket_matches WHERE id=p_match_id FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'CRICKET_MATCH_NOT_FOUND'; END IF;
+ SELECT * INTO v_market FROM public.cricket_betting_markets WHERE match_id=p_match_id FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'CRICKET_MARKET_NOT_FOUND'; END IF;
+
+ IF p_market_type LIKE 'FANCY_%' THEN
+  v_prefix:=CASE p_market_type WHEN 'FANCY_6_OVERS' THEN 'fancy_6_' WHEN 'FANCY_10_OVERS' THEN 'fancy_10_' WHEN 'FANCY_15_OVERS' THEN 'fancy_15_' ELSE 'fancy_20_' END;
+  v_overs:=CASE p_market_type WHEN 'FANCY_6_OVERS' THEN 6 WHEN 'FANCY_10_OVERS' THEN 10 WHEN 'FANCY_15_OVERS' THEN 15 ELSE 20 END;
+  v_innings:=v_market.fancy_innings;
+  IF NOT (to_jsonb(v_market)->>(v_prefix||'betting_open'))::BOOLEAN THEN RAISE EXCEPTION 'CRICKET_BETTING_CLOSED'; END IF;
+  IF (to_jsonb(v_market)->>(v_prefix||'score_line')) IS NULL THEN RAISE EXCEPTION 'CRICKET_FANCY_SCORE_LINE_NOT_SET'; END IF;
+  SELECT COALESCE(SUM(total_runs),0),COUNT(*) FILTER (WHERE legal_ball)
+    INTO v_score,v_legal_balls
+    FROM public.cricket_deliveries
+   WHERE match_id=p_match_id AND innings=v_innings AND over_number<v_overs;
+  v_innings_finished:=(v_match.current_innings>v_innings)
+    OR v_match.status IN ('INNINGS_BREAK','COMPLETED','ABANDONED')
+    OR (v_match.current_innings=v_innings AND v_match.wickets>=10);
+  IF v_legal_balls<v_overs*6 AND NOT v_innings_finished THEN
+    RAISE EXCEPTION 'CRICKET_FANCY_OVER_NOT_COMPLETED';
+  END IF;
+  IF v_score>(to_jsonb(v_market)->>(v_prefix||'score_line'))::NUMERIC THEN v_outcome:='A';
+  ELSIF v_score<(to_jsonb(v_market)->>(v_prefix||'score_line'))::NUMERIC THEN v_outcome:='B';
+  ELSE v_outcome:='VOID';
+  END IF;
+ ELSE
+  v_outcome:=p_outcome;
+  IF p_market_type='TOSS' THEN
+   IF v_outcome<>'VOID' AND v_match.toss_winner IS NULL THEN RAISE EXCEPTION 'CRICKET_TOSS_NOT_RECORDED'; END IF;
+   IF v_outcome<>'VOID' AND v_outcome<>(CASE WHEN v_match.toss_winner=v_match.team_a THEN 'A' ELSE 'B' END) THEN RAISE EXCEPTION 'TOSS_OUTCOME_MUST_MATCH_RECORDED_TOSS'; END IF;
+  ELSIF v_outcome<>'VOID' AND v_match.status NOT IN ('COMPLETED','ABANDONED') THEN
+   RAISE EXCEPTION 'CRICKET_MATCH_MUST_BE_COMPLETED_OR_ABANDONED';
+  END IF;
+ END IF;
+
+ UPDATE public.cricket_virtual_bets SET status='PENDING_SETTLEMENT'
+  WHERE match_id=p_match_id AND status='OPEN' AND market_type<>p_market_type;
+ v_result:=public.cricket_settle_virtual_token_bets_core(p_match_id,v_outcome,p_actor_id,TRUE);
+ UPDATE public.cricket_virtual_bets SET status='OPEN'
+  WHERE match_id=p_match_id AND status='PENDING_SETTLEMENT';
+ UPDATE public.cricket_betting_markets SET
+  betting_open=CASE WHEN p_market_type='MATCH_ODDS' THEN FALSE ELSE v_market.betting_open END,
+  bookmaker_betting_open=CASE WHEN p_market_type='BOOKMAKER' THEN FALSE ELSE v_market.bookmaker_betting_open END,
+  toss_betting_open=CASE WHEN p_market_type='TOSS' THEN FALSE ELSE v_market.toss_betting_open END,
+  fancy_6_betting_open=CASE WHEN p_market_type='FANCY_6_OVERS' THEN FALSE ELSE v_market.fancy_6_betting_open END,
+  fancy_10_betting_open=CASE WHEN p_market_type='FANCY_10_OVERS' THEN FALSE ELSE v_market.fancy_10_betting_open END,
+  fancy_15_betting_open=CASE WHEN p_market_type='FANCY_15_OVERS' THEN FALSE ELSE v_market.fancy_15_betting_open END,
+  fancy_20_betting_open=CASE WHEN p_market_type='FANCY_20_OVERS' THEN FALSE ELSE v_market.fancy_20_betting_open END,
+  updated_by=p_actor_id,updated_at=NOW()
+ WHERE match_id=p_match_id;
+ RETURN v_result||jsonb_build_object('marketType',p_market_type,'score',v_score,'scoreLine',to_jsonb(v_market)->>(v_prefix||'score_line'),'innings',v_innings,'outcome',v_outcome);
+END $$;
+
+REVOKE ALL ON FUNCTION public.cricket_settle_virtual_token_bets(TEXT,TEXT,TEXT,TEXT) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.cricket_settle_virtual_token_bets(TEXT,TEXT,TEXT,TEXT) TO service_role;
+NOTIFY pgrst,'reload schema';
