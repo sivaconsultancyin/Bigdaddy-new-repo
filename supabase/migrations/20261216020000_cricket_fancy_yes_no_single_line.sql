@@ -33,14 +33,19 @@ END $$;
 CREATE OR REPLACE FUNCTION public.cricket_place_virtual_token_bet(
  p_match_id TEXT,p_user_id TEXT,p_selection TEXT,p_side TEXT,p_stake NUMERIC,p_idempotency_key TEXT,p_market_type TEXT
 ) RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$
-DECLARE m public.cricket_betting_markets%ROWTYPE; r JSONB; bet_id UUID; yes_price NUMERIC; no_price NUMERIC; prefix TEXT;
+DECLARE m public.cricket_betting_markets%ROWTYPE; v_match public.cricket_matches%ROWTYPE; r JSONB; bet_id UUID; yes_price NUMERIC; no_price NUMERIC; prefix TEXT; overs INTEGER; legal_count INTEGER;
 BEGIN
  IF p_market_type LIKE 'FANCY_%' THEN
   IF p_selection NOT IN ('A','B') OR p_side<>'BACK' THEN RAISE EXCEPTION 'INVALID_CRICKET_FANCY_SELECTION'; END IF;
+  SELECT * INTO v_match FROM public.cricket_matches WHERE id=p_match_id FOR UPDATE;
+  IF NOT FOUND OR v_match.status IN ('COMPLETED','ABANDONED') THEN RAISE EXCEPTION 'CRICKET_BETTING_CLOSED'; END IF;
   SELECT * INTO m FROM public.cricket_betting_markets WHERE match_id=p_match_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'CRICKET_BETTING_CLOSED'; END IF;
   prefix:=CASE p_market_type WHEN 'FANCY_6_OVERS' THEN 'fancy_6_' WHEN 'FANCY_10_OVERS' THEN 'fancy_10_' WHEN 'FANCY_15_OVERS' THEN 'fancy_15_' WHEN 'FANCY_20_OVERS' THEN 'fancy_20_' ELSE NULL END;
-  IF prefix IS NULL OR NOT (to_jsonb(m)->>(prefix||'betting_open'))::BOOLEAN THEN RAISE EXCEPTION 'CRICKET_BETTING_CLOSED'; END IF;
+  IF prefix IS NULL OR NOT (to_jsonb(m)->>(prefix||'betting_open'))::BOOLEAN OR v_match.current_innings>m.fancy_innings THEN RAISE EXCEPTION 'CRICKET_BETTING_CLOSED'; END IF;
+  overs:=CASE p_market_type WHEN 'FANCY_6_OVERS' THEN 6 WHEN 'FANCY_10_OVERS' THEN 10 WHEN 'FANCY_15_OVERS' THEN 15 ELSE 20 END;
+  SELECT COUNT(*) FILTER (WHERE legal_ball) INTO legal_count FROM public.cricket_deliveries WHERE match_id=p_match_id AND innings=m.fancy_innings AND over_number<overs;
+  IF legal_count>=overs*6 OR (v_match.current_innings=m.fancy_innings AND v_match.wickets>=10) THEN RAISE EXCEPTION 'CRICKET_BETTING_CLOSED'; END IF;
   yes_price:=(to_jsonb(m)->>(prefix||'yes_back_odds'))::NUMERIC; no_price:=(to_jsonb(m)->>(prefix||'no_back_odds'))::NUMERIC;
   IF yes_price IS NULL OR no_price IS NULL THEN RAISE EXCEPTION 'CRICKET_MARKET_ODDS_UNAVAILABLE'; END IF;
   UPDATE public.cricket_betting_markets SET back_odds_a=yes_price,lay_odds_a=yes_price,back_odds_b=no_price,lay_odds_b=no_price,betting_open=TRUE WHERE match_id=p_match_id;
@@ -98,7 +103,7 @@ BEGIN
     FROM public.cricket_deliveries
    WHERE match_id=p_match_id AND innings=v_innings AND over_number<v_overs;
   v_innings_finished:=(v_match.current_innings>v_innings)
-    OR v_match.status IN ('INNINGS_BREAK','COMPLETED','ABANDONED')
+    OR v_match.status IN ('COMPLETED','ABANDONED')
     OR (v_match.current_innings=v_innings AND v_match.wickets>=10);
   IF v_legal_balls<v_overs*6 AND NOT v_innings_finished THEN
     RAISE EXCEPTION 'CRICKET_FANCY_OVER_NOT_COMPLETED';
