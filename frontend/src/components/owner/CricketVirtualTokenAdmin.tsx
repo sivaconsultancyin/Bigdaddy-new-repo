@@ -6,7 +6,7 @@ type Odds={backA:string;layA:string;backB:string;layB:string;open:boolean};
 type Fancy={yes:string;no:string;open:boolean};
 const blank=():Odds=>({backA:'2.00',layA:'2.02',backB:'2.00',layB:'2.02',open:false});
 const fancyBlank=():Fancy=>({yes:'2.00',no:'2.00',open:false});
-const fancyKeys:MarketKey[]=['FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS'];
+const fancyKeys:MarketKey[]=['FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS'];\nconst isFancyMarket=(key:MarketKey):key is 'FANCY_6_OVERS'|'FANCY_10_OVERS'|'FANCY_15_OVERS'|'FANCY_20_OVERS'=>fancyKeys.includes(key);
 const fancyLabels:Record<string,string>={FANCY_6_OVERS:'6 Overs',FANCY_10_OVERS:'10 Overs',FANCY_15_OVERS:'15 Overs',FANCY_20_OVERS:'20 Overs'};
 export const CricketVirtualTokenAdmin:React.FC=()=>{
  const [matches,setMatches]=useState<any[]>([]),[matchId,setMatchId]=useState('');
@@ -30,10 +30,10 @@ export const CricketVirtualTokenAdmin:React.FC=()=>{
    FANCY_20_OVERS:{yes:String(m.fancy_20_yes_odds??'2.00'),no:String(m.fancy_20_no_odds??'2.00'),open:Boolean(m.fancy_20_betting_open)}
   });
  }).catch((e:any)=>setMessage(e.message||'Could not load odds'));},[matchId]);
- const selected=matches.find(m=>m.id===matchId),isFancy=fancyKeys.includes(marketType);
+ const selected=matches.find(m=>m.id===matchId),isFancy=isFancyMarket(marketType);
  const v=isFancy?fancy[marketType]:values[marketType as 'MATCH_ODDS'|'BOOKMAKER'|'TOSS'];
  const set=(key:keyof Odds,value:string|boolean)=>setValues(prev=>({...prev,[marketType as 'MATCH_ODDS'|'BOOKMAKER'|'TOSS']:{...prev[marketType as 'MATCH_ODDS'|'BOOKMAKER'|'TOSS'],[key]:value}}));
- const setFancyField=(key:keyof Fancy,value:string|boolean)=>setFancy(prev=>({...prev,[marketType]:{...prev[marketType],[key]:value}}));
+ const setFancyField=(key:keyof Fancy,value:string|boolean)=>setFancy(prev=>({...prev,[marketType as 'FANCY_6_OVERS'|'FANCY_10_OVERS'|'FANCY_15_OVERS'|'FANCY_20_OVERS']:{...prev[marketType as 'FANCY_6_OVERS'|'FANCY_10_OVERS'|'FANCY_15_OVERS'|'FANCY_20_OVERS'],[key]:value}}));
  const save=async()=>{
   if(!matchId)return;
   setBusy(true);setMessage('');
@@ -60,7 +60,7 @@ export const CricketVirtualTokenAdmin:React.FC=()=>{
   setBusy(true);try{const r:any=await ApiClient.request('/cricket/matches/'+encodeURIComponent(matchId)+'/settle',{method:'POST',body:JSON.stringify({marketType,outcome})});setMessage(marketType+': '+r.settled+' bets settled · '+r.won+' won · '+r.lost+' lost · '+r.refunded+' refunded');}catch(e:any){setMessage(e.message||'Settlement failed');}finally{setBusy(false);}
  };
  const input='w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs text-white';
- const field=(label:string,key:keyof Odds)=><label className="text-[10px] text-zinc-400">{label}<input className={input} inputMode="decimal" value={String(v[key])} onChange={e=>set(key,e.target.value)}/></label>;
+ const field=(label:string,key:keyof Odds)=><label className="text-[10px] text-zinc-400">{label}<input className={input} inputMode="decimal" value={String(values[marketType as 'MATCH_ODDS'|'BOOKMAKER'|'TOSS'][key])} onChange={e=>set(key,e.target.value)}/></label>;
  return <section className="space-y-3 rounded-xl border border-sky-500/25 bg-zinc-900/70 p-3">
   <div className="flex items-center gap-2"><Settings2 className="h-4 w-4 text-sky-300"/><b className="text-xs text-sky-200">Cricket Manual Odds & Settlement</b></div>
   <p className="text-[10px] text-zinc-400">Fancy YES / NO odds కూడా ఇక్కడే set చేయండి. Player Main Wallet virtual tokens మాత్రమే ఉపయోగిస్తారు.</p>
