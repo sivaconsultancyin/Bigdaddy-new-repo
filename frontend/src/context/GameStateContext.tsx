@@ -636,9 +636,23 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       };
     };
 
+    const onActiveGameChange = (event: Event) => {
+      const detail = (event as CustomEvent<{ game: 'aviator' | 'roulette' | 'dice' | 'dragon_tiger' | 'andar_bahar'; active: boolean }>).detail;
+      if (!detail?.game) return;
+      if (detail.active) {
+        activeRealtimeGameRef.current = detail.game;
+        if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'subscribe', game: detail.game }));
+      } else if (activeRealtimeGameRef.current === detail.game) {
+        activeRealtimeGameRef.current = null;
+        if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'unsubscribe' }));
+      }
+    };
+    window.addEventListener('bigdaddy:active-realtime-game', onActiveGameChange);
+
     connect();
 
     return () => {
+      window.removeEventListener('bigdaddy:active-realtime-game', onActiveGameChange);
       window.removeEventListener('bigdaddy:active-realtime-game', onActiveGameChange);
       active = false;
       wsConnectedRef.current = false;
