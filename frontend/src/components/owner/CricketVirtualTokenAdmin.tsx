@@ -40,7 +40,9 @@ export const CricketVirtualTokenAdmin:React.FC=()=>{
   setBusy(true);setMessage('');
   try{
    if(isFancy){
-    const f=fancy[marketType],yes=Number(f.yes),no=Number(f.no);
+    const f=fancy[marketType];
+    const scores=[Number(f.yesScore),Number(f.noScore)];
+    const prices=[Number(f.yesBack),Number(f.yesLay),Number(f.noBack),Number(f.noLay)];
     if(!scores.every(n=>Number.isFinite(n)&&n>=0&&n<=100000)||!prices.every(n=>Number.isFinite(n)&&n>=1.01&&n<=1000)){setMessage('Score 0–100000; Back/Lay odds 1.01–1000 మధ్య ఉండాలి');return;}
     await ApiClient.request('/cricket/matches/'+encodeURIComponent(matchId)+'/market',{method:'PATCH',body:JSON.stringify({marketType,yesScore:scores[0],noScore:scores[1],yesBackOdds:prices[0],yesLayOdds:prices[1],noBackOdds:prices[2],noLayOdds:prices[3],bettingOpen:f.open})});
    }else{
@@ -71,7 +73,6 @@ export const CricketVirtualTokenAdmin:React.FC=()=>{
    <div className="rounded-lg border border-zinc-800 p-3"><b className="text-xs">{fancyLabels[marketType]?'Fancy · '+fancyLabels[marketType]:marketType==='MATCH_ODDS'?'Match Odds':marketType==='BOOKMAKER'?'Bookmaker 0 Commission':'To Win The Toss'}</b>
     {isFancy?<div className="mt-2 grid grid-cols-2 gap-2">
       <label className="text-[10px] text-zinc-400">YES Score Line<input className={input} inputMode="decimal" value={fancy[marketType].yesScore} onChange={e=>setFancyField('yesScore',e.target.value)}/></label><label className="text-[10px] text-zinc-400">NO Score Line<input className={input} inputMode="decimal" value={fancy[marketType].noScore} onChange={e=>setFancyField('noScore',e.target.value)}/></label><label className="text-[10px] text-zinc-400">YES Back Odds<input className={input} inputMode="decimal" value={fancy[marketType].yesBack} onChange={e=>setFancyField('yesBack',e.target.value)}/></label><label className="text-[10px] text-zinc-400">YES Lay Odds<input className={input} inputMode="decimal" value={fancy[marketType].yesLay} onChange={e=>setFancyField('yesLay',e.target.value)}/></label><label className="text-[10px] text-zinc-400">NO Back Odds<input className={input} inputMode="decimal" value={fancy[marketType].noBack} onChange={e=>setFancyField('noBack',e.target.value)}/></label><label className="text-[10px] text-zinc-400">NO Lay Odds<input className={input} inputMode="decimal" value={fancy[marketType].noLay} onChange={e=>setFancyField('noLay',e.target.value)}/></label>
-      <label className="text-[10px] text-zinc-400">NO Odds<input className={input} inputMode="decimal" value={fancy[marketType].no} onChange={e=>setFancyField('no',e.target.value)}/></label>
      </div>:<div className="mt-2 grid grid-cols-2 gap-2">{field(selected.teamA+' Back','backA')}{field(selected.teamA+' Lay','layA')}{field(selected.teamB+' Back','backB')}{field(selected.teamB+' Lay','layB')}</div>}
     <label className="mt-3 flex items-center gap-2 text-[10px] text-zinc-300"><input type="checkbox" checked={Boolean(v.open)} onChange={e=>isFancy?setFancyField('open',e.target.checked):set('open',e.target.checked)}/> {isFancy?'Fancy betting open':marketType+' betting open'}</label>
     <button disabled={busy} onClick={()=>void save()} className="mt-3 w-full rounded-lg bg-sky-500 py-2 text-xs font-black text-black disabled:opacity-50">{busy?'Saving…':'Save '+(fancyLabels[marketType]||marketType)+' Odds'}</button>
