@@ -1,6 +1,29 @@
 -- Fancy score lines and independent Back/Lay odds for YES and NO.
 ALTER TABLE public.cricket_betting_markets
-ADD COLUMN IF NOT EXISTS fancy_6_yes_score NUMERIC(10,2),\n  ADD COLUMN IF NOT EXISTS fancy_6_no_score NUMERIC(10,2),\n  ADD COLUMN IF NOT EXISTS fancy_6_yes_back_odds NUMERIC(10,2),\n  ADD COLUMN IF NOT EXISTS fancy_6_yes_lay_odds NUMERIC(10,2),\n  ADD COLUMN IF NOT EXISTS fancy_6_no_back_odds NUMERIC(10,2),\n  ADD COLUMN IF NOT EXISTS fancy_6_no_lay_odds NUMERIC(10,2),\n  ADD COLUMN IF NOT EXISTS fancy_10_yes_score NUMERIC(10,2),\n  ADD COLUMN IF NOT EXISTS fancy_10_no_score NUMERIC(10,2),\n  ADD COLUMN IF NOT EXISTS fancy_10_yes_back_odds NUMERIC(10,2),\n  ADD COLUMN IF NOT EXISTS fancy_10_yes_lay_odds NUMERIC(10,2),\n  ADD COLUMN IF NOT EXISTS fancy_10_no_back_odds NUMERIC(10,2),\n  ADD COLUMN IF NOT EXISTS fancy_10_no_lay_odds NUMERIC(10,2),\n  ADD COLUMN IF NOT EXISTS fancy_15_yes_score NUMERIC(10,2),\n  ADD COLUMN IF NOT EXISTS fancy_15_no_score NUMERIC(10,2),\n  ADD COLUMN IF NOT EXISTS fancy_15_yes_back_odds NUMERIC(10,2),\n  ADD COLUMN IF NOT EXISTS fancy_15_yes_lay_odds NUMERIC(10,2),\n  ADD COLUMN IF NOT EXISTS fancy_15_no_back_odds NUMERIC(10,2),\n  ADD COLUMN IF NOT EXISTS fancy_15_no_lay_odds NUMERIC(10,2),\n  ADD COLUMN IF NOT EXISTS fancy_20_yes_score NUMERIC(10,2),\n  ADD COLUMN IF NOT EXISTS fancy_20_no_score NUMERIC(10,2),\n  ADD COLUMN IF NOT EXISTS fancy_20_yes_back_odds NUMERIC(10,2),\n  ADD COLUMN IF NOT EXISTS fancy_20_yes_lay_odds NUMERIC(10,2),\n  ADD COLUMN IF NOT EXISTS fancy_20_no_back_odds NUMERIC(10,2),\n  ADD COLUMN IF NOT EXISTS fancy_20_no_lay_odds NUMERIC(10,2);
+ADD COLUMN IF NOT EXISTS fancy_6_yes_score NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS fancy_6_no_score NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS fancy_6_yes_back_odds NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS fancy_6_yes_lay_odds NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS fancy_6_no_back_odds NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS fancy_6_no_lay_odds NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS fancy_10_yes_score NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS fancy_10_no_score NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS fancy_10_yes_back_odds NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS fancy_10_yes_lay_odds NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS fancy_10_no_back_odds NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS fancy_10_no_lay_odds NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS fancy_15_yes_score NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS fancy_15_no_score NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS fancy_15_yes_back_odds NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS fancy_15_yes_lay_odds NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS fancy_15_no_back_odds NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS fancy_15_no_lay_odds NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS fancy_20_yes_score NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS fancy_20_no_score NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS fancy_20_yes_back_odds NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS fancy_20_yes_lay_odds NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS fancy_20_no_back_odds NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS fancy_20_no_lay_odds NUMERIC(10,2);
 
 CREATE OR REPLACE FUNCTION public.cricket_set_fancy_market(p_match_id TEXT,p_market_type TEXT,p_yes_score NUMERIC,p_no_score NUMERIC,p_yes_back_odds NUMERIC,p_yes_lay_odds NUMERIC,p_no_back_odds NUMERIC,p_no_lay_odds NUMERIC,p_betting_open BOOLEAN,p_actor_id TEXT)
 RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$
