@@ -1,9 +1,9 @@
 import React from 'react';
-import { Home, Coins, Users, Activity, Settings2, ArrowDownToLine, Gift, CreditCard, History } from 'lucide-react';
+import { Home, Coins, Users, Activity, Settings2, Gamepad2, ArrowDownToLine, Gift, CreditCard, History } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { UserRole } from '../../../../shared/src/types';
 
-export type MobileTab = 'dashboard' | 'games' | 'cricket' | 'football' | 'leaderboard' | 'wallet' | 'profile' | 'management' | 'game-pools' | 'api-health' | 'engine' | 'deposit' | 'withdrawal' | 'payments' | 'referral' | 'history' | 'referral-pool' | 'tier-bonus-pool' | 'tier' | 'clients' | 'profit-loss' | 'payment-settings' | 'home';
+export type MobileTab = 'dashboard' | 'games' | 'cricket' | 'football' | 'leaderboard' | 'wallet' | 'profile' | 'management' | 'games-management' | 'game-pools' | 'api-health' | 'engine' | 'deposit' | 'withdrawal' | 'payments' | 'referral' | 'history' | 'referral-pool' | 'tier-bonus-pool' | 'tier' | 'clients' | 'profit-loss' | 'payment-settings' | 'home';
 
 interface MobileBottomNavProps {
   activeTab: MobileTab;
@@ -44,6 +44,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     : isOwner
     ? [
         { id: 'management' as MobileTab, label: 'Management', icon: Users },
+        { id: 'games-management' as MobileTab, label: 'Games Management', icon: Gamepad2 },
         { id: 'game-pools' as MobileTab, label: 'Game Pools', icon: Coins },
         { id: 'referral-pool' as MobileTab, label: 'Referral Pool', icon: Coins },
         { id: 'tier-bonus-pool' as MobileTab, label: 'Bonus', icon: Gift },
