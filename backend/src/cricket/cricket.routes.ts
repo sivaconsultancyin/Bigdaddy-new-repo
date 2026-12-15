@@ -125,9 +125,20 @@ cricketRouter.patch('/matches/:matchId/market', authenticateJWT, requireRole(Use
   const marketType=String(req.body?.marketType||'MATCH_ODDS').toUpperCase();
   const oddsA=Number(req.body?.backOddsA),layA=Number(req.body?.layOddsA),oddsB=Number(req.body?.backOddsB),layB=Number(req.body?.layOddsB);
   const bettingOpen=req.body?.bettingOpen===true;
-  if(!['MATCH_ODDS','BOOKMAKER','TOSS'].includes(marketType)||![oddsA,layA,oddsB,layB].every(v=>Number.isFinite(v)&&v>=1.01&&v<=1000)||layA<oddsA||layB<oddsB)
-    return res.status(400).json({error:'INVALID_CRICKET_ODDS'});
+  const fancyTypes=['FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS'];
   try{
+    if(fancyTypes.includes(marketType)){
+      const yesOdds=Number(req.body?.yesOdds),noOdds=Number(req.body?.noOdds);
+      if(![yesOdds,noOdds].every(v=>Number.isFinite(v)&&v>=1.01&&v<=1000))
+        return res.status(400).json({error:'INVALID_CRICKET_FANCY_ODDS'});
+      const result=await supabaseRequest<any>('POST','rpc/cricket_set_fancy_market',{
+        p_match_id:String(req.params.matchId),p_market_type:marketType,p_yes_odds:yesOdds,p_no_odds:noOdds,
+        p_betting_open:bettingOpen,p_actor_id:req.user!.id
+      });
+      return res.json(result);
+    }
+    if(!['MATCH_ODDS','BOOKMAKER','TOSS'].includes(marketType)||![oddsA,layA,oddsB,layB].every(v=>Number.isFinite(v)&&v>=1.01&&v<=1000)||layA<oddsA||layB<oddsB)
+      return res.status(400).json({error:'INVALID_CRICKET_ODDS'});
     const result=await supabaseRequest<any>('POST','rpc/cricket_set_manual_market',{
       p_match_id:String(req.params.matchId),p_market_type:marketType,p_back_odds_a:oddsA,p_lay_odds_a:layA,
       p_back_odds_b:oddsB,p_lay_odds_b:layB,p_betting_open:bettingOpen,p_actor_id:req.user!.id
@@ -150,7 +161,8 @@ cricketRouter.post('/matches/:matchId/bets', authenticateJWT, async (req: Authen
     const matchRows=await supabaseRequest<any[]>('GET',`cricket_matches?select=*&id=eq.${encodeURIComponent(String(req.params.matchId))}&limit=1`);
     if(!matchRows?.[0])return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
     const marketType=String(req.body?.marketType||'MATCH_ODDS').toUpperCase();
-    if(!['MATCH_ODDS','BOOKMAKER','TOSS'].includes(marketType))return res.status(400).json({error:'INVALID_CRICKET_MARKET_TYPE'});
+    if(!['MATCH_ODDS','BOOKMAKER','TOSS','FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS'].includes(marketType))return res.status(400).json({error:'INVALID_CRICKET_MARKET_TYPE'});
+    if(marketType.startsWith('FANCY_')&&side!=='BACK')return res.status(400).json({error:'CRICKET_FANCY_BACK_ONLY'});
     const result=await supabaseRequest<any>('POST','rpc/cricket_place_virtual_token_bet',{
       p_match_id:String(req.params.matchId),p_user_id:req.user!.id,p_selection:selection,p_side:side,p_stake:amount,p_idempotency_key:idempotencyKey,p_market_type:marketType
     });
@@ -169,7 +181,7 @@ cricketRouter.get('/matches/:matchId/bets', authenticateJWT, async(req:Authentic
 cricketRouter.post('/matches/:matchId/settle', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (req: AuthenticatedRequest, res) => {
   const outcome=String(req.body?.outcome||'').toUpperCase();
   const marketType=String(req.body?.marketType||'MATCH_ODDS').toUpperCase();
-  if(!['A','B','VOID'].includes(outcome)||!['MATCH_ODDS','BOOKMAKER','TOSS'].includes(marketType))return res.status(400).json({error:'INVALID_CRICKET_BET_OUTCOME'});
+  if(!['A','B','VOID'].includes(outcome)||!['MATCH_ODDS','BOOKMAKER','TOSS','FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS'].includes(marketType))return res.status(400).json({error:'INVALID_CRICKET_BET_OUTCOME'});
   try{
     const result=await supabaseRequest<any>('POST','rpc/cricket_settle_virtual_token_bets',{
       p_match_id:String(req.params.matchId),p_market_type:marketType,p_outcome:outcome,p_actor_id:req.user!.id
