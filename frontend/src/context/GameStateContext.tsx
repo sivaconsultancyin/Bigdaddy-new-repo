@@ -1,3 +1,4 @@
+import { getActiveRealtimeGame } from '../hooks/useActiveRealtimeGame';
 import React, { createContext, useContext, useEffect, useState, useRef, useCallback } from 'react';
 import { useAuth } from './AuthContext';
 import { ApiClient } from '../api/client';
@@ -211,6 +212,7 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [serverClockOffsetMs, setServerClockOffsetMs] = useState(0);
   const serverClockOffsetRef = useRef(0);
   const wsConnectedRef = useRef(false);
+  const activeRealtimeGameRef = useRef(getActiveRealtimeGame());
   const lastWsMessageAtRef = useRef(0);
 
   const [multiplier, setMultiplier] = useState<number>(1.0);
@@ -394,19 +396,25 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setRealtimeStaleEventCount((c) => c + 1);
       }
 
-      const cashedOutCount = bets.filter((b: any) => b.status === 'WON' || b.status === 'CASHED_OUT').length;
-      if (cashedOutCount > prevAviatorCashedCountRef.current && userRef.current) {
-        void refreshWallet();
+      // High-frequency multiplier ticks intentionally omit the unchanged bet list.
+      // Only recalculate cash-out wallet refreshes when a bet snapshot is present.
+      if (Array.isArray(data.bets)) {
+        const cashedOutCount = bets.filter((b: any) => b.status === 'WON' || b.status === 'CASHED_OUT').length;
+        if (cashedOutCount > prevAviatorCashedCountRef.current && userRef.current) {
+          void refreshWallet();
+        }
+        prevAviatorCashedCountRef.current = mappedRound.status === 'WAITING' ? 0 : cashedOutCount;
       }
-      prevAviatorCashedCountRef.current = mappedRound.status === 'WAITING' ? 0 : cashedOutCount;
 
       if (incomingHistory) {
         setRecentHistory(incomingHistory.slice(0, 20));
       }
-      setLastEvent({
-        event: 'production:crash_state',
-        data: { round: mappedRound, bets, history: incomingHistory ?? [] },
-      });
+      if (Array.isArray(data.bets) || incomingHistory) {
+        setLastEvent({
+          event: 'production:crash_state',
+          data: { round: mappedRound, bets, history: incomingHistory ?? [] },
+        });
+      }
     },
     [getServerNow, notifyWalletSettlement, refreshWallet, updateServerClockOffset]
   );
@@ -561,6 +569,10 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         reconnectAttempt = 0;
         setIsConnected(true);
         setIsRealtimeConnected(true);
+        activeRealtimeGameRef.current = getActiveRealtimeGame();
+        if (activeRealtimeGameRef.current) {
+          socket?.send(JSON.stringify({ type: 'subscribe', game: activeRealtimeGameRef.current }));
+        }
 
         pingTimer = window.setInterval(() => {
           if (socket && socket.readyState === WebSocket.OPEN) {
@@ -626,9 +638,23 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       };
     };
 
+    const onActiveGameChange = (event: Event) => {
+      const detail = (event as CustomEvent<{ game: 'aviator' | 'roulette' | 'dice' | 'dragon_tiger' | 'andar_bahar'; active: boolean }>).detail;
+      if (!detail?.game) return;
+      if (detail.active) {
+        activeRealtimeGameRef.current = detail.game;
+        if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'subscribe', game: detail.game }));
+      } else if (activeRealtimeGameRef.current === detail.game) {
+        activeRealtimeGameRef.current = null;
+        if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'unsubscribe' }));
+      }
+    };
+    window.addEventListener('bigdaddy:active-realtime-game', onActiveGameChange);
+
     connect();
 
     return () => {
+      window.removeEventListener('bigdaddy:active-realtime-game', onActiveGameChange);
       active = false;
       wsConnectedRef.current = false;
       clearTimers();
@@ -699,7 +725,7 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     let inFlight = false;
 
     const pollAviator = async (force = false) => {
-      if (inFlight || !mounted) return;
+      if (inFlight || !mounted || activeRealtimeGameRef.current !== 'aviator') return;
       if (!force && wsConnectedRef.current && Date.now() - lastWsMessageAtRef.current < 3000) {
         return;
       }
@@ -721,7 +747,7 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
     };
 
-    void pollAviator(true);
+    void pollAviator(false);
     const timer = window.setInterval(() => void pollAviator(false), 250);
     return () => {
       mounted = false;
@@ -797,18 +823,18 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
     };
 
-    const pollAllTables = (force = false) => {
-      if (!force && wsConnectedRef.current && Date.now() - lastWsMessageAtRef.current < 3000) {
-        return;
+    const pollAllTables = () => {
+      if (wsConnectedRef.current && Date.now() - lastWsMessageAtRef.current < 3000) return;
+      switch (activeRealtimeGameRef.current) {
+        case 'roulette': void pollRoulette(); break;
+        case 'dice': void pollDice(); break;
+        case 'dragon_tiger': void pollDragonTiger(); break;
+        case 'andar_bahar': void pollAndarBahar(); break;
       }
-      void pollRoulette();
-      void pollDice();
-      void pollDragonTiger();
-      void pollAndarBahar();
     };
 
-    pollAllTables(true);
-    const timer = window.setInterval(() => pollAllTables(false), 1000);
+    pollAllTables();
+    const timer = window.setInterval(pollAllTables, 1000);
     return () => {
       mounted = false;
       window.clearInterval(timer);

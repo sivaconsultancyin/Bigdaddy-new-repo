@@ -18,6 +18,8 @@ export function attachRealtimeWebSocketServer(
   const wss = new WebSocketServer({
     server,
     path: '/ws',
+    // Compress larger snapshots and event payloads before sending them over Render.
+    perMessageDeflate: { threshold: 1024, zlibDeflateOptions: { level: 3 } },
     verifyClient: (info, done) => {
       const allowed = isPublicWebSocketOriginAllowed(
         info.origin,
@@ -31,44 +33,25 @@ export function attachRealtimeWebSocketServer(
     },
   });
 
-  const buildInitSnapshot = () => ({
-    type: 'sync:init',
-    serverTime: Date.now(),
-    aviator: {
-      round: aviatorEngine.getPublicRoundState(),
-      bets: toPublicBets(aviatorEngine.getCurrentRoundBets()),
-      history: aviatorEngine.getHistory(),
-    },
-    roulette: {
-      round: rouletteEngine.getPublicRoundState(),
-      allBets: toPublicBets(rouletteEngine.getCurrentRoundBets()),
-      history: rouletteEngine.getHistory(),
-    },
-    dice: {
-      round: diceEngine.getPublicRoundState(),
-      allBets: toPublicBets(diceEngine.getCurrentRoundBets()),
-      history: diceEngine.getHistory(),
-      serverSeedHash: diceEngine.getServerSeedHash(),
-    },
-    dragonTiger: {
-      round: dragonTigerEngine.getPublicRoundState(),
-      allBets: toPublicBets(dragonTigerEngine.getCurrentRoundBets()),
-      history: dragonTigerEngine.getHistory(),
-    },
-    andarBahar: {
-      round: andarBaharEngine.getPublicRoundState(),
-      allBets: toPublicBets(andarBaharEngine.getCurrentRoundBets()),
-      history: andarBaharEngine.getHistory(),
-    },
-  });
+  type RealtimeGame = 'aviator' | 'roulette' | 'dice' | 'dragon_tiger' | 'andar_bahar';
+  const buildInitSnapshot = (game: RealtimeGame) => {
+    const snapshot: Record<string, unknown> = { type: 'sync:init', game, serverTime: Date.now() };
+    if (game === 'aviator') snapshot.aviator = { round: aviatorEngine.getPublicRoundState(), bets: toPublicBets(aviatorEngine.getCurrentRoundBets()).slice(-50), history: aviatorEngine.getHistory().slice(0, 20) };
+    if (game === 'roulette') snapshot.roulette = { round: rouletteEngine.getPublicRoundState(), allBets: toPublicBets(rouletteEngine.getCurrentRoundBets()).slice(-50), history: rouletteEngine.getHistory().slice(0, 20) };
+    if (game === 'dice') snapshot.dice = { round: diceEngine.getPublicRoundState(), allBets: toPublicBets(diceEngine.getCurrentRoundBets()).slice(-50), history: diceEngine.getHistory().slice(0, 20), serverSeedHash: diceEngine.getServerSeedHash() };
+    if (game === 'dragon_tiger') snapshot.dragonTiger = { round: dragonTigerEngine.getPublicRoundState(), allBets: toPublicBets(dragonTigerEngine.getCurrentRoundBets()).slice(-50), history: dragonTigerEngine.getHistory().slice(0, 20) };
+    if (game === 'andar_bahar') snapshot.andarBahar = { round: andarBaharEngine.getPublicRoundState(), allBets: toPublicBets(andarBaharEngine.getCurrentRoundBets()).slice(-50), history: andarBaharEngine.getHistory().slice(0, 20) };
+    return snapshot;
+  };
 
-  const broadcast = (payload: Record<string, unknown>) => {
+  let lastAviatorTickBroadcastAt = 0;
+
+  const broadcast = (game: RealtimeGame, payload: Record<string, unknown>) => {
     if (wss.clients.size === 0) return;
     const message = JSON.stringify(payload);
     for (const client of wss.clients) {
-      if (client.readyState === WebSocket.OPEN) {
-        client.send(message);
-      }
+      const subscribed = (client as AliveWebSocket & { subscribedGame?: RealtimeGame }).subscribedGame;
+      if (subscribed === game && client.readyState === WebSocket.OPEN) client.send(message);
     }
   };
 
@@ -85,70 +68,79 @@ export function attachRealtimeWebSocketServer(
         }
         return;
       }
-      if (text === 'sync' || text === '{"type":"sync"}') {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify(buildInitSnapshot()));
+      try {
+        const message = JSON.parse(text);
+        if (message?.type === 'subscribe' && ['aviator', 'roulette', 'dice', 'dragon_tiger', 'andar_bahar'].includes(message.game)) {
+          const game = message.game as RealtimeGame;
+          (ws as AliveWebSocket & { subscribedGame?: RealtimeGame }).subscribedGame = game;
+          if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(buildInitSnapshot(game)));
+        } else if (message?.type === 'unsubscribe') {
+          (ws as AliveWebSocket & { subscribedGame?: RealtimeGame }).subscribedGame = undefined;
         }
+      } catch {
+        // Ignore malformed client messages.
       }
     });
 
-    if (ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(buildInitSnapshot()));
-    }
   });
 
   // Subscribe to all 5 continuous multiplayer engines so every connected player receives identical round transitions simultaneously
   const unsubscribers = [
     aviatorEngine.subscribe((event) => {
-      const includeHistory = event !== 'aviator:round_state' || aviatorEngine.getPublicRoundState().status !== 'RUNNING';
-      broadcast({
+      const now = Date.now();
+      const isRunningTick = event === 'aviator:round_state' && aviatorEngine.getPublicRoundState().status === 'RUNNING';
+      // 4 updates/second are sufficient; the client interpolates the multiplier locally.
+      if (isRunningTick && now - lastAviatorTickBroadcastAt < 250) return;
+      if (isRunningTick) lastAviatorTickBroadcastAt = now;
+      const includeHistory = !isRunningTick;
+      broadcast('aviator', {
         type: 'aviator:update',
         event,
-        serverTime: Date.now(),
+        serverTime: now,
         round: aviatorEngine.getPublicRoundState(),
-        bets: toPublicBets(aviatorEngine.getCurrentRoundBets()),
-        ...(includeHistory ? { history: aviatorEngine.getHistory() } : {}),
+        ...(!isRunningTick ? { bets: toPublicBets(aviatorEngine.getCurrentRoundBets()).slice(-50) } : {}),
+        ...(includeHistory ? { history: aviatorEngine.getHistory().slice(0, 20) } : {}),
       });
     }),
     rouletteEngine.subscribe((event) => {
-      broadcast({
+      broadcast('roulette', {
         type: 'roulette:update',
         event,
         serverTime: Date.now(),
         round: rouletteEngine.getPublicRoundState(),
-        allBets: toPublicBets(rouletteEngine.getCurrentRoundBets()),
-        history: rouletteEngine.getHistory(),
+        allBets: toPublicBets(rouletteEngine.getCurrentRoundBets()).slice(-50),
+        history: rouletteEngine.getHistory().slice(0, 20),
       });
     }),
     diceEngine.subscribe((event) => {
-      broadcast({
+      broadcast('dice', {
         type: 'dice:update',
         event,
         serverTime: Date.now(),
         round: diceEngine.getPublicRoundState(),
-        allBets: toPublicBets(diceEngine.getCurrentRoundBets()),
-        history: diceEngine.getHistory(),
+        allBets: toPublicBets(diceEngine.getCurrentRoundBets()).slice(-50),
+        history: diceEngine.getHistory().slice(0, 20),
         serverSeedHash: diceEngine.getServerSeedHash(),
       });
     }),
     dragonTigerEngine.subscribe((event) => {
-      broadcast({
+      broadcast('dragon_tiger', {
         type: 'dragon_tiger:update',
         event,
         serverTime: Date.now(),
         round: dragonTigerEngine.getPublicRoundState(),
-        allBets: toPublicBets(dragonTigerEngine.getCurrentRoundBets()),
-        history: dragonTigerEngine.getHistory(),
+        allBets: toPublicBets(dragonTigerEngine.getCurrentRoundBets()).slice(-50),
+        history: dragonTigerEngine.getHistory().slice(0, 20),
       });
     }),
     andarBaharEngine.subscribe((event) => {
-      broadcast({
+      broadcast('andar_bahar', {
         type: 'andar_bahar:update',
         event,
         serverTime: Date.now(),
         round: andarBaharEngine.getPublicRoundState(),
-        allBets: toPublicBets(andarBaharEngine.getCurrentRoundBets()),
-        history: andarBaharEngine.getHistory(),
+        allBets: toPublicBets(andarBaharEngine.getCurrentRoundBets()).slice(-50),
+        history: andarBaharEngine.getHistory().slice(0, 20),
       });
     }),
   ];

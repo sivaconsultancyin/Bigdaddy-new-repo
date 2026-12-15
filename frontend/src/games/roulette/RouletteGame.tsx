@@ -1,3 +1,4 @@
+import { useActiveRealtimeGame } from '../../hooks/useActiveRealtimeGame';
 import React, { useState, useEffect, useRef } from 'react';
 import { toPaise, formatINR } from '../../../../shared/src/utils/money';
 import {
@@ -31,6 +32,7 @@ interface RouletteBet {
 const CHIP_VALUES = [10, 50, 100, 500, 1000, 5000];
 
 export const RouletteGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobby }) => {
+  useActiveRealtimeGame('roulette');
   const { user, wallet, refreshWallet } = useAuth();
   const { rouletteRound: polledRound, rouletteHistory: polledHistory, getServerNow } = useGameState();
   const [authoritativeRound, setAuthoritativeRound] = useState<any | null>(null);

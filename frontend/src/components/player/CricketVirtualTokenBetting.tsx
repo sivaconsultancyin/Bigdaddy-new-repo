@@ -1,21 +1,21 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {ArrowLeft,Clock,ShieldCheck} from 'lucide-react';
 import {ApiClient} from '../../api/client';
+import {useVisiblePolling} from '../../hooks/useVisiblePolling';
 type MarketKey='MATCH_ODDS'|'BOOKMAKER'|'TOSS';
 type Match={id:string;teamA:string;teamB:string;tournament?:string;format:string;matchCategory?:string;status:string;runs:number;wickets:number;legalBalls:number;currentInnings:number;oversLimit:number;matchDate?:string;startTime?:string;venue?:string;tossWinner?:string|null;tossDecision?:string|null;target?:number|null;battingTeam?:string|null};
 type Odds={backA:number;layA:number;backB:number;layB:number;open:boolean};
 type Pick={marketType:MarketKey;selection:'A'|'B';side:'BACK'|'LAY';odds:number};
 const money=(n:number)=>Number(n||0).toFixed(2);
 const countdown=(date?:string,time?:string)=>{if(!date||!time)return 'Start time TBC';const target=new Date(date+'T'+time.slice(0,5)+':00+05:30').getTime();const d=target-Date.now();if(!Number.isFinite(d))return 'Start time TBC';if(d<=0)return 'Starting now';const h=Math.floor(d/3600000),m=Math.floor(d%3600000/60000),s=Math.floor(d%60000/1000);return h+'h '+m+'m '+s+'s';};
-export const CricketVirtualTokenBetting:React.FC=()=>{
- const [matches,setMatches]=useState<Match[]>([]),[selectedId,setSelectedId]=useState('');
+export const CricketVirtualTokenBetting:React.FC<{matches:Match[]}>=({matches})=>{
+ const [selectedId,setSelectedId]=useState('');
  const [market,setMarket]=useState<any>(null),[pick,setPick]=useState<Pick|null>(null),[amount,setAmount]=useState('');
  const [bets,setBets]=useState<any[]>([]),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const selected=useMemo(()=>matches.find(m=>m.id===selectedId)||null,[matches,selectedId]);
- const load=async()=>{try{const r=await ApiClient.getCricketMatches();setMatches(r.matches||[]);}catch(e:any){setMessage(e.message||'Matches unavailable');}};
  const refresh=async()=>{if(!selectedId)return;try{const [m,b]=await Promise.all([ApiClient.request('/cricket/matches/'+encodeURIComponent(selectedId)+'/market'),ApiClient.request('/cricket/matches/'+encodeURIComponent(selectedId)+'/bets')]);setMarket(m.market||null);setBets(b.bets||[]);}catch(e:any){setMessage(e.message||'Market unavailable');}};
- useEffect(()=>{void load();const t=window.setInterval(()=>void load(),8000);return()=>clearInterval(t);},[]);
- useEffect(()=>{setMarket(null);setPick(null);setAmount('');void refresh();if(!selectedId)return;const t=window.setInterval(()=>void refresh(),5000);return()=>clearInterval(t);},[selectedId]);
+ useEffect(()=>{setMarket(null);setPick(null);setAmount('');void refresh();},[selectedId]);
+ useVisiblePolling(refresh,10000,Boolean(selectedId));
  const odds=(type:MarketKey):Odds|null=>{if(!market)return null;const prefix=type==='MATCH_ODDS'?'':type==='BOOKMAKER'?'bookmaker_':'toss_';const open=type==='MATCH_ODDS'?market.betting_open:type==='BOOKMAKER'?market.bookmaker_betting_open:market.toss_betting_open;const get=(side:string,team:string)=>Number(type==='MATCH_ODDS'?market[side+'_odds_'+team]:market[prefix+side+'_odds_'+team]);return{backA:get('back','a'),layA:get('lay','a'),backB:get('back','b'),layB:get('lay','b'),open:Boolean(open)};};
  const choose=(type:MarketKey,selection:'A'|'B',side:'BACK'|'LAY')=>{const m=odds(type);if(!m?.open)return;const value=selection==='A'?(side==='BACK'?m.backA:m.layA):(side==='BACK'?m.backB:m.layB);if(!Number.isFinite(value)||value<1.01)return;setPick({marketType:type,selection,side,odds:value});setAmount('');setMessage('');};
  const stake=Number(amount)||0,liability=pick?.side==='LAY'?stake*(pick.odds-1):stake,payout=pick?.side==='LAY'?stake:stake*(pick?.odds||0);

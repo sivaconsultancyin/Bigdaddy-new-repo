@@ -29,16 +29,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [authError, setAuthError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const userRef = useRef<User | null>(null);
+  const walletNotFoundUntilRef = useRef(0);
   userRef.current = user;
 
   const refreshWallet = useCallback(async () => {
     const activeUser = userRef.current ?? ApiClient.getCurrentSessionUser();
-    if (!activeUser) return;
+    if (!activeUser || Date.now() < walletNotFoundUntilRef.current) return;
     try {
       const data = await ApiClient.getMyWallet();
+      walletNotFoundUntilRef.current = 0;
       if (data?.wallet) setWallet(data.wallet);
     } catch (err: any) {
       const message = err?.message || '';
+      if (err?.status === 404) {
+        // A missing wallet will not appear on every immediate retry. Back off
+        // for one minute, then allow a later refresh to discover a new wallet.
+        walletNotFoundUntilRef.current = Date.now() + 60_000;
+        return;
+      }
       if (isInvalidSessionError(message)) {
         ApiClient.clearToken();
         setUser(null);
@@ -64,6 +72,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ApiClient.setCurrentSessionUser(data.user);
       setUser(data.user);
       setWallet(data.wallet ?? null);
+      walletNotFoundUntilRef.current = 0;
       setAuthError(null);
     } catch (err: any) {
       const message = err?.message || 'Could not verify your session. Please try again.';
@@ -112,6 +121,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ApiClient.setCurrentSessionUser(data.user);
       setUser(data.user);
       setWallet(data.wallet ?? null);
+      walletNotFoundUntilRef.current = 0;
     } catch (err: any) {
       if (err.message?.includes('PRODUCTION_CONFIGURATION_ERROR')) {
         setConfigError(err.message);
@@ -124,6 +134,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     void ApiClient.logout();
     setUser(null);
     setWallet(null);
+    walletNotFoundUntilRef.current = 0;
     setAuthError(null);
   };
 

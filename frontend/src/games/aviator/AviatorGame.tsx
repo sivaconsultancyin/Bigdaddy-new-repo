@@ -1,3 +1,4 @@
+import { useActiveRealtimeGame } from '../../hooks/useActiveRealtimeGame';
 import { formatINR } from '../../../../shared/src/utils/money';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -33,6 +34,7 @@ interface BetResultNotice {
 }
 
 export const AviatorGame: React.FC<AviatorGameProps> = ({ onBackToLobby }) => {
+  useActiveRealtimeGame('aviator');
   const { multiplier, roundState, recentHistory, lastEvent, getServerNow } = useGameState();
   const { user, refreshWallet } = useAuth();
   const [bets, setBets] = useState<AviatorBet[]>([]);

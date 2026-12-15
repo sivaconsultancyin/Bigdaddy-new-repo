@@ -1,3 +1,4 @@
+import { useActiveRealtimeGame } from '../../hooks/useActiveRealtimeGame';
 import React, { useState, useEffect, useRef } from 'react';
 import confetti from 'canvas-confetti';
 import {
@@ -29,6 +30,7 @@ const CHIP_DENOMINATIONS = [10, 50, 100, 500, 1000, 5000];
 const NUMBERS_1_TO_10 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
 export const DiceGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobby }) => {
+  useActiveRealtimeGame('dice');
   const { user, wallet, refreshWallet } = useAuth();
   const {
     isConnected,
