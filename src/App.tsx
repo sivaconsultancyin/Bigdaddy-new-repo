@@ -20,6 +20,8 @@ const PlayerTierPage = lazy(() => import('../frontend/src/pages/PlayerTierPage')
 const PlayerHistoryPage = lazy(() => import('../frontend/src/pages/PlayerHistoryPage').then((module) => ({ default: module.PlayerHistoryPage })));
 const Login = lazy(() => import('../frontend/src/pages/Login').then((module) => ({ default: module.Login })));
 const CricketAdminPanel = lazy(() => import('../frontend/src/components/owner/CricketAdminPanel').then((module) => ({ default: module.CricketAdminPanel })));
+const FootballAdminPanel = lazy(() => import('../frontend/src/components/owner/FootballAdminPanel').then((module) => ({ default: module.FootballAdminPanel })));
+const FootballLiveScores = lazy(() => import('../frontend/src/components/player/FootballLiveScores').then((module) => ({ default: module.FootballLiveScores })));
 
 const PageLoading: React.FC = () => (
   <div className="flex min-h-[45vh] w-full items-center justify-center text-amber-300">
@@ -42,6 +44,7 @@ const MainLayout: React.FC = () => {
   const isPlayer = user?.role === UserRole.PLAYER;
   const isOwner = user?.role === UserRole.OWNER;
   const isCricketAdmin = user?.role === UserRole.CRICKET_ADMIN;
+  const isFootballAdmin = user?.role === UserRole.FOOTBALL_ADMIN;
   const isAdmin = user?.role === UserRole.ADMIN;
   const isSuperAdmin = user?.role === UserRole.SUPER_ADMIN;
   const isStaffDepositPortal = isAdmin || isSuperAdmin;
@@ -70,6 +73,18 @@ const MainLayout: React.FC = () => {
       return <div className="min-h-screen w-full bg-zinc-950 flex justify-center items-center p-4"><div className="w-full max-w-[430px] bg-zinc-950 border border-amber-500/30 rounded-3xl p-6 text-center shadow-2xl"><div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-300 flex items-center justify-center mx-auto mb-3"><AlertTriangle className="w-6 h-6" /></div><h1 className="text-lg font-bold text-amber-200 mb-2">Session verification temporarily unavailable</h1><p role="alert" className="text-xs text-zinc-300 leading-relaxed break-words mb-4">The server could not verify your saved session. Your login token has been kept; you do not need to sign in again.</p><button type="button" onClick={() => void refreshUser()} className="w-full rounded-xl bg-amber-400 px-4 py-3 text-sm font-bold text-zinc-950 active:scale-[0.99]">Retry session check</button></div></div>;
     }
     return <div className="min-h-screen w-full bg-zinc-950 flex justify-center items-start"><div className="w-full max-w-[430px] min-h-screen bg-zinc-950 border-x border-zinc-800/60 shadow-[0_0_50px_rgba(0,0,0,0.85)] flex flex-col relative overflow-x-hidden">{authError && <div role="alert" className="mx-4 mt-4 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300 break-words">{authError}</div>}<Suspense fallback={<PageLoading />}><Login /></Suspense></div></div>;
+  }
+
+  if (isFootballAdmin) {
+    return (
+      <div className="min-h-[100dvh] w-full bg-zinc-950 flex justify-center items-start">
+        <div className="w-full max-w-[430px] min-h-[100dvh] border-x border-zinc-800/60 bg-zinc-950 flex flex-col relative overflow-x-clip">
+          <Header onOpenProfile={() => setIsCricketProfileOpen((open) => !open)} />
+          {isCricketProfileOpen && <div className="absolute right-3 top-[calc(env(safe-area-inset-top)+3.75rem)] z-50 w-56 rounded-2xl border border-emerald-500/30 bg-zinc-900 p-3 shadow-2xl"><p className="mb-2 text-xs font-bold text-zinc-100">{user.username}</p><p className="mb-2 text-[10px] text-zinc-400">Football Admin</p><button type="button" onClick={() => { setIsCricketProfileOpen(false); logout(); }} className="w-full rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-left text-xs font-bold text-rose-300">Logout</button></div>}
+          <main className="min-h-0 flex-1 pb-2"><Suspense fallback={<PageLoading />}><FootballAdminPanel /></Suspense></main>
+        </div>
+      </div>
+    );
   }
 
   if (isCricketAdmin) {
@@ -110,12 +125,17 @@ const MainLayout: React.FC = () => {
           onOpenWithdrawal={() => playerNavigate('withdrawal')}
         />
         <div className={isPlayer && !activeGameCode ? 'flex flex-1 min-w-0 items-stretch' : 'flex-1 min-w-0 flex flex-col'}>
-          {isPlayer && !activeGameCode && activeTab !== 'cricket' && (
+          {isPlayer && !activeGameCode && activeTab !== 'cricket' && activeTab !== 'football' && (
             <PlayerSideNav activeTab={activeTab} onSelectTab={playerNavigate} />
           )}
           <main className="flex-1 min-w-0">
             <Suspense fallback={<PageLoading />}>
-            {isPlayer && activeTab === 'cricket' ? (
+            {isPlayer && activeTab === 'football' ? (
+              <div className="w-full min-w-0">
+                <button type="button" onClick={() => playerNavigate('games')} className="mx-3 mt-3 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-bold text-zinc-200">← Back to Games</button>
+                <FootballLiveScores />
+              </div>
+            ) : isPlayer && activeTab === 'cricket' ? (
               <div className="w-full min-w-0 px-3 py-3 pb-6">
                 <button
                   type="button"
