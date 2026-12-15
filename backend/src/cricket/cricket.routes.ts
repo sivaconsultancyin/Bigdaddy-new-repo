@@ -161,7 +161,8 @@ cricketRouter.post('/matches/:matchId/bets', authenticateJWT, async (req: Authen
     const matchRows=await supabaseRequest<any[]>('GET',`cricket_matches?select=*&id=eq.${encodeURIComponent(String(req.params.matchId))}&limit=1`);
     if(!matchRows?.[0])return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
     const marketType=String(req.body?.marketType||'MATCH_ODDS').toUpperCase();
-    if(!['MATCH_ODDS','BOOKMAKER','TOSS','FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS'].includes(marketType))return res.status(400).json({error:'INVALID_CRICKET_MARKET_TYPE'});\n    if(marketType.startsWith('FANCY_')&&side!=='BACK')return res.status(400).json({error:'CRICKET_FANCY_BACK_ONLY'});
+    if(!['MATCH_ODDS','BOOKMAKER','TOSS','FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS'].includes(marketType))return res.status(400).json({error:'INVALID_CRICKET_MARKET_TYPE'});
+    if(marketType.startsWith('FANCY_')&&side!=='BACK')return res.status(400).json({error:'CRICKET_FANCY_BACK_ONLY'});
     const result=await supabaseRequest<any>('POST','rpc/cricket_place_virtual_token_bet',{
       p_match_id:String(req.params.matchId),p_user_id:req.user!.id,p_selection:selection,p_side:side,p_stake:amount,p_idempotency_key:idempotencyKey,p_market_type:marketType
     });
