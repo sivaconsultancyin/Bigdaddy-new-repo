@@ -57,7 +57,7 @@ export const CricketVirtualTokenAdmin:React.FC=()=>{
  const settle=async(outcome:'A'|'B'|'VOID')=>{
   if(!selected)return;
   if(marketType==='TOSS'&&!selected.tossWinner){setMessage('Toss result first update cheyyali');return;}
-  if(marketType!=='TOSS'&&selected.status!=='COMPLETED'&&selected.status!=='ABANDONED'){setMessage('Match complete ayyaka market settle cheyyali');return;}
+  if(!isFancy&&marketType!=='TOSS'&&selected.status!=='COMPLETED'&&selected.status!=='ABANDONED'){setMessage('Match complete ayyaka market settle cheyyali');return;}
   const expected=marketType==='TOSS'?(selected.tossWinner===selected.teamA?'A':'B'):outcome;
   if(marketType==='TOSS'&&outcome!=='VOID'&&outcome!==expected){setMessage('Toss result recorded winner tho match avvali');return;}
   if(!window.confirm((isFancy?fancyLabels[marketType]:marketType)+' open bets settle cheyyala?'))return;
@@ -80,8 +80,8 @@ export const CricketVirtualTokenAdmin:React.FC=()=>{
     <button disabled={busy} onClick={()=>void save()} className="mt-3 w-full rounded-lg bg-sky-500 py-2 text-xs font-black text-black disabled:opacity-50">{busy?'Saving…':'Save '+(fancyLabels[marketType]||marketType)+' Odds'}</button>
    </div>
    {marketType==='TOSS'&&selected.tossWinner&&<p className="text-[10px] text-emerald-300">Recorded toss winner: {selected.tossWinner}</p>}
-   <div className="grid grid-cols-3 gap-1"><button disabled={busy} onClick={()=>void settle('A')} className="rounded-lg bg-emerald-500/15 p-2 text-[10px] font-bold text-emerald-200">{isFancy?'YES':selected.teamA+' Won'}</button><button disabled={busy} onClick={()=>void settle('B')} className="rounded-lg bg-emerald-500/15 p-2 text-[10px] font-bold text-emerald-200">{isFancy?'NO':selected.teamB+' Won'}</button><button disabled={busy} onClick={()=>void settle('VOID')} className="rounded-lg bg-amber-500/15 p-2 text-[10px] font-bold text-amber-200">Void / Refund</button></div>
-   <p className="text-[9px] text-zinc-500">Fancy settlement: YES / NO / Void. Match result settlement is separate for each market.</p>
+   {isFancy?<button disabled={busy} onClick={()=>void settle('A')} className="w-full rounded-lg bg-emerald-500/15 p-2 text-[10px] font-bold text-emerald-200">Settle by recorded score line</button>:<div className="grid grid-cols-3 gap-1"><button disabled={busy} onClick={()=>void settle('A')} className="rounded-lg bg-emerald-500/15 p-2 text-[10px] font-bold text-emerald-200">{selected.teamA+' Won'}</button><button disabled={busy} onClick={()=>void settle('B')} className="rounded-lg bg-emerald-500/15 p-2 text-[10px] font-bold text-emerald-200">{selected.teamB+' Won'}</button><button disabled={busy} onClick={()=>void settle('VOID')} className="rounded-lg bg-amber-500/15 p-2 text-[10px] font-bold text-amber-200">Void / Refund</button></div>}
+   <p className="text-[9px] text-zinc-500">Fancy: selected innings score line కంటే తక్కువైతే NO, ఎక్కువైతే YES, సమానమైతే stake refund.</p>
   </>}
   {message&&<p className="text-[10px] text-amber-200">{message}</p>}
  </section>;
