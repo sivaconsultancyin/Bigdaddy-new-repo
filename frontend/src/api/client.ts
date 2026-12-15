@@ -645,6 +645,24 @@ export class ApiClient {
   public static async updateFootballMatchStatus(matchId:string,status:'LIVE'|'COMPLETED'|'UPCOMING') {
     return this.request('/football/matches/'+encodeURIComponent(matchId)+'/status',{method:'PATCH',body:JSON.stringify({status})});
   }
+  public static async getFootballMarket(matchId:string) {
+    return this.request<{match:any;market:any|null}>(`/football/matches/${encodeURIComponent(matchId)}/market`);
+  }
+  public static async setFootballMarket(matchId:string,payload:{backOddsA:number;layOddsA:number;backOddsB:number;layOddsB:number;backOddsDraw:number;layOddsDraw:number;bettingOpen:boolean}) {
+    return this.request(`/football/matches/${encodeURIComponent(matchId)}/market`,{method:'PATCH',body:JSON.stringify(payload)});
+  }
+  public static async placeFootballBet(matchId:string,payload:{selection:'A'|'B'|'DRAW';side:'BACK'|'LAY';amount:string}) {
+    const user=this.requireCurrentUser();
+    const operation=`football-bet:${user.id}:${matchId}:${JSON.stringify(payload)}`;
+    const idempotencyKey=await this.pendingKey(operation,'FOOTBALL_BET');
+    const result=await this.request(`/football/matches/${encodeURIComponent(matchId)}/bets`,{
+      method:'POST',headers:{'Idempotency-Key':idempotencyKey},body:JSON.stringify(payload)});
+    this.clearPendingKey(operation);
+    return result;
+  }
+  public static async settleFootballBets(matchId:string,outcome:'A'|'B'|'DRAW'|'VOID') {
+    return this.request(`/football/matches/${encodeURIComponent(matchId)}/settle`,{method:'POST',body:JSON.stringify({outcome})});
+  }
 
   // Cricket — owner-only manual scoring tools
   public static async cricketAdminLogin(credentials: { username: string; password: string }) {
