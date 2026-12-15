@@ -128,11 +128,11 @@ cricketRouter.patch('/matches/:matchId/market', authenticateJWT, requireRole(Use
   const fancyTypes=['FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS'];
   try{
     if(fancyTypes.includes(marketType)){
-      const yesOdds=Number(req.body?.yesOdds),noOdds=Number(req.body?.noOdds);
-      if(![yesOdds,noOdds].every(v=>Number.isFinite(v)&&v>=1.01&&v<=1000))
+      const yesScore=Number(req.body?.yesScore),noScore=Number(req.body?.noScore),yesBackOdds=Number(req.body?.yesBackOdds),yesLayOdds=Number(req.body?.yesLayOdds),noBackOdds=Number(req.body?.noBackOdds),noLayOdds=Number(req.body?.noLayOdds);
+      if(![yesScore,noScore].every(v=>Number.isFinite(v)&&v>=0&&v<=100000)||![yesBackOdds,yesLayOdds,noBackOdds,noLayOdds].every(v=>Number.isFinite(v)&&v>=1.01&&v<=1000))
         return res.status(400).json({error:'INVALID_CRICKET_FANCY_ODDS'});
       const result=await supabaseRequest<any>('POST','rpc/cricket_set_fancy_market',{
-        p_match_id:String(req.params.matchId),p_market_type:marketType,p_yes_odds:yesOdds,p_no_odds:noOdds,
+        p_match_id:String(req.params.matchId),p_market_type:marketType,p_yes_score:yesScore,p_no_score:noScore,p_yes_back_odds:yesBackOdds,p_yes_lay_odds:yesLayOdds,p_no_back_odds:noBackOdds,p_no_lay_odds:noLayOdds,
         p_betting_open:bettingOpen,p_actor_id:req.user!.id
       });
       return res.json(result);
@@ -162,7 +162,6 @@ cricketRouter.post('/matches/:matchId/bets', authenticateJWT, async (req: Authen
     if(!matchRows?.[0])return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
     const marketType=String(req.body?.marketType||'MATCH_ODDS').toUpperCase();
     if(!['MATCH_ODDS','BOOKMAKER','TOSS','FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS'].includes(marketType))return res.status(400).json({error:'INVALID_CRICKET_MARKET_TYPE'});
-    if(marketType.startsWith('FANCY_')&&side!=='BACK')return res.status(400).json({error:'CRICKET_FANCY_BACK_ONLY'});
     const result=await supabaseRequest<any>('POST','rpc/cricket_place_virtual_token_bet',{
       p_match_id:String(req.params.matchId),p_user_id:req.user!.id,p_selection:selection,p_side:side,p_stake:amount,p_idempotency_key:idempotencyKey,p_market_type:marketType
     });
