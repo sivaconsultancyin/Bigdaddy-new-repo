@@ -1,5 +1,5 @@
-export const MAX_TOKEN_SUPPLY = '10000000000'; // Exactly 10 Billion tokens
-export const MAX_TOKEN_SUPPLY_BIGINT = 10000000000n;
+export const MAX_TOKEN_SUPPLY = '1000000000000'; // Exactly 1 Trillion tokens
+export const MAX_TOKEN_SUPPLY_BIGINT = 1000000000000n;
 
 export const SYSTEM_WALLETS = {
   TREASURY: 'wallet-system-treasury',
