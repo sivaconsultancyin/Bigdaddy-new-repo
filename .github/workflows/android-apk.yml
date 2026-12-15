@@ -46,6 +46,9 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Generate Android launcher icons from BigDaddy PNG
+        run: npx --yes @capacitor/assets@latest generate --android --assetPath assets
+
       - name: Assemble debug APK
         working-directory: android
         run: ./gradlew --no-daemon assembleDebug
