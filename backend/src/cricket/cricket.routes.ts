@@ -128,11 +128,11 @@ cricketRouter.patch('/matches/:matchId/market', authenticateJWT, requireRole(Use
   const fancyTypes=['FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS'];
   try{
     if(fancyTypes.includes(marketType)){
-      const yesScore=Number(req.body?.yesScore),noScore=Number(req.body?.noScore),yesBackOdds=Number(req.body?.yesBackOdds),yesLayOdds=Number(req.body?.yesLayOdds),noBackOdds=Number(req.body?.noBackOdds),noLayOdds=Number(req.body?.noLayOdds);
-      if(![yesScore,noScore].every(v=>Number.isFinite(v)&&v>=0&&v<=100000)||![yesBackOdds,yesLayOdds,noBackOdds,noLayOdds].every(v=>Number.isFinite(v)&&v>=1.01&&v<=1000))
-        return res.status(400).json({error:'INVALID_CRICKET_FANCY_ODDS'});
-      const result=await supabaseRequest<any>('POST','rpc/cricket_set_fancy_market',{
-        p_match_id:String(req.params.matchId),p_market_type:marketType,p_yes_score:yesScore,p_no_score:noScore,p_yes_back_odds:yesBackOdds,p_yes_lay_odds:yesLayOdds,p_no_back_odds:noBackOdds,p_no_lay_odds:noLayOdds,
+      const scoreLine=Number(req.body?.scoreLine),yesOdds=Number(req.body?.yesOdds),noOdds=Number(req.body?.noOdds),innings=Number(req.body?.innings);
+      if(!Number.isFinite(scoreLine)||scoreLine<0||scoreLine>100000||![yesOdds,noOdds].every(v=>Number.isFinite(v)&&v>=1.01&&v<=1000)||![1,2].includes(innings))
+        return res.status(400).json({error:'INVALID_CRICKET_FANCY_SETTINGS'});
+      const result=await supabaseRequest<any>('POST','rpc/cricket_set_fancy_market_v2',{
+        p_match_id:String(req.params.matchId),p_market_type:marketType,p_score_line:scoreLine,p_yes_odds:yesOdds,p_no_odds:noOdds,p_innings:innings,
         p_betting_open:bettingOpen,p_actor_id:req.user!.id
       });
       return res.json(result);
