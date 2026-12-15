@@ -2,6 +2,7 @@ import React,{useCallback,useEffect,useState} from 'react';
 import {ApiClient} from '../../api/client';
 import {RefreshCw,Trophy,X,Wallet} from 'lucide-react';
 import {useVisiblePolling} from '../../hooks/useVisiblePolling';
+import {BetResultNotification, useBetResultNotification} from '../../hooks/useBetResultNotification';
 type Match={id:string;teamA:string;teamB:string;matchDate:string;startTime:string;durationMinutes:number;status:string;teamAScore:number;teamBScore:number;updatedAt?:string};
 type Market={back_odds_a:number;lay_odds_a:number;back_odds_b:number;lay_odds_b:number;back_odds_draw:number;lay_odds_draw:number;betting_open:boolean};
 const money=(v:number)=>Number(v||0).toFixed(2);
@@ -9,18 +10,20 @@ const LiveBetCard:React.FC<{match:Match}>=({match})=>{
  const [market,setMarket]=useState<Market|null>(null),[loading,setLoading]=useState(true);
  const [selection,setSelection]=useState<'A'|'B'|'DRAW'|null>(null),[side,setSide]=useState<'BACK'|'LAY'|null>(null);
  const [amount,setAmount]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[balance,setBalance]=useState<string|null>(null);
+ const {betResult,notifyBetResult}=useBetResultNotification();
  const load=useCallback(async()=>{try{const r=await ApiClient.getFootballMarket(match.id);setMarket(r.market);}catch{}finally{setLoading(false);}},[match.id]);
  useEffect(()=>{void load();},[load]);
  useVisiblePolling(load,10000);
  const oddsFor=(pick:'A'|'B'|'DRAW',s:'BACK'|'LAY')=>{if(!market)return 0;const k=pick==='A'?'a':pick==='B'?'b':'draw';return Number((market as any)[s==='BACK'?`back_odds_${k}`:`lay_odds_${k}`]||0);};
  const openBet=(pick:'A'|'B'|'DRAW',s:'BACK'|'LAY')=>{setSelection(pick);setSide(s);setAmount('');setMessage('');};
  const place=async()=>{if(!selection||!side||!/^\d+(?:\.\d{1,2})?$/.test(amount)||Number(amount)<=0){setMessage('Enter a valid stake amount.');return;}
-  setBusy(true);setMessage('');try{const result:any=await ApiClient.placeFootballBet(match.id,{selection,side,amount});setBalance(result.balance==null?null:String(result.balance));setMessage('Bet placed successfully.');setSelection(null);setSide(null);setAmount('');await load();}
-  catch(e:any){setMessage(e.message||'Bet failed');}finally{setBusy(false);}};
+  setBusy(true);setMessage('');try{const result:any=await ApiClient.placeFootballBet(match.id,{selection,side,amount});notifyBetResult(true);setBalance(result.balance==null?null:String(result.balance));setMessage('Bet placed successfully.');setSelection(null);setSide(null);setAmount('');await load();}
+  catch(e:any){notifyBetResult(false);setMessage(e.message||'Bet failed');}finally{setBusy(false);}};
  const pickLabel=selection==='A'?match.teamA:selection==='B'?match.teamB:'Draw';
  const odds=selection&&side?oddsFor(selection,side):0,stake=Number(amount||0);
  const liability=side==='LAY'?stake*(odds-1):stake,potential=side==='BACK'?stake*odds:stake;
  return <article className="rounded-xl border border-zinc-800 bg-zinc-900 p-3 space-y-3">
+  <BetResultNotification result={betResult}/>
   <div className="mb-1 flex justify-between text-[9px] text-zinc-400"><span>{match.matchDate} · {match.startTime} IST</span><span className="text-rose-300 font-bold">LIVE</span></div>
   <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-center"><span className="text-xs font-bold">{match.teamA}</span><strong className="text-xl tabular-nums">{match.teamAScore} - {match.teamBScore}</strong><span className="text-xs font-bold">{match.teamB}</span></div>
   <div className="text-[10px] font-black text-emerald-200">MATCH WINNER · BACK / LAY</div>
