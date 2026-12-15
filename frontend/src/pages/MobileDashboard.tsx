@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { CricketAdminPanel } from '../components/owner/CricketAdminPanel';
 import { FootballAdminManagement } from '../components/owner/FootballAdminManagement';
+import { CricketAdminManagement } from '../components/owner/CricketAdminManagement';
 import { useAuth } from '../context/AuthContext';
 import { ApiClient } from '../api/client';
 import {
@@ -176,7 +177,7 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
           setActiveTab(isAdmin ? 'payments' : 'deposit');
         }
       } else {
-        if (activeTab === 'api-health' || activeTab === 'game-pools' || activeTab === 'referral-pool') {
+        if (activeTab === 'api-health' || activeTab === 'game-pools' || activeTab === 'referral-pool' || activeTab === 'games-management') {
           setActiveTab('dashboard');
         }
         if (activeTab === 'games' || activeTab === 'leaderboard' || activeTab === 'deposit' || activeTab === 'withdrawal' || activeTab === 'management') {
@@ -427,6 +428,7 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
   const showAdminManagementCard = isStaffDepositPortal && activeTab === 'management';
   const showAdminProfileCard = isStaffDepositPortal && activeTab === 'profile';
   const showOwnerManagementCard = isOwner && activeTab === 'management';
+  const showOwnerGamesManagementCard = isOwner && activeTab === 'games-management';
   const showOwnerGamePoolsCard = isOwner && activeTab === 'game-pools';
   const showOwnerReferralPoolCard = isOwner && activeTab === 'referral-pool';
   const showOwnerTierBonusPoolCard = isOwner && activeTab === 'tier-bonus-pool';
@@ -1749,7 +1751,16 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
       {/* =========================================================================
           OWNER MANAGEMENT TAB: 3-LEVEL HIERARCHY (SUPER ADMINS -> ADMINS -> PLAYERS)
           ========================================================================= */}
-      {showOwnerManagementCard && <FootballAdminManagement />}
+      {showOwnerGamesManagementCard && (
+        <div className="space-y-3">
+          <section className="rounded-2xl border border-amber-500/30 bg-zinc-950 p-3.5 shadow-xl">
+            <h2 className="text-sm font-black text-amber-200">Games Management</h2>
+            <p className="mt-1 text-[10px] text-zinc-500">Create and manage separate Cricket and Football Admin logins.</p>
+          </section>
+          <CricketAdminManagement />
+          <FootballAdminManagement />
+        </div>
+      )}
       {showOwnerManagementCard && (
         <section className="bg-zinc-950 rounded-2xl border border-amber-500/30 p-3 shadow-xl space-y-2.5">
           {/* Header */}
