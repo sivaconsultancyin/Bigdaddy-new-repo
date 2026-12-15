@@ -1,6 +1,7 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import {ApiClient} from '../../api/client';
 import {RefreshCw,Trophy,X,Wallet} from 'lucide-react';
+import {useVisiblePolling} from '../../hooks/useVisiblePolling';
 type Match={id:string;teamA:string;teamB:string;matchDate:string;startTime:string;durationMinutes:number;status:string;teamAScore:number;teamBScore:number;updatedAt?:string};
 type Market={back_odds_a:number;lay_odds_a:number;back_odds_b:number;lay_odds_b:number;back_odds_draw:number;lay_odds_draw:number;betting_open:boolean};
 const money=(v:number)=>Number(v||0).toFixed(2);
@@ -9,7 +10,8 @@ const LiveBetCard:React.FC<{match:Match}>=({match})=>{
  const [selection,setSelection]=useState<'A'|'B'|'DRAW'|null>(null),[side,setSide]=useState<'BACK'|'LAY'|null>(null);
  const [amount,setAmount]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[balance,setBalance]=useState<string|null>(null);
  const load=useCallback(async()=>{try{const r=await ApiClient.getFootballMarket(match.id);setMarket(r.market);}catch{}finally{setLoading(false);}},[match.id]);
- useEffect(()=>{void load();const t=window.setInterval(()=>void load(),5000);return()=>window.clearInterval(t);},[load]);
+ useEffect(()=>{void load();},[load]);
+ useVisiblePolling(load,10000);
  const oddsFor=(pick:'A'|'B'|'DRAW',s:'BACK'|'LAY')=>{if(!market)return 0;const k=pick==='A'?'a':pick==='B'?'b':'draw';return Number((market as any)[s==='BACK'?`back_odds_${k}`:`lay_odds_${k}`]||0);};
  const openBet=(pick:'A'|'B'|'DRAW',s:'BACK'|'LAY')=>{setSelection(pick);setSide(s);setAmount('');setMessage('');};
  const place=async()=>{if(!selection||!side||!/^\d+(?:\.\d{1,2})?$/.test(amount)||Number(amount)<=0){setMessage('Enter a valid stake amount.');return;}
@@ -30,7 +32,8 @@ const LiveBetCard:React.FC<{match:Match}>=({match})=>{
 export const FootballLiveScores:React.FC=()=>{
  const [matches,setMatches]=useState<Match[]>([]),[loading,setLoading]=useState(true);
  const load=useCallback(async()=>{try{const r=await ApiClient.getFootballMatches();setMatches(r.matches||[]);}finally{setLoading(false);}},[]);
- useEffect(()=>{void load().catch(()=>setLoading(false));const timer=window.setInterval(()=>void load().catch(()=>{}),5000);return()=>window.clearInterval(timer);},[load]);
+ useEffect(()=>{void load().catch(()=>setLoading(false));},[load]);
+ useVisiblePolling(load,15000);
  const live=matches.filter(m=>m.status==='LIVE'),upcoming=matches.filter(m=>m.status==='UPCOMING'),completed=matches.filter(m=>m.status==='COMPLETED');
  const card=(m:Match)=><article key={m.id} className="rounded-xl border border-zinc-800 bg-zinc-900 p-3"><div className="mb-2 flex justify-between text-[9px] text-zinc-400"><span>{m.matchDate} · {m.startTime} IST</span><span>{m.status}</span></div><div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-center"><span className="text-xs font-bold">{m.teamA}</span><strong className="text-xl tabular-nums">{m.teamAScore} - {m.teamBScore}</strong><span className="text-xs font-bold">{m.teamB}</span></div><p className="mt-2 text-center text-[9px] text-zinc-500">{m.durationMinutes} minute match</p></article>;
  return <div className="w-full min-w-0 space-y-3 px-3 py-3 pb-6 text-zinc-100"><div className="flex items-center justify-between"><div className="flex items-center gap-2"><Trophy className="h-5 w-5 text-emerald-300"/><h1 className="text-sm font-black text-emerald-200">Football</h1></div><button onClick={()=>void load()} className="rounded-lg border border-zinc-700 p-2"><RefreshCw className="h-4 w-4"/></button></div>{loading&&<p className="text-xs text-zinc-500">Loading matches…</p>}<section className="space-y-2"><h2 className="text-xs font-black text-rose-300">LIVE MATCHES</h2>{live.length?live.map(m=><LiveBetCard key={m.id} match={m}/>):<p className="text-xs text-zinc-500">No live matches.</p>}</section><section className="space-y-2"><h2 className="text-xs font-black text-amber-200">UPCOMING MATCHES</h2>{upcoming.length?upcoming.map(card):<p className="text-xs text-zinc-500">No upcoming matches.</p>}</section><section className="space-y-2"><h2 className="text-xs font-black text-zinc-400">RESULTS</h2>{completed.slice(0,10).map(card)}</section></div>;
