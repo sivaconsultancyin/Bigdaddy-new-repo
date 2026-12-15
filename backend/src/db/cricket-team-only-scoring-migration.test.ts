@@ -8,7 +8,8 @@ const admin=await readFile(resolve(process.cwd(),'frontend/src/components/owner/
 const routes=await readFile(resolve(process.cwd(),'backend/src/cricket/cricket.routes.ts'),'utf8');
 
 test('Cricket Admin UI only exposes team selection, runs and out',()=>{
-  assert.doesNotMatch(admin,/Squad|Playing XI|Select striker|Select bowler|non-striker|Who got out/i);
+  assert.doesNotMatch(admin,/\bSquad\b|Playing XI|Select striker|Select bowler|non-striker|Who got out/i);
+  assert.doesNotMatch(admin,/teamASquad|teamBSquad|newBatter|dismissedBatter|striker|bowler/i);
   assert.match(admin,/\[0,1,2,3,4,5,6\]/);
   assert.match(admin,/>OUT</);
   assert.match(admin,/Batting Team/);
