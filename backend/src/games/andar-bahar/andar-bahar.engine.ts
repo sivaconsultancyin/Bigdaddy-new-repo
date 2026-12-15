@@ -612,9 +612,9 @@ export class AndarBaharEngine {
       this.userBetsMap.set(params.userId, existing);
     }
 
+    // The atomic game_bets rows are the durable bet source of truth. Recovery
+    // rebuilds round totals from those rows; no second round snapshot write is needed.
     // Broadcast community bet placed event
-    await this.persistDurableRound('WAITING',true);
-
     this.emit('andar_bahar:bet_placed', {
       roundId: this.currentRound.id,
       bets: createdBets,

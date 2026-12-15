@@ -484,8 +484,8 @@ export class DiceEngine {
       this.userBetsMap.set(params.userId, existing);
     }
 
-    await this.persistDurableRound('WAITING',true);
-
+    // The atomic game_bets rows are the durable bet source of truth. Recovery
+    // rebuilds round totals from those rows, so a second round snapshot write is unnecessary.
     this.emit('dice:bet_placed', {
       roundId: this.currentRound.id,
       bets: createdBets,

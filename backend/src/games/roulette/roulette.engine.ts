@@ -696,7 +696,7 @@ export class RouletteEngine {
     const currentRoundTotal = toPaise(this.currentRound.totalBetAmount) + totalBetBigInt;
     this.currentRound.totalBetAmount = fromPaise(currentRoundTotal);
     this.currentRound.totalBetsCount = this.currentBets.size;
-    await this.persistDurableRound('WAITING',true);
+    // Durable game_bets rows are authoritative; recovery rebuilds these totals.
 
     // Broadcast bet placement to all connected multiplayer clients
     this.emit('roulette:bet_placed', {
