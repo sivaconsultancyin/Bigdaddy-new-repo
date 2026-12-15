@@ -431,8 +431,8 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             color: (item?.result?.color ?? item?.color ?? 'green') as 'red' | 'black' | 'green',
             timestamp: item?.timestamp,
           }))
-        : [];
-      const bets: RouletteBetFeedItem[] = Array.isArray(data.allBets)
+        : null;
+      const bets: RouletteBetFeedItem[] | null = Array.isArray(data.allBets)
         ? data.allBets.map((b: any) => ({
             id: String(b.id),
             username: b.username || 'Player',
@@ -440,11 +440,11 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             amount: String(b.amount),
             numbers: Array.isArray(b.numbers) ? b.numbers : undefined,
           }))
-        : [];
+        : null;
 
       setRouletteRound(round);
-      setRouletteHistory(history);
-      setRouletteLiveBets(bets);
+      if (history) setRouletteHistory(history);
+      if (bets) setRouletteLiveBets(bets);
 
       if (round.status === 'RESULT' && round.id && emittedRouletteResultRef.current !== round.id) {
         emittedRouletteResultRef.current = round.id;
