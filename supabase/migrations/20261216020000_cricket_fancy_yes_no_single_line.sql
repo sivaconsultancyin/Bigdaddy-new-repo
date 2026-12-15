@@ -24,8 +24,8 @@ BEGIN
  VALUES(p_match_id,2,2,FALSE,p_actor_id,NOW(),'MANUAL_ADMIN') ON CONFLICT(match_id) DO NOTHING;
  prefix:=CASE p_market_type WHEN 'FANCY_6_OVERS' THEN 'fancy_6_' WHEN 'FANCY_10_OVERS' THEN 'fancy_10_' WHEN 'FANCY_15_OVERS' THEN 'fancy_15_' ELSE 'fancy_20_' END;
  EXECUTE format('UPDATE public.cricket_betting_markets SET fancy_innings=$1,%I=$2,%I=$3,%I=$4,%I=$5,%I=$6,%I=$7,updated_by=$8,updated_at=NOW() WHERE match_id=$9 RETURNING *',
- prefix||'score_line',prefix||'yes_back_odds',prefix||'yes_lay_odds',prefix||'no_back_odds',prefix||'no_lay_odds',prefix||'betting_open',prefix||'yes_score')
- INTO v_market USING p_innings,p_score_line,p_yes_odds,p_yes_odds,p_no_odds,p_no_odds,p_betting_open,p_score_line,p_match_id;
+ prefix||'score_line',prefix||'yes_back_odds',prefix||'yes_lay_odds',prefix||'no_back_odds',prefix||'no_lay_odds',prefix||'betting_open')
+ INTO v_market USING p_innings,p_score_line,p_yes_odds,p_yes_odds,p_no_odds,p_no_odds,p_betting_open,p_actor_id,p_match_id;
  RETURN jsonb_build_object('market',to_jsonb(v_market),'marketType',p_market_type);
 END $$;
 
