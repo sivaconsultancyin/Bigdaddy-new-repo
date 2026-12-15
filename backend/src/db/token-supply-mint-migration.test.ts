@@ -49,7 +49,7 @@ test('one-trillion token supply migration mints only to Treasury and preserves p
         ('wallet-system-treasury',NULL,'TREASURY',9992740000.00,0),
         ('player-one','player-one','PLAYER',671470.50,0),
         ('referral-pool',NULL,'REFERRAL_POOL',995100.60,823.40),
-        ('other-system-wallet',NULL,'ADMIN',5593429.50,0);
+        ('other-system-wallet',NULL,'ADMIN',5592605.50,0);
     `);
 
     const migration = await readFile(resolve(process.cwd(), 'supabase/migrations/20261216030000_mint_token_supply_to_one_trillion.sql'), 'utf8');
