@@ -54,7 +54,7 @@ export const CricketVirtualTokenAdmin:React.FC=()=>{
  const settle=async(outcome:'A'|'B'|'VOID')=>{
   if(!selected)return;
   if(marketType==='TOSS'&&!selected.tossWinner){setMessage('Toss result first update cheyyali');return;}
-  if(selected.status!=='COMPLETED'&&selected.status!=='ABANDONED'){setMessage('Match complete ayyaka market settle cheyyali');return;}
+  if(marketType!=='TOSS'&&selected.status!=='COMPLETED'&&selected.status!=='ABANDONED'){setMessage('Match complete ayyaka market settle cheyyali');return;}
   const expected=marketType==='TOSS'?(selected.tossWinner===selected.teamA?'A':'B'):outcome;
   if(marketType==='TOSS'&&outcome!=='VOID'&&outcome!==expected){setMessage('Toss result recorded winner tho match avvali');return;}
   if(!window.confirm((isFancy?fancyLabels[marketType]:marketType)+' open bets settle cheyyala?'))return;
