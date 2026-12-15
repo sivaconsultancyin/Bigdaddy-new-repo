@@ -834,7 +834,7 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
 
     pollAllTables();
-    const timer = window.setInterval(() => pollAllTables(false), 1000);
+    const timer = window.setInterval(pollAllTables, 1000);
     return () => {
       mounted = false;
       window.clearInterval(timer);
