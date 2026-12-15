@@ -1,3 +1,4 @@
+import { useActiveRealtimeGame } from '../../hooks/useActiveRealtimeGame';
 import { formatINR } from '../../../../shared/src/utils/money';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import confetti from 'canvas-confetti';
@@ -40,6 +41,7 @@ const CHIP_DENOMINATIONS = [
 ];
 
 export const DragonTigerGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobby }) => {
+  useActiveRealtimeGame('dragon_tiger');
   const { user, refreshWallet } = useAuth();
   const {
     dragonTigerRound: polledRound,
