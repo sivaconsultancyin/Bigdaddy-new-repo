@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useVisiblePolling } from '../../hooks/useVisiblePolling';
 import { ApiClient } from '../../api/client';
 import { Radio, RefreshCw } from 'lucide-react';
 import { CricketVirtualTokenBetting } from './CricketVirtualTokenBetting';
@@ -20,9 +21,8 @@ export const CricketLiveScores:React.FC = () => {
 
   const load = async () => {
     try {
-      const [data, schedule] = await Promise.all([ApiClient.getCricketMatches(), ApiClient.getCricketFixtures('2027-01')]);
+      const data = await ApiClient.getCricketMatches();
       setMatches(data.matches||[]);
-      setFixtures(schedule.fixtures||[]);
     } catch {
       // Keep the last successful snapshot visible during a temporary network failure.
     } finally {
@@ -31,26 +31,26 @@ export const CricketLiveScores:React.FC = () => {
   };
 
   useEffect(() => {
-    void load();
-    const timer = window.setInterval(() => void load(),7000);
-    return () => window.clearInterval(timer);
+    void ApiClient.getCricketFixtures('2027-01')
+      .then((schedule) => setFixtures(schedule.fixtures||[]))
+      .catch(() => undefined);
   }, []);
 
-  useEffect(() => {
+  useEffect(() => { void load(); }, []);
+  useVisiblePolling(load, 15000);
+
+  const loadDetails = async () => {
     if (!selectedId) { setDeliveries([]); return; }
-    let active = true;
-    const loadDetails = async () => {
-      try {
-        const data:any = await ApiClient.getCricketMatch(selectedId);
-        if (active) setDeliveries(data.deliveries||[]);
-      } catch {
-        if (active) setDeliveries([]);
-      }
-    };
-    void loadDetails();
-    const timer = window.setInterval(() => void loadDetails(),7000);
-    return () => { active=false; window.clearInterval(timer); };
-  },[selectedId]);
+    try {
+      const data:any = await ApiClient.getCricketMatch(selectedId);
+      setDeliveries(data.deliveries||[]);
+    } catch {
+      setDeliveries([]);
+    }
+  };
+
+  useEffect(() => { void loadDetails(); }, [selectedId]);
+  useVisiblePolling(loadDetails, 15000, Boolean(selectedId));
 
   const batting = deliveries.reduce((acc:any,d:any) => {
     const key=d.batter||'Unknown';
@@ -77,7 +77,7 @@ export const CricketLiveScores:React.FC = () => {
   const dateLabel=(value:string)=>value?new Date(value+'T00:00:00').toLocaleDateString('en-IN',{day:'2-digit',month:'short'}):'';
   const timeLabel=(f:any)=>f.startTime?String(f.startTime).slice(0,5)+' '+(f.timeZone==='Asia/Kolkata'?'IST':f.timeZone==='Africa/Johannesburg'?'SAST':f.timeZone):'Time TBC';
 
-  return <><CricketVirtualTokenBetting/><section className="rounded-2xl border border-emerald-500/25 bg-zinc-950 p-3.5 shadow-xl">
+  return <><CricketVirtualTokenBetting matches={matches}/><section className="rounded-2xl border border-emerald-500/25 bg-zinc-950 p-3.5 shadow-xl">
     <div className="mb-3 flex items-center justify-between border-b border-zinc-800 pb-2">
       <div className="flex items-center gap-2">
         <Radio className="h-4 w-4 text-emerald-400"/>
