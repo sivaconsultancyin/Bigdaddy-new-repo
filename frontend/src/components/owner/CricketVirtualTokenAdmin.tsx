@@ -6,7 +6,8 @@ type Odds={backA:string;layA:string;backB:string;layB:string;open:boolean};
 type Fancy={yes:string;no:string;open:boolean};
 const blank=():Odds=>({backA:'2.00',layA:'2.02',backB:'2.00',layB:'2.02',open:false});
 const fancyBlank=():Fancy=>({yes:'2.00',no:'2.00',open:false});
-const fancyKeys:MarketKey[]=['FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS'];\nconst isFancyMarket=(key:MarketKey):key is 'FANCY_6_OVERS'|'FANCY_10_OVERS'|'FANCY_15_OVERS'|'FANCY_20_OVERS'=>fancyKeys.includes(key);
+const fancyKeys:MarketKey[]=['FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS'];
+const isFancyMarket=(key:MarketKey):key is 'FANCY_6_OVERS'|'FANCY_10_OVERS'|'FANCY_15_OVERS'|'FANCY_20_OVERS'=>fancyKeys.includes(key);
 const fancyLabels:Record<string,string>={FANCY_6_OVERS:'6 Overs',FANCY_10_OVERS:'10 Overs',FANCY_15_OVERS:'15 Overs',FANCY_20_OVERS:'20 Overs'};
 export const CricketVirtualTokenAdmin:React.FC=()=>{
  const [matches,setMatches]=useState<any[]>([]),[matchId,setMatchId]=useState('');
