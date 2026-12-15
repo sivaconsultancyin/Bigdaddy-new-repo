@@ -84,63 +84,63 @@ export function attachRealtimeWebSocketServer(
 
   });
 
-  // Subscribe to all 5 continuous multiplayer engines so every connected player receives identical round transitions simultaneously
+  // Send full bet/history snapshots only when those collections change or a round completes.
+  // Ordinary animation/state events carry only the compact round state.
+  const isSnapshotEvent = (event: string) =>
+    event.endsWith(':round_betting') || event.endsWith(':round_result') || event.endsWith(':bet_placed');
+
   const unsubscribers = [
     aviatorEngine.subscribe((event) => {
       const now = Date.now();
       const isRunningTick = event === 'aviator:round_state' && aviatorEngine.getPublicRoundState().status === 'RUNNING';
-      // 4 updates/second are sufficient; the client interpolates the multiplier locally.
+      // The client interpolates the multiplier locally; cap authoritative ticks at 4/sec.
       if (isRunningTick && now - lastAviatorTickBroadcastAt < 250) return;
       if (isRunningTick) lastAviatorTickBroadcastAt = now;
-      const includeHistory = !isRunningTick;
+      const includeBets = !isRunningTick && (event !== 'aviator:round_state' || aviatorEngine.getPublicRoundState().status !== 'RUNNING');
       broadcast('aviator', {
         type: 'aviator:update',
         event,
         serverTime: now,
         round: aviatorEngine.getPublicRoundState(),
-        ...(!isRunningTick ? { bets: toPublicBets(aviatorEngine.getCurrentRoundBets()).slice(-50) } : {}),
-        ...(includeHistory ? { history: aviatorEngine.getHistory().slice(0, 20) } : {}),
+        ...(includeBets ? { bets: toPublicBets(aviatorEngine.getCurrentRoundBets()).slice(-50) } : {}),
+        ...(!isRunningTick && event === 'aviator:round_state' ? { history: aviatorEngine.getHistory().slice(0, 20) } : {}),
       });
     }),
     rouletteEngine.subscribe((event) => {
+      const includeCollections = isSnapshotEvent(event);
       broadcast('roulette', {
-        type: 'roulette:update',
-        event,
-        serverTime: Date.now(),
+        type: 'roulette:update', event, serverTime: Date.now(),
         round: rouletteEngine.getPublicRoundState(),
-        allBets: toPublicBets(rouletteEngine.getCurrentRoundBets()).slice(-50),
-        history: rouletteEngine.getHistory().slice(0, 20),
+        ...(includeCollections ? { allBets: toPublicBets(rouletteEngine.getCurrentRoundBets()).slice(-50) } : {}),
+        ...(event.endsWith(':round_betting') || event.endsWith(':round_result') ? { history: rouletteEngine.getHistory().slice(0, 20) } : {}),
       });
     }),
     diceEngine.subscribe((event) => {
+      const includeCollections = isSnapshotEvent(event);
       broadcast('dice', {
-        type: 'dice:update',
-        event,
-        serverTime: Date.now(),
+        type: 'dice:update', event, serverTime: Date.now(),
         round: diceEngine.getPublicRoundState(),
-        allBets: toPublicBets(diceEngine.getCurrentRoundBets()).slice(-50),
-        history: diceEngine.getHistory().slice(0, 20),
-        serverSeedHash: diceEngine.getServerSeedHash(),
+        ...(includeCollections ? { allBets: toPublicBets(diceEngine.getCurrentRoundBets()).slice(-50) } : {}),
+        ...(event.endsWith(':round_betting') || event.endsWith(':round_result') ? { history: diceEngine.getHistory().slice(0, 20) } : {}),
+        ...(event.endsWith(':round_betting') ? { serverSeedHash: diceEngine.getServerSeedHash() } : {}),
       });
     }),
     dragonTigerEngine.subscribe((event) => {
+      const includeCollections = isSnapshotEvent(event);
       broadcast('dragon_tiger', {
-        type: 'dragon_tiger:update',
-        event,
-        serverTime: Date.now(),
+        type: 'dragon_tiger:update', event, serverTime: Date.now(),
         round: dragonTigerEngine.getPublicRoundState(),
-        allBets: toPublicBets(dragonTigerEngine.getCurrentRoundBets()).slice(-50),
-        history: dragonTigerEngine.getHistory().slice(0, 20),
+        ...(includeCollections ? { allBets: toPublicBets(dragonTigerEngine.getCurrentRoundBets()).slice(-50) } : {}),
+        ...(event.endsWith(':round_betting') || event.endsWith(':round_result') ? { history: dragonTigerEngine.getHistory().slice(0, 20) } : {}),
       });
     }),
     andarBaharEngine.subscribe((event) => {
+      const includeCollections = isSnapshotEvent(event);
       broadcast('andar_bahar', {
-        type: 'andar_bahar:update',
-        event,
-        serverTime: Date.now(),
+        type: 'andar_bahar:update', event, serverTime: Date.now(),
         round: andarBaharEngine.getPublicRoundState(),
-        allBets: toPublicBets(andarBaharEngine.getCurrentRoundBets()).slice(-50),
-        history: andarBaharEngine.getHistory().slice(0, 20),
+        ...(includeCollections ? { allBets: toPublicBets(andarBaharEngine.getCurrentRoundBets()).slice(-50) } : {}),
+        ...(event.endsWith(':round_betting') || event.endsWith(':round_result') ? { history: andarBaharEngine.getHistory().slice(0, 20) } : {}),
       });
     }),
   ];
