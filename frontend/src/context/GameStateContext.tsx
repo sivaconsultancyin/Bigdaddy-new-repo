@@ -394,19 +394,25 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setRealtimeStaleEventCount((c) => c + 1);
       }
 
-      const cashedOutCount = bets.filter((b: any) => b.status === 'WON' || b.status === 'CASHED_OUT').length;
-      if (cashedOutCount > prevAviatorCashedCountRef.current && userRef.current) {
-        void refreshWallet();
+      // High-frequency multiplier ticks intentionally omit the unchanged bet list.
+      // Only recalculate cash-out wallet refreshes when a bet snapshot is present.
+      if (Array.isArray(data.bets)) {
+        const cashedOutCount = bets.filter((b: any) => b.status === 'WON' || b.status === 'CASHED_OUT').length;
+        if (cashedOutCount > prevAviatorCashedCountRef.current && userRef.current) {
+          void refreshWallet();
+        }
+        prevAviatorCashedCountRef.current = mappedRound.status === 'WAITING' ? 0 : cashedOutCount;
       }
-      prevAviatorCashedCountRef.current = mappedRound.status === 'WAITING' ? 0 : cashedOutCount;
 
       if (incomingHistory) {
         setRecentHistory(incomingHistory.slice(0, 20));
       }
-      setLastEvent({
-        event: 'production:crash_state',
-        data: { round: mappedRound, bets, history: incomingHistory ?? [] },
-      });
+      if (Array.isArray(data.bets) || incomingHistory) {
+        setLastEvent({
+          event: 'production:crash_state',
+          data: { round: mappedRound, bets, history: incomingHistory ?? [] },
+        });
+      }
     },
     [getServerNow, notifyWalletSettlement, refreshWallet, updateServerClockOffset]
   );
