@@ -1,3 +1,4 @@
+import { getActiveRealtimeGame } from '../hooks/useActiveRealtimeGame';
 import React, { createContext, useContext, useEffect, useState, useRef, useCallback } from 'react';
 import { useAuth } from './AuthContext';
 import { ApiClient } from '../api/client';
@@ -211,7 +212,7 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [serverClockOffsetMs, setServerClockOffsetMs] = useState(0);
   const serverClockOffsetRef = useRef(0);
   const wsConnectedRef = useRef(false);
-  const activeRealtimeGameRef = useRef<'aviator' | 'roulette' | 'dice' | 'dragon_tiger' | 'andar_bahar' | null>(null);
+  const activeRealtimeGameRef = useRef(getActiveRealtimeGame());
   const lastWsMessageAtRef = useRef(0);
 
   const [multiplier, setMultiplier] = useState<number>(1.0);
@@ -568,6 +569,7 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         reconnectAttempt = 0;
         setIsConnected(true);
         setIsRealtimeConnected(true);
+        activeRealtimeGameRef.current = getActiveRealtimeGame();
         if (activeRealtimeGameRef.current) {
           socket?.send(JSON.stringify({ type: 'subscribe', game: activeRealtimeGameRef.current }));
         }
@@ -653,7 +655,6 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     return () => {
       window.removeEventListener('bigdaddy:active-realtime-game', onActiveGameChange);
-      window.removeEventListener('bigdaddy:active-realtime-game', onActiveGameChange);
       active = false;
       wsConnectedRef.current = false;
       clearTimers();
@@ -724,7 +725,7 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     let inFlight = false;
 
     const pollAviator = async (force = false) => {
-      if (inFlight || !mounted) return;
+      if (inFlight || !mounted || activeRealtimeGameRef.current !== 'aviator') return;
       if (!force && wsConnectedRef.current && Date.now() - lastWsMessageAtRef.current < 3000) {
         return;
       }
@@ -746,7 +747,7 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
     };
 
-    void pollAviator(true);
+    void pollAviator(false);
     const timer = window.setInterval(() => void pollAviator(false), 250);
     return () => {
       mounted = false;
@@ -822,17 +823,17 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
     };
 
-    const pollAllTables = (force = false) => {
-      if (!force && wsConnectedRef.current && Date.now() - lastWsMessageAtRef.current < 3000) {
-        return;
+    const pollAllTables = () => {
+      if (wsConnectedRef.current && Date.now() - lastWsMessageAtRef.current < 3000) return;
+      switch (activeRealtimeGameRef.current) {
+        case 'roulette': void pollRoulette(); break;
+        case 'dice': void pollDice(); break;
+        case 'dragon_tiger': void pollDragonTiger(); break;
+        case 'andar_bahar': void pollAndarBahar(); break;
       }
-      void pollRoulette();
-      void pollDice();
-      void pollDragonTiger();
-      void pollAndarBahar();
     };
 
-    pollAllTables(true);
+    pollAllTables();
     const timer = window.setInterval(() => pollAllTables(false), 1000);
     return () => {
       mounted = false;
