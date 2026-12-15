@@ -79,6 +79,7 @@ DECLARE
  v_innings SMALLINT;
  v_score NUMERIC(10,2);
  v_legal_balls INTEGER;
+ v_delivery_count INTEGER;
  v_innings_finished BOOLEAN;
  v_outcome TEXT;
  v_result JSONB;
@@ -98,19 +99,24 @@ BEGIN
   v_innings:=v_market.fancy_innings;
   IF NOT (to_jsonb(v_market)->>(v_prefix||'betting_open'))::BOOLEAN THEN RAISE EXCEPTION 'CRICKET_BETTING_CLOSED'; END IF;
   IF (to_jsonb(v_market)->>(v_prefix||'score_line')) IS NULL THEN RAISE EXCEPTION 'CRICKET_FANCY_SCORE_LINE_NOT_SET'; END IF;
-  SELECT COALESCE(SUM(total_runs),0),COUNT(*) FILTER (WHERE legal_ball)
-    INTO v_score,v_legal_balls
+  SELECT COALESCE(SUM(total_runs),0),COUNT(*) FILTER (WHERE legal_ball),COUNT(*)
+    INTO v_score,v_legal_balls,v_delivery_count
     FROM public.cricket_deliveries
    WHERE match_id=p_match_id AND innings=v_innings AND over_number<v_overs;
   v_innings_finished:=(v_match.current_innings>v_innings)
     OR v_match.status IN ('COMPLETED','ABANDONED')
     OR (v_match.current_innings=v_innings AND v_match.wickets>=10);
-  IF v_legal_balls<v_overs*6 AND NOT v_innings_finished THEN
-    RAISE EXCEPTION 'CRICKET_FANCY_OVER_NOT_COMPLETED';
-  END IF;
-  IF v_score>(to_jsonb(v_market)->>(v_prefix||'score_line'))::NUMERIC THEN v_outcome:='A';
-  ELSIF v_score<(to_jsonb(v_market)->>(v_prefix||'score_line'))::NUMERIC THEN v_outcome:='B';
-  ELSE v_outcome:='VOID';
+  IF v_delivery_count=0 AND v_match.status IN ('COMPLETED','ABANDONED') THEN
+    -- The selected innings never began; do not treat a missing innings as a 0 score.
+    v_outcome:='VOID';
+  ELSE
+    IF v_legal_balls<v_overs*6 AND NOT v_innings_finished THEN
+      RAISE EXCEPTION 'CRICKET_FANCY_OVER_NOT_COMPLETED';
+    END IF;
+    IF v_score>(to_jsonb(v_market)->>(v_prefix||'score_line'))::NUMERIC THEN v_outcome:='A';
+    ELSIF v_score<(to_jsonb(v_market)->>(v_prefix||'score_line'))::NUMERIC THEN v_outcome:='B';
+    ELSE v_outcome:='VOID';
+    END IF;
   END IF;
  ELSE
   v_outcome:=p_outcome;
