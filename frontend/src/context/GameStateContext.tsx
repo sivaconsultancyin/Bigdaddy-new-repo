@@ -211,6 +211,7 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [serverClockOffsetMs, setServerClockOffsetMs] = useState(0);
   const serverClockOffsetRef = useRef(0);
   const wsConnectedRef = useRef(false);
+  const activeRealtimeGameRef = useRef<'aviator' | 'roulette' | 'dice' | 'dragon_tiger' | 'andar_bahar' | null>(null);
   const lastWsMessageAtRef = useRef(0);
 
   const [multiplier, setMultiplier] = useState<number>(1.0);
@@ -567,6 +568,9 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         reconnectAttempt = 0;
         setIsConnected(true);
         setIsRealtimeConnected(true);
+        if (activeRealtimeGameRef.current) {
+          socket?.send(JSON.stringify({ type: 'subscribe', game: activeRealtimeGameRef.current }));
+        }
 
         pingTimer = window.setInterval(() => {
           if (socket && socket.readyState === WebSocket.OPEN) {
@@ -635,6 +639,7 @@ export const GameStateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     connect();
 
     return () => {
+      window.removeEventListener('bigdaddy:active-realtime-game', onActiveGameChange);
       active = false;
       wsConnectedRef.current = false;
       clearTimers();
