@@ -185,67 +185,51 @@ cricketRouter.post('/matches', authenticateJWT, requireRole(UserRole.OWNER, User
   const format=String(body.format||'').toUpperCase(), matchCategory=String(body.matchCategory||'INTERNATIONAL').toUpperCase(), tournament=String(body.tournament||'').trim();
   const venue=String(body.venue||'').trim(), matchDate=String(body.matchDate||''), startTime=String(body.startTime||'');
   const oversLimit=Number(body.oversLimit);
-  const squadA=Array.isArray(body.teamASquad)?body.teamASquad.map((v:any)=>String(v).trim()):[];
-  const squadB=Array.isArray(body.teamBSquad)?body.teamBSquad.map((v:any)=>String(v).trim()):[];
   const validDate=/^\d{4}-\d{2}-\d{2}$/.test(matchDate)&&!Number.isNaN(Date.parse(matchDate+'T00:00:00Z'));
   const validTime=/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(startTime);
   const scheduledAt=new Date(matchDate+'T'+startTime+':00+05:30');
   const isUpcoming=Number.isFinite(scheduledAt.getTime())&&scheduledAt.getTime()>Date.now();
-  const validSquad=(s:string[])=>s.length>=10&&s.length<=25&&s.every(v=>v.length>0&&v.length<=80)&&new Set(s.map(v=>v.toLowerCase())).size===s.length;
   if(!teamA||!teamB||teamA.length>80||teamB.length>80||teamA.toLowerCase()===teamB.toLowerCase()||
     !['T20','ODI','LEAGUE'].includes(format)||!['INTERNATIONAL','DOMESTIC'].includes(matchCategory)||tournament.length>120||venue.length>160||!validDate||!validTime||!isUpcoming||
-    !Number.isInteger(oversLimit)||oversLimit<1||oversLimit>50||(format==='T20'&&oversLimit!==20)||(format==='ODI'&&oversLimit!==50)||
-    !validSquad(squadA)||!validSquad(squadB)) {
-    return res.status(400).json({error:'INVALID_CRICKET_MATCH',message:'Need future match details and 10–25 unique squad members for each team. Playing XI is selected when the match goes LIVE.'});
+    !Number.isInteger(oversLimit)||oversLimit<1||oversLimit>50||(format==='T20'&&oversLimit!==20)||(format==='ODI'&&oversLimit!==50)) {
+    return res.status(400).json({error:'INVALID_CRICKET_MATCH',message:'Need valid future match details, two different teams and overs limit. Player squads are not required.'});
   }
   try {
     const id = randomUUID();
     const rows = await supabaseRequest<any[]>('POST', 'cricket_matches?select=*', {
       id, tournament, format, match_category:matchCategory, team_a: teamA, team_b: teamB, venue, match_date:matchDate, start_time:startTime, overs_limit:oversLimit,
-      team_a_squad:squadA, team_b_squad:squadB, team_a_players:[], team_b_players:[],
+      team_a_squad:[], team_b_squad:[], team_a_players:[], team_b_players:[],
       status: 'SCHEDULED', current_innings: 1, runs: 0, wickets: 0,
       legal_balls: 0, extras: 0, created_by: req.user!.id, updated_by: req.user!.id,
     }, 'return=representation');
     db.logAudit({ actorId:req.user!.id, actorUsername:req.user!.username, actorRole:req.user!.role,
-      action:'CRICKET_MATCH_CREATED', targetType:'CRICKET_MATCH', targetId:id, details:{teamA,teamB,format,matchCategory,tournament,venue,matchDate,startTime,oversLimit,squadA:squadA.length,squadB:squadB.length} });
+      action:'CRICKET_MATCH_CREATED', targetType:'CRICKET_MATCH', targetId:id, details:{teamA,teamB,format,matchCategory,tournament,venue,matchDate,startTime,oversLimit} });
     return res.status(201).json({ match: publicMatch(rows[0]) });
   } catch (error: any) {
     return res.status(503).json({ error: error.message || 'CRICKET_MATCH_CREATE_FAILED' });
   }
 });
 cricketRouter.post('/matches/:matchId/deliveries', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (req: AuthenticatedRequest, res) => {
-  const body = req.body || {};
-  const batterRuns = Number(body.batterRuns);
-  const extras = Number(body.extras ?? 0);
-  const extraType = String(body.extraType || 'NONE').toUpperCase();
-  const wicketType = String(body.wicketType || '');
-  if (!Number.isInteger(batterRuns) || !Number.isInteger(extras) || !Number.isInteger(body.isWicket ? 1 : 0)) {
-    return res.status(400).json({ error: 'INVALID_DELIVERY_INPUT' });
-  }
+  const body=req.body||{};
+  const batterRuns=Number(body.batterRuns);
+  const isWicket=Boolean(body.isWicket);
+  if(!Number.isInteger(batterRuns)||batterRuns<0||batterRuns>6||Number(body.extras??0)!==0||String(body.extraType||'NONE').toUpperCase()!=='NONE')
+    return res.status(400).json({error:'INVALID_CRICKET_SCORE_INPUT'});
   try {
     const matchId=encodeURIComponent(String(req.params.matchId));
-    const matches=await supabaseRequest<any[]>('GET','cricket_matches?select=id,team_a,team_b,team_a_players,team_b_players,batting_team,bowling_team,status&id=eq.'+matchId+'&limit=1');
-    const match=matches?.[0];
-    if(!match)return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
-    const battingPlayers=match.batting_team===match.team_a?(match.team_a_players||[]):(match.team_b_players||[]);
-    const bowlingPlayers=match.bowling_team===match.team_a?(match.team_a_players||[]):(match.team_b_players||[]);
-    const batter=String(body.batter||'').trim(), bowler=String(body.bowler||'').trim();
-    const replacement=String(body.newBatter||'').trim();
-    if(!battingPlayers.includes(batter)||!bowlingPlayers.includes(bowler)||(body.isWicket&&replacement&&!battingPlayers.includes(replacement)))return res.status(400).json({error:'CRICKET_PLAYER_NOT_IN_ACTIVE_XI'});
-    const result = await supabaseRequest<any>('POST', 'rpc/cricket_record_delivery', {
-      p_match_id: String(req.params.matchId), p_actor_id: req.user!.id,
-      p_batter: String(body.batter || ''), p_bowler: String(body.bowler || ''),
-      p_batter_runs: batterRuns, p_extras: extras, p_extra_type: extraType,
-      p_is_wicket: Boolean(body.isWicket), p_wicket_type: wicketType,
-      p_new_batter: Boolean(body.isWicket) ? String(body.newBatter || '') : '',
-      p_dismissed_batter: Boolean(body.isWicket) ? String(body.dismissedBatter || body.batter || '') : '',
+    const matches=await supabaseRequest<any[]>('GET','cricket_matches?select=id,status&id=eq.'+matchId+'&limit=1');
+    if(!matches?.[0])return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
+    const result=await supabaseRequest<any>('POST','rpc/cricket_record_delivery',{
+      p_match_id:String(req.params.matchId),p_actor_id:req.user!.id,p_batter:'',p_bowler:'',
+      p_batter_runs:batterRuns,p_extras:0,p_extra_type:'NONE',p_is_wicket:isWicket,
+      p_wicket_type:isWicket?'WICKET':'',p_new_batter:'',p_dismissed_batter:''
     });
-    db.logAudit({ actorId:req.user!.id, actorUsername:req.user!.username, actorRole:req.user!.role,
-      action:'CRICKET_DELIVERY_RECORDED', targetType:'CRICKET_MATCH', targetId:String(req.params.matchId),
-      details:{batterRuns,extras,extraType,isWicket:Boolean(body.isWicket),deliveryId:result?.delivery_id} });
-    return res.json({ match: publicMatch(result.match), deliveryId: result.delivery_id });
-  } catch (error: any) {
-    return res.status(400).json({ error: error.message || 'CRICKET_DELIVERY_FAILED' });
+    db.logAudit({actorId:req.user!.id,actorUsername:req.user!.username,actorRole:req.user!.role,
+      action:'CRICKET_DELIVERY_RECORDED',targetType:'CRICKET_MATCH',targetId:String(req.params.matchId),
+      details:{runs:batterRuns,isWicket,deliveryId:result?.delivery_id}});
+    return res.json({match:publicMatch(result.match),deliveryId:result.delivery_id});
+  } catch(error:any) {
+    return res.status(400).json({error:error.message||'CRICKET_DELIVERY_FAILED'});
   }
 });
 
@@ -271,73 +255,53 @@ cricketRouter.patch('/matches/:matchId/toss', authenticateJWT, requireRole(UserR
 });
 
 cricketRouter.patch('/matches/:matchId/status', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (req: AuthenticatedRequest, res) => {
-  const status = String(req.body?.status || '').toUpperCase();
-  if (!['LIVE','INNINGS_BREAK','COMPLETED','ABANDONED'].includes(status)) return res.status(400).json({ error: 'INVALID_CRICKET_MATCH_STATUS' });
-  try {
-    const matchId = encodeURIComponent(String(req.params.matchId));
-    const existingRows=await supabaseRequest<any[]>('GET','cricket_matches?select=*&id=eq.'+matchId+'&limit=1');
-    const existing=existingRows?.[0];
+  const status=String(req.body?.status||'').toUpperCase();
+  if(!['LIVE','INNINGS_BREAK','COMPLETED','ABANDONED'].includes(status))return res.status(400).json({error:'INVALID_CRICKET_MATCH_STATUS'});
+  try{
+    const matchId=encodeURIComponent(String(req.params.matchId));
+    const rowsNow=await supabaseRequest<any[]>('GET','cricket_matches?select=*&id=eq.'+matchId+'&limit=1');
+    const existing=rowsNow?.[0];
     if(!existing)return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
-    const currentInnings=Number(req.body?.currentInnings??existing.current_innings);
+    const currentInnings=Number(req.body?.currentInnings??existing.current_innings??1);
     if(!Number.isInteger(currentInnings)||currentInnings<1||currentInnings>2)return res.status(400).json({error:'INVALID_CRICKET_INNINGS'});
-    const startingSecondInnings=currentInnings===2&&(existing.status==='INNINGS_BREAK'||Number(existing.current_innings)===2);
-    // Resolve the two innings teams as a strict pair. Toss is the canonical
-    // source; persisted live team fields can be stale or accidentally identical
-    // on older matches, so never trust them independently.
-    const teamA=String(existing.team_a||'').trim();
-    const teamB=String(existing.team_b||'').trim();
-    const sameTeam=(left:any,right:string)=>String(left||'').trim().toLocaleLowerCase()===right.toLocaleLowerCase();
-    const tossWinner=String(existing.toss_winner||'').trim();
-    const tossDecision=String(existing.toss_decision||'').trim().toUpperCase();
-    const tossWinnerIsA=!!teamA&&sameTeam(tossWinner,teamA);
-    const tossWinnerIsB=!!teamB&&sameTeam(tossWinner,teamB);
-    const tossBattingTeam=(tossWinnerIsA||tossWinnerIsB)&&['BAT','BOWL'].includes(tossDecision)
-      ? (tossDecision==='BAT'?(tossWinnerIsA?teamA:teamB):(tossWinnerIsA?teamB:teamA))
-      : null;
-    const storedBatting=String(existing.batting_team||'').trim();
-    const storedBattingTeam=sameTeam(storedBatting,teamA)?teamA:sameTeam(storedBatting,teamB)?teamB:null;
-    const firstInningsBattingTeam=tossBattingTeam||storedBattingTeam;
-    const firstInningsBowlingTeam=firstInningsBattingTeam
-      ? (sameTeam(firstInningsBattingTeam,teamA)?teamB:teamA)
-      : null;
-    const battingTeam=startingSecondInnings?firstInningsBowlingTeam:firstInningsBattingTeam;
-    const bowlingTeam=startingSecondInnings?firstInningsBattingTeam:firstInningsBowlingTeam;
-    const squadA=existing.team_a_squad||existing.team_a_players||[];
-    const squadB=existing.team_b_squad||existing.team_b_players||[];
-    const teamAPlayers=Array.isArray(req.body?.teamAPlayers)?req.body.teamAPlayers.map((v:any)=>String(v).trim()):(existing.team_a_players||[]);
-    const teamBPlayers=Array.isArray(req.body?.teamBPlayers)?req.body.teamBPlayers.map((v:any)=>String(v).trim()):(existing.team_b_players||[]);
-    const validXI=(xi:string[],squad:string[])=>xi.length>=10&&xi.length<=25&&xi.every(v=>v&&v.length<=80&&squad.some((p:string)=>p.toLowerCase()===v.toLowerCase()))&&new Set(xi.map(v=>v.toLowerCase())).size===11;
-    if(status==='LIVE'){
-      // Both innings depend on the original toss and the exact Playing XIs
-      // persisted when the first innings began. Never infer missing match data.
-      if(!existing.toss_winner||!existing.toss_decision||!tossBattingTeam)return res.status(409).json({error:'CRICKET_TOSS_REQUIRED'});
-      if(!battingTeam||!bowlingTeam)return res.status(409).json({error:'CRICKET_INNINGS_TEAMS_NOT_SET'});
-      if(!validXI(teamAPlayers,squadA)||!validXI(teamBPlayers,squadB))return res.status(400).json({error:'CRICKET_PLAYING_XI_MUST_HAVE_10_TO_25_FROM_SQUAD'});
+    const teamA=String(existing.team_a||'').trim(),teamB=String(existing.team_b||'').trim();
+    const same=(a:string,b:string)=>a.trim().toLocaleLowerCase()===b.trim().toLocaleLowerCase();
+    const firstBat=String(existing.batting_team||'').trim();
+    const firstBowl=String(existing.bowling_team||'').trim();
+    const enteringSecond=currentInnings===2&&Number(existing.current_innings||1)<2;
+    let battingTeam=String(req.body?.battingTeam||existing.batting_team||'').trim();
+    let bowlingTeam=String(req.body?.bowlingTeam||existing.bowling_team||'').trim();
+    if(enteringSecond){
+      battingTeam=firstBowl||teamB;
+      bowlingTeam=firstBat||teamA;
     }
-    const battingPlayers=battingTeam===existing.team_a?teamAPlayers:teamBPlayers;
-    const bowlingPlayers=bowlingTeam===existing.team_a?teamAPlayers:teamBPlayers;
-    const striker=String(req.body?.striker||existing.striker||'').trim();
-    const nonStriker=String(req.body?.nonStriker||existing.non_striker||'').trim();
-    const openingBowler=String(req.body?.bowler||existing.current_bowler||'').trim();
-    if(status==='LIVE'&&(!striker||!nonStriker||striker===nonStriker||!battingPlayers.includes(striker)||!battingPlayers.includes(nonStriker)||!openingBowler||!bowlingPlayers.includes(openingBowler)))return res.status(400).json({error:'INVALID_CRICKET_OPENING_PLAYERS'});
-    const rows = await supabaseRequest<any[]>('PATCH', `cricket_matches?id=eq.${matchId}&select=*`, {
-      status, updated_by:req.user!.id, updated_at:new Date().toISOString(),
-      ...(req.body?.result ? { result:String(req.body.result).slice(0,240) } : {}),
-      ...(req.body?.target !== undefined ? { target:Number(req.body.target) } : {}),
-      ...(req.body?.currentInnings !== undefined ? { current_innings:currentInnings, runs:0, wickets:0, legal_balls:0, extras:0 } : {}),
-      ...(req.body?.runs !== undefined ? { runs:Math.max(0,Math.min(1000,Number(req.body.runs))) } : {}),
-      ...(req.body?.wickets !== undefined ? { wickets:Math.max(0,Math.min(10,Number(req.body.wickets))) } : {}),
-      ...(req.body?.legalBalls !== undefined ? { legal_balls:Math.max(0,Math.min(5000,Number(req.body.legalBalls))) } : {}),
-      ...(req.body?.extras !== undefined ? { extras:Math.max(0,Math.min(1000,Number(req.body.extras))) } : {}),
-      ...(status==='LIVE' ? { team_a_players:teamAPlayers, team_b_players:teamBPlayers, batting_team:battingTeam, bowling_team:bowlingTeam, striker, non_striker:nonStriker, current_bowler:openingBowler } : {}),
-    }, 'return=representation');
-    if (!rows?.[0]) return res.status(404).json({ error:'CRICKET_MATCH_NOT_FOUND' });
-    db.logAudit({ actorId:req.user!.id, actorUsername:req.user!.username, actorRole:req.user!.role,
-      action:'CRICKET_MATCH_STATUS_UPDATED', targetType:'CRICKET_MATCH', targetId:String(req.params.matchId), details:{status,currentInnings,playingXI:{teamA:teamAPlayers.length,teamB:teamBPlayers.length}} });
-    return res.json({ match:publicMatch(rows[0]) });
-  } catch (error:any) {
-    return res.status(400).json({ error:error.message || 'CRICKET_MATCH_STATUS_UPDATE_FAILED' });
-  }
+    if(status==='LIVE'){
+      if(!battingTeam||!bowlingTeam||same(battingTeam,bowlingTeam)||
+        ![teamA,teamB].some(t=>same(t,battingTeam))||![teamA,teamB].some(t=>same(t,bowlingTeam)))
+        return res.status(400).json({error:'CRICKET_INNINGS_TEAMS_NOT_SET'});
+    }
+    const resetScore=enteringSecond;
+    const patch:any={status,updated_by:req.user!.id,updated_at:new Date().toISOString()};
+    if(req.body?.result!==undefined)patch.result=String(req.body.result).slice(0,240);
+    if(req.body?.target!==undefined)patch.target=Number(req.body.target);
+    if(req.body?.currentInnings!==undefined)patch.current_innings=currentInnings;
+    if(resetScore){patch.runs=0;patch.wickets=0;patch.legal_balls=0;patch.extras=0;}
+    else {
+      if(req.body?.runs!==undefined)patch.runs=Math.max(0,Math.min(1000,Number(req.body.runs)));
+      if(req.body?.wickets!==undefined)patch.wickets=Math.max(0,Math.min(10,Number(req.body.wickets)));
+      if(req.body?.legalBalls!==undefined)patch.legal_balls=Math.max(0,Math.min(5000,Number(req.body.legalBalls)));
+      if(req.body?.extras!==undefined)patch.extras=Math.max(0,Math.min(1000,Number(req.body.extras)));
+    }
+    if(status==='LIVE'||status==='INNINGS_BREAK'){
+      patch.batting_team=battingTeam||null;patch.bowling_team=bowlingTeam||null;
+    }
+    const saved=await supabaseRequest<any[]>('PATCH',`cricket_matches?id=eq.${matchId}&select=*`,patch,'return=representation');
+    if(!saved?.[0])return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
+    db.logAudit({actorId:req.user!.id,actorUsername:req.user!.username,actorRole:req.user!.role,
+      action:'CRICKET_MATCH_STATUS_UPDATED',targetType:'CRICKET_MATCH',targetId:String(req.params.matchId),
+      details:{status,currentInnings,battingTeam:patch.batting_team,bowlingTeam:patch.bowling_team}});
+    return res.json({match:publicMatch(saved[0])});
+  }catch(error:any){return res.status(400).json({error:error.message||'CRICKET_MATCH_STATUS_UPDATE_FAILED'});}
 });
 cricketRouter.post('/matches/:matchId/undo-last-delivery', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (req: AuthenticatedRequest, res) => {
   try {
