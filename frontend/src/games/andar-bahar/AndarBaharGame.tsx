@@ -1,3 +1,4 @@
+import { useActiveRealtimeGame } from '../../hooks/useActiveRealtimeGame';
 import { formatINR } from '../../../../shared/src/utils/money';
 import React, { useState, useEffect, useRef } from 'react';
 import confetti from 'canvas-confetti';
@@ -36,6 +37,7 @@ const CHIP_DENOMINATIONS = [
 ];
 
 export const AndarBaharGame: React.FC<{ onBackToLobby: () => void }> = ({ onBackToLobby }) => {
+  useActiveRealtimeGame('andar_bahar');
   const { user, refreshWallet } = useAuth();
   const {
     andarBaharRound: polledRound,
