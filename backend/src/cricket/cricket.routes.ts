@@ -268,7 +268,7 @@ cricketRouter.patch('/matches/:matchId/status', authenticateJWT, requireRole(Use
     const same=(a:string,b:string)=>a.trim().toLocaleLowerCase()===b.trim().toLocaleLowerCase();
     const firstBat=String(existing.batting_team||'').trim();
     const firstBowl=String(existing.bowling_team||'').trim();
-    const enteringSecond=currentInnings===2&&(Number(existing.current_innings||1)<2||existing.status==='INNINGS_BREAK');
+    const enteringSecond=currentInnings===2&&Number(existing.current_innings||1)<2;
     let battingTeam=String(req.body?.battingTeam||existing.batting_team||'').trim();
     let bowlingTeam=String(req.body?.bowlingTeam||existing.bowling_team||'').trim();
     if(enteringSecond){
