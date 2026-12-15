@@ -267,7 +267,8 @@ authRouter.patch('/owner/football-admins/:userId/password', authenticateJWT, req
   try {
     const updated=await db.updateUserPassword(admin.id,password);
     db.logAudit({actorId:req.user!.id,actorUsername:req.user!.username,actorRole:UserRole.OWNER,action:'FOOTBALL_ADMIN_PASSWORD_CHANGED',targetType:'USER',targetId:admin.id,details:{username:admin.username}});
-    return res.json({admin:updated,message:'Football Admin password updated'});
+    const { passwordHash: _passwordHash, ...safeAdmin } = updated;
+    return res.json({admin:safeAdmin,message:'Football Admin password updated'});
   } catch(error:any){return res.status(503).json({error:error.message||'FOOTBALL_ADMIN_PASSWORD_UPDATE_FAILED'});}
 });
 
