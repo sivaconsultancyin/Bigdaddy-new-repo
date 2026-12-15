@@ -185,8 +185,8 @@ cricketRouter.post('/matches', authenticateJWT, requireRole(UserRole.OWNER, User
   const format=String(body.format||'').toUpperCase(), matchCategory=String(body.matchCategory||'INTERNATIONAL').toUpperCase(), tournament=String(body.tournament||'').trim();
   const venue=String(body.venue||'').trim(), matchDate=String(body.matchDate||''), startTime=String(body.startTime||'');
   const oversLimit=Number(body.oversLimit);
-  const validDate=/^\\d{4}-\\d{2}-\\d{2}$/.test(matchDate)&&!Number.isNaN(Date.parse(matchDate+'T00:00:00Z'));
-  const validTime=/^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(startTime);
+  const validDate=/^\d{4}-\d{2}-\d{2}$/.test(matchDate)&&!Number.isNaN(Date.parse(matchDate+'T00:00:00Z'));
+  const validTime=/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(startTime);
   const scheduledAt=new Date(matchDate+'T'+startTime+':00+05:30');
   const isUpcoming=Number.isFinite(scheduledAt.getTime())&&scheduledAt.getTime()>Date.now();
   if(!teamA||!teamB||teamA.length>80||teamB.length>80||teamA.toLowerCase()===teamB.toLowerCase()||
