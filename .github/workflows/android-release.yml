@@ -50,6 +50,9 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Generate Android launcher icons from BigDaddy PNG
+        run: npx --yes @capacitor/assets@latest generate --android --assetPath assets
+
       - name: Decode Android signing keystore
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/bigdaddy-release.keystore
