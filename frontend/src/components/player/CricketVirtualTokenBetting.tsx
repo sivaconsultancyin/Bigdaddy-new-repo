@@ -51,7 +51,6 @@ export const CricketVirtualTokenBetting:React.FC<{matches:Match[]}>=({matches})=
   <div className="grid grid-cols-[minmax(0,1fr)_minmax(64px,.42fr)_minmax(64px,.42fr)] bg-[#141416] px-1 py-1 text-center text-[clamp(11px,3vw,15px)] font-bold text-zinc-300"><span>Overs</span><span>NO</span><span>YES</span></div>
   {(['FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS'] as FancyMarketKey[]).map(type=>{const c=fancyConfig[type],open=fancyOpen(type),line=market?.[c.scoreLine];return <div key={type} className="grid grid-cols-[minmax(0,1fr)_minmax(64px,.42fr)_minmax(64px,.42fr)] items-center border-t border-zinc-800 px-1 py-1 text-white"><div><b className="text-xs">{c.label}</b><div className="text-[9px] text-zinc-400">Line {line??'—'}</div></div><button type="button" disabled={!open||!Number.isFinite(Number(market?.[c.noOdds]))} onClick={()=>chooseFancy(type,'B')} className="my-0.5 w-full rounded-md bg-rose-300 px-0 py-2 text-sm font-black text-zinc-950 disabled:opacity-40">{Number(market?.[c.noOdds])>=1.01?Number(market?.[c.noOdds]).toFixed(2):'—'}<span className="block text-[10px]">NO</span></button><button type="button" disabled={!open||!Number.isFinite(Number(market?.[c.yesOdds]))} onClick={()=>chooseFancy(type,'A')} className="my-0.5 w-full rounded-md bg-emerald-300 px-0 py-2 text-sm font-black text-zinc-950 disabled:opacity-40">{Number(market?.[c.yesOdds])>=1.01?Number(market?.[c.yesOdds]).toFixed(2):'—'}<span className="block text-[10px]">YES</span></button></div>;})}
  </div>;
- const previewMarketPL=pick?netForSelection(pick.marketType,pick.selection)+(stake>0?(pick.side==='LAY'?-stake*(pick.odds-1):stake*(pick.odds-1)):0):0;
  const stake=Number(amount)||0,liability=pick?.side==='LAY'?stake*(pick.odds-1):stake,payout=pick?.side==='LAY'?stake:stake*(pick?.odds||0);
  const netForTeam=(type:StandardMarketKey,team:'A'|'B')=>{
   let net=0;
@@ -83,6 +82,7 @@ export const CricketVirtualTokenBetting:React.FC<{matches:Match[]}>=({matches})=
   }
   return net;
  };
+ const previewMarketPL=pick?netForSelection(pick.marketType,pick.selection)+(stake>0?(pick.side==='LAY'?-stake*(pick.odds-1):stake*(pick.odds-1)):0):0;
  const openBets=bets.filter(b=>['PENDING','OPEN','ACCEPTED'].includes(String(b.status).toUpperCase()));
  const allBetsSelectedOutcomePL=openBets.reduce((total,bet)=>{
   const side=String(bet.bet_side||bet.side||'BACK').toUpperCase();
