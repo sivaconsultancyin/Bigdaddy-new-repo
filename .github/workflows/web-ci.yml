@@ -19,7 +19,9 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16
+        # Use the AWS Public ECR mirror to avoid Docker Hub token throttling
+        # that can prevent the job from starting before any checks execute.
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
