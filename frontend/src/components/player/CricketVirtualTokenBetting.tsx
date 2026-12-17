@@ -84,7 +84,7 @@ export const CricketVirtualTokenBetting:React.FC<{matches:Match[]}>=({matches})=
  };
  const hasMarketPreview=(type:MarketKey)=>{
   const hasOpenBet=bets.some(b=>['PENDING','OPEN','ACCEPTED'].includes(String(b.status||'').toUpperCase())&&String(b.market_type||'MATCH_ODDS').toUpperCase()===type);
-  const hasDraft=pick?.marketType===type&&/^\\d+(?:\\.\\d{1,2})?$/.test(amount)&&stake>0;
+  const hasDraft=pick?.marketType===type&&/^\d+(?:\.\d{1,2})?$/.test(amount)&&stake>0;
   return hasOpenBet||hasDraft;
  };
  const previewNetForSelection=(selection:'A'|'B')=>{
