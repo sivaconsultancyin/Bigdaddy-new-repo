@@ -70,7 +70,7 @@ export const CricketVirtualTokenAdmin:React.FC=()=>{
  const field=(label:string,key:keyof Odds)=><label className="text-[10px] text-zinc-400">{label}<input className={input} inputMode="decimal" value={String(values[marketType as 'MATCH_ODDS'|'BOOKMAKER'|'TOSS'][key])} onChange={e=>set(key,e.target.value)}/></label>;
  return <section className="space-y-3 rounded-xl border border-sky-500/25 bg-zinc-900/70 p-3">
   <div className="flex items-center gap-2"><Settings2 className="h-4 w-4 text-sky-300"/><b className="text-xs text-sky-200">Cricket Odds & Settlement</b></div>
-  <p className="text-[10px] text-zinc-400">Fair odds ఇవ్వండి. Engine ఎంచుకున్న margin‌ను apply చేసి player odds‌గా save చేస్తుంది. Player Main Wallet virtual tokens మాత్రమే ఉపయోగిస్తారు.</p>
+  <p className="text-[10px] text-zinc-400">Fair odds ఇవ్వండి. LIVE score save అయిన ప్రతిసారి Match Odds, Bookmaker ఆటోమేటిక్‌గా మారతాయి; Toss, Fancy manual. Player Main Wallet virtual tokens మాత్రమే ఉపయోగిస్తారు.</p>
   <select className={input} value={matchId} onChange={e=>setMatchId(e.target.value)}><option value="">Select match</option>{matches.map(m=><option key={m.id} value={m.id}>{m.teamA} vs {m.teamB} · {m.status}</option>)}</select>
   {selected&&<>
    <div className="grid grid-cols-2 gap-1">{(['MATCH_ODDS','BOOKMAKER','TOSS',...fancyKeys] as MarketKey[]).map(k=><button key={k} type="button" onClick={()=>setMarketType(k)} className={'rounded-lg px-1 py-2 text-[10px] font-bold '+(marketType===k?'bg-sky-500 text-black':'bg-zinc-800 text-zinc-300')}>{fancyLabels[k]|| (k==='MATCH_ODDS'?'Match Odds':k==='BOOKMAKER'?'Bookmaker':'Toss')}</button>)}</div>
