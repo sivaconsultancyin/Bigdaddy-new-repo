@@ -35,8 +35,11 @@ export function applyTwoWayMargin(fairA:number, fairB:number, marginBps=DEFAULT_
 
 export function priceStandardMarket(fair:StandardFairOdds, marginBps=DEFAULT_MARKET_MARGIN_BPS):StandardEffectiveOdds {
   const [backA,backB] = applyTwoWayMargin(fair.backA,fair.backB,marginBps);
-  const [layA,layB] = applyTwoWayMargin(fair.layA,fair.layB,marginBps);
-  if (layA < backA || layB < backB) throw new Error('LAY_ODDS_BELOW_BACK_ODDS_AFTER_MARGIN');
+  validateFairOdds([fair.backA,fair.backB,fair.layA,fair.layB]);
+  if (fair.layA < fair.backA || fair.layB < fair.backB) throw new Error('LAY_ODDS_BELOW_BACK_ODDS');
+  const layA = roundOdds(backA + (fair.layA - fair.backA));
+  const layB = roundOdds(backB + (fair.layB - fair.backB));
+  validateFairOdds([layA,layB]);
   return {backA,layA,backB,layB};
 }
 
