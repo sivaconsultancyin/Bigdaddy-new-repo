@@ -72,6 +72,7 @@ test('settlement pays or collects portfolio net P/L and protects against under-r
   assert.ok(migration.includes('CRICKET_EXPOSURE_RESERVE_SHORTFALL'));
   assert.ok(migration.includes("'CRICKET_PORTFOLIO_PROFIT_'"));
   assert.ok(migration.includes("'CRICKET_PORTFOLIO_LOSS_'"));
+  assert.ok(migration.includes("SELECT public.cricket_settle_virtual_token_bets(p_match_id,'MATCH_ODDS',p_outcome,p_actor_id)"));
   assert.ok(migration.includes("status='REFUNDED'"));
   assert.ok(migration.includes("status='WON'"));
   assert.ok(migration.includes("status='LOST'"));
