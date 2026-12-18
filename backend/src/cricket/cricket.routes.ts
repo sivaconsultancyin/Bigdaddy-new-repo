@@ -6,6 +6,7 @@ import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 import { UserRole } from '../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../shared/src/constants';
 import { backendWalletService } from '../services/wallet.service';
+import { DEFAULT_MARKET_MARGIN_BPS, priceFancyMarket, priceStandardMarket } from './odds-engine';
 
 export const cricketRouter = Router();
 
@@ -113,37 +114,50 @@ cricketRouter.get('/virtual-tokens/me', authenticateJWT, requireRole(UserRole.PL
 cricketRouter.get('/matches/:matchId/market', authenticateJWT, async(req:AuthenticatedRequest,res)=>{
   try{
     const id=encodeURIComponent(String(req.params.matchId));
-    const [matches,markets]=await Promise.all([
+    const [matches,markets,pricing]=await Promise.all([
       supabaseRequest<any[]>('GET',`cricket_matches?select=*&id=eq.${id}&limit=1`),
-      supabaseRequest<any[]>('GET',`cricket_betting_markets?select=*&match_id=eq.${id}&limit=1`)
+      supabaseRequest<any[]>('GET',`cricket_betting_markets?select=*&match_id=eq.${id}&limit=1`),
+      supabaseRequest<any[]>('GET',`cricket_market_pricing?select=*&match_id=eq.${id}`)
     ]);
     if(!matches?.[0])return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
-    return res.json({match:publicMatch(matches[0]),market:markets?.[0]||null});
+    return res.json({match:publicMatch(matches[0]),market:markets?.[0]||null,pricing:pricing||[]});
   }catch(error:any){return res.status(503).json({error:error.message||'CRICKET_MARKET_UNAVAILABLE'});}
 });
 cricketRouter.patch('/matches/:matchId/market', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async(req:AuthenticatedRequest,res)=>{
   const marketType=String(req.body?.marketType||'MATCH_ODDS').toUpperCase();
-  const oddsA=Number(req.body?.backOddsA),layA=Number(req.body?.layOddsA),oddsB=Number(req.body?.backOddsB),layB=Number(req.body?.layOddsB);
+  const marginPct=Number(req.body?.marginPercent ?? (DEFAULT_MARKET_MARGIN_BPS/100));
+  if(!Number.isFinite(marginPct)||marginPct<0||marginPct>10||!Number.isInteger(Math.round(marginPct*100)))
+    return res.status(400).json({error:'INVALID_MARKET_MARGIN_PERCENT'});
+  const marginBps=Math.round(marginPct*100);
   const bettingOpen=req.body?.bettingOpen===true;
   const fancyTypes=['FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS'];
   try{
     if(fancyTypes.includes(marketType)){
-      const scoreLine=Number(req.body?.scoreLine),yesOdds=Number(req.body?.yesOdds),noOdds=Number(req.body?.noOdds),innings=Number(req.body?.innings);
-      if(!Number.isFinite(scoreLine)||scoreLine<0||scoreLine>100000||![yesOdds,noOdds].every(v=>Number.isFinite(v)&&v>=1.01&&v<=1000)||![1,2].includes(innings))
+      const scoreLine=Number(req.body?.scoreLine),fairYes=Number(req.body?.yesOdds),fairNo=Number(req.body?.noOdds),innings=Number(req.body?.innings);
+      if(!Number.isFinite(scoreLine)||scoreLine<0||scoreLine>100000||![1,2].includes(innings))
         return res.status(400).json({error:'INVALID_CRICKET_FANCY_SETTINGS'});
-      const result=await supabaseRequest<any>('POST','rpc/cricket_set_fancy_market_v2',{
-        p_match_id:String(req.params.matchId),p_market_type:marketType,p_score_line:scoreLine,p_yes_odds:yesOdds,p_no_odds:noOdds,p_innings:innings,
-        p_betting_open:bettingOpen,p_actor_id:req.user!.id
+      const effective=priceFancyMarket({yes:fairYes,no:fairNo},marginBps);
+      const fairOdds={yes:fairYes,no:fairNo};
+      const effectiveOdds={yes:effective.yes,no:effective.no};
+      const result=await supabaseRequest<any>('POST','rpc/cricket_set_fancy_market_v2_priced',{
+        p_match_id:String(req.params.matchId),p_market_type:marketType,p_score_line:scoreLine,
+        p_yes_odds:effective.yes,p_no_odds:effective.no,p_innings:innings,p_betting_open:bettingOpen,
+        p_actor_id:req.user!.id,p_margin_bps:marginBps,p_fair_odds:fairOdds,p_effective_odds:effectiveOdds
       });
-      return res.json(result);
+      return res.json({...result,marginBps,effectiveOdds});
     }
-    if(!['MATCH_ODDS','BOOKMAKER','TOSS'].includes(marketType)||![oddsA,layA,oddsB,layB].every(v=>Number.isFinite(v)&&v>=1.01&&v<=1000)||layA<oddsA||layB<oddsB)
-      return res.status(400).json({error:'INVALID_CRICKET_ODDS'});
-    const result=await supabaseRequest<any>('POST','rpc/cricket_set_manual_market',{
-      p_match_id:String(req.params.matchId),p_market_type:marketType,p_back_odds_a:oddsA,p_lay_odds_a:layA,
-      p_back_odds_b:oddsB,p_lay_odds_b:layB,p_betting_open:bettingOpen,p_actor_id:req.user!.id
+    const fair={backA:Number(req.body?.backOddsA),layA:Number(req.body?.layOddsA),backB:Number(req.body?.backOddsB),layB:Number(req.body?.layOddsB)};
+    if(!['MATCH_ODDS','BOOKMAKER','TOSS'].includes(marketType))
+      return res.status(400).json({error:'INVALID_CRICKET_MARKET_TYPE'});
+    const effective=priceStandardMarket(fair,marginBps);
+    const fairOdds={...fair};
+    const effectiveOdds={...effective};
+    const result=await supabaseRequest<any>('POST','rpc/cricket_set_manual_market_priced',{
+      p_match_id:String(req.params.matchId),p_market_type:marketType,p_back_odds_a:effective.backA,p_lay_odds_a:effective.layA,
+      p_back_odds_b:effective.backB,p_lay_odds_b:effective.layB,p_betting_open:bettingOpen,p_actor_id:req.user!.id,
+      p_margin_bps:marginBps,p_fair_odds:fairOdds,p_effective_odds:effectiveOdds
     });
-    return res.json(result);
+    return res.json({...result,marginBps,effectiveOdds});
   }catch(error:any){return res.status(400).json({error:error.message||'CRICKET_MARKET_UPDATE_FAILED'});}
 });
 cricketRouter.post('/matches/:matchId/bets', authenticateJWT, async (req: AuthenticatedRequest, res) => {
