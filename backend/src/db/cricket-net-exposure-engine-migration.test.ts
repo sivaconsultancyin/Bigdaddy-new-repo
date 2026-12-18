@@ -55,9 +55,9 @@ test('database placement is idempotent, market-scoped, and serialized', () => {
 });
 
 test('rollout preserves legacy open bets and protects the shared escrow', () => {
-  assert.ok(migration.includes('LOCK TABLE public.cricket_matches IN SHARE ROW EXCLUSIVE MODE'));
-  assert.ok(migration.includes('LOCK TABLE public.cricket_betting_markets IN SHARE ROW EXCLUSIVE MODE'));
-  assert.ok(migration.includes('LOCK TABLE public.cricket_virtual_bets IN SHARE ROW EXCLUSIVE MODE'));
+  assert.ok(migration.includes('LOCK TABLE public.cricket_matches IN EXCLUSIVE MODE'));
+  assert.ok(migration.includes('LOCK TABLE public.cricket_betting_markets IN EXCLUSIVE MODE'));
+  assert.ok(migration.includes('LOCK TABLE public.cricket_virtual_bets IN EXCLUSIVE MODE'));
   assert.ok(migration.includes('CRICKET_ESCROW_RECONCILIATION_BLOCKED_BY_OTHER_OPEN_OBLIGATIONS'));
   assert.ok(migration.includes('CRICKET_NET_EXPOSURE_ENGINE_REQUIRED'));
   assert.ok(migration.includes("set_config('app.cricket_net_exposure','enabled',TRUE)"));
