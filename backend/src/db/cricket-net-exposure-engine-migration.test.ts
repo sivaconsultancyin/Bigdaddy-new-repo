@@ -63,7 +63,9 @@ test('rollout preserves legacy open bets and protects the shared escrow', () => 
   assert.ok(migration.includes('ENABLE ROW LEVEL SECURITY'));
   assert.ok(migration.includes('ORDER BY w.id FOR UPDATE'));
   assert.ok(migration.includes('CRICKET_PORTFOLIO_VOID_'));
-  assert.ok(migration.includes('ON CONFLICT (user_id, match_id, market_type) DO NOTHING'));
+  assert.ok(migration.includes('CRICKET_NET_REBASE_RELEASE_'));
+  assert.ok(migration.includes("'new_net_exposure'"));
+  assert.ok(migration.includes('DO UPDATE SET reserved_amount=EXCLUDED.reserved_amount'));
 });
 
 test('settlement pays or collects portfolio net P/L and protects against under-reservation', () => {
