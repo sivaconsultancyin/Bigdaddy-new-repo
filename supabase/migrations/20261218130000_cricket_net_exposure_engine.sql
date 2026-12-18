@@ -24,6 +24,7 @@ ON CONFLICT (user_id, match_id, market_type) DO NOTHING;
 
 CREATE INDEX IF NOT EXISTS idx_cricket_bet_exposure_match_market
   ON public.cricket_bet_exposure(match_id, market_type);
+ALTER TABLE public.cricket_bet_exposure ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.cricket_bet_exposure FROM PUBLIC,anon,authenticated;
 GRANT ALL ON TABLE public.cricket_bet_exposure TO service_role;
 
@@ -126,14 +127,14 @@ BEGIN
   v_delta:=round(v_new_reserve-v_old_reserve,2);
 
   SELECT * INTO v_escrow FROM public.wallets
-   WHERE id='wallet-system-escrow' AND wallet_type='ESCROW' FOR UPDATE;
+   WHERE id='wallet-system-escrow' AND wallet_type='ESCROW';
   IF NOT FOUND THEN RAISE EXCEPTION 'BET_ESCROW_WALLET_NOT_FOUND'; END IF;
   SELECT * INTO v_player FROM public.wallets
-   WHERE user_id=p_user_id AND wallet_type='PLAYER' FOR UPDATE;
+   WHERE user_id=p_user_id AND wallet_type='PLAYER';
   IF NOT FOUND THEN RAISE EXCEPTION 'MAIN_WALLET_NOT_FOUND'; END IF;
 
+  -- execute_wallet_transfer takes both wallet locks in deterministic ID order.
   IF v_delta>0 THEN
-    IF v_player.balance<v_delta THEN RAISE EXCEPTION 'INSUFFICIENT_MAIN_WALLET_BALANCE'; END IF;
     v_transfer:=public.execute_wallet_transfer(
       'cricket-net-lock-'||v_bet_id::text,'CRICKET_NET_LOCK_'||v_bet_id::text,'BET_ESCROW_LOCK',
       v_delta,v_player.id,v_escrow.id,
@@ -272,10 +273,35 @@ BEGIN
   IF NOT p_allow_early_toss AND v_match.status NOT IN ('COMPLETED','ABANDONED') THEN
     RAISE EXCEPTION 'CRICKET_MATCH_MUST_BE_COMPLETED_OR_ABANDONED';
   END IF;
-  SELECT * INTO v_escrow FROM public.wallets WHERE id='wallet-system-escrow' AND wallet_type='ESCROW' FOR UPDATE;
+  SELECT * INTO v_escrow FROM public.wallets WHERE id='wallet-system-escrow' AND wallet_type='ESCROW';
   IF NOT FOUND THEN RAISE EXCEPTION 'BET_ESCROW_WALLET_NOT_FOUND'; END IF;
-  SELECT * INTO v_treasury FROM public.wallets WHERE id='wallet-system-treasury' AND wallet_type='TREASURY' FOR UPDATE;
+  SELECT * INTO v_treasury FROM public.wallets WHERE id='wallet-system-treasury' AND wallet_type='TREASURY';
   IF NOT FOUND THEN RAISE EXCEPTION 'TREASURY_WALLET_NOT_FOUND'; END IF;
+
+  -- Reserve all settlement transfer idempotency locks first, then lock every
+  -- participating wallet in one global ID order to prevent cross-market deadlocks.
+  FOR v_group IN
+    SELECT DISTINCT user_id,market_type FROM public.cricket_virtual_bets
+     WHERE match_id=p_match_id AND status='OPEN'
+     ORDER BY user_id,market_type
+  LOOP
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+      'CRICKET_PORTFOLIO_VOID_'||md5(p_match_id||':'||v_group.market_type||':'||v_group.user_id),0));
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+      'CRICKET_PORTFOLIO_LOSS_'||md5(p_match_id||':'||v_group.market_type||':'||v_group.user_id),0));
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+      'CRICKET_PORTFOLIO_RELEASE_'||md5(p_match_id||':'||v_group.market_type||':'||v_group.user_id),0));
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+      'CRICKET_PORTFOLIO_PROFIT_'||md5(p_match_id||':'||v_group.market_type||':'||v_group.user_id),0));
+  END LOOP;
+
+  PERFORM 1 FROM public.wallets w
+   WHERE w.id IN (v_escrow.id,v_treasury.id)
+      OR (w.wallet_type='PLAYER' AND w.user_id IN (
+        SELECT DISTINCT b.user_id FROM public.cricket_virtual_bets b
+         WHERE b.match_id=p_match_id AND b.status='OPEN'
+      ))
+   ORDER BY w.id FOR UPDATE;
 
   FOR v_group IN
     SELECT user_id,market_type FROM public.cricket_virtual_bets
