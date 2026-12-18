@@ -1,0 +1,42 @@
+export type Blacff07Endpoint = 'live-matches' | 'score' | 'score/live';
+
+export interface Blacff07Config {
+  enabled: boolean;
+  baseUrl: string;
+}
+
+export function getBlacff07Config(env: NodeJS.ProcessEnv = process.env): Blacff07Config {
+  const rawBase = String(env.CRICKET_BLACFF07_API_BASE_URL || '').trim();
+  const enabled = String(env.CRICKET_BLACFF07_PROVIDER_ENABLED || '').toLowerCase() === 'true';
+  if (!rawBase) return { enabled: false, baseUrl: '' };
+  let parsed: URL;
+  try { parsed = new URL(rawBase); } catch { return { enabled: false, baseUrl: '' }; }
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(parsed.hostname))) {
+    return { enabled: false, baseUrl: '' };
+  }
+  return { enabled, baseUrl: parsed.toString().replace(/\/+$/, '') };
+}
+
+export async function requestBlacff07(
+  endpoint: Blacff07Endpoint,
+  matchId?: string,
+  options: { config?: Blacff07Config; fetchImpl?: typeof fetch } = {},
+): Promise<unknown> {
+  const config = options.config || getBlacff07Config();
+  if (!config.enabled || !config.baseUrl) throw new Error('CRICKET_BLACFF07_PROVIDER_DISABLED');
+  if (endpoint !== 'live-matches' && (!matchId || !/^[A-Za-z0-9_-]{1,80}$/.test(matchId))) {
+    throw new Error('CRICKET_PROVIDER_INVALID_MATCH_ID');
+  }
+  const url = new URL(endpoint === 'live-matches' ? '/live-matches' : endpoint === 'score' ? '/score' : '/score/live', config.baseUrl);
+  if (matchId) url.searchParams.set('id', matchId);
+  const fetchImpl = options.fetchImpl || fetch;
+  const response = await fetchImpl(url, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!response.ok) throw new Error(`CRICKET_BLACFF07_UPSTREAM_HTTP_${response.status}`);
+  const contentType = response.headers.get('content-type') || '';
+  if (!contentType.toLowerCase().includes('application/json')) throw new Error('CRICKET_BLACFF07_INVALID_CONTENT_TYPE');
+  return response.json();
+}
