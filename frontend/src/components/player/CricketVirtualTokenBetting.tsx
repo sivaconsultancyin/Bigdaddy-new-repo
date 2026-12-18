@@ -55,7 +55,7 @@ export const CricketVirtualTokenBetting:React.FC<{matches:Match[]}>=({matches})=
  const netForTeam=(type:StandardMarketKey,team:'A'|'B')=>{
   let net=0;
   for(const bet of bets){
-   if(!['PENDING','OPEN','ACCEPTED'].includes(String(bet.status||'').toUpperCase()))continue;
+   if(!isPreviewBet(bet))continue;
    if(String(bet.market_type||'MATCH_ODDS').toUpperCase()!==type)continue;
    const selection=String(bet.selection||'').toUpperCase(),side=String(bet.bet_side||bet.side||'BACK').toUpperCase();
    const s=Number(bet.stake??bet.amount),o=Number(bet.odds);
@@ -82,8 +82,9 @@ export const CricketVirtualTokenBetting:React.FC<{matches:Match[]}>=({matches})=
   }
   return net;
  };
+ const isPreviewBet=(bet:any)=>!['CANCELLED','REJECTED','REFUNDED','VOID','SETTLED','WON','LOST','CLOSED'].includes(String(bet.status||'').toUpperCase());
  const hasMarketPreview=(type:MarketKey)=>{
-  const hasOpenBet=bets.some(b=>['PENDING','OPEN','ACCEPTED'].includes(String(b.status||'').toUpperCase())&&String(b.market_type||'MATCH_ODDS').toUpperCase()===type);
+  const hasOpenBet=bets.some(b=>isPreviewBet(b)&&String(b.market_type||'MATCH_ODDS').toUpperCase()===type);
   const hasDraft=pick?.marketType===type&&/^\d+(?:\.\d{1,2})?$/.test(amount)&&stake>0;
   return hasOpenBet||hasDraft;
  };
@@ -98,7 +99,7 @@ export const CricketVirtualTokenBetting:React.FC<{matches:Match[]}>=({matches})=
  };
  const previewNetA=previewNetForSelection('A');
  const previewNetB=previewNetForSelection('B');
- const openBets=bets.filter(b=>['PENDING','OPEN','ACCEPTED'].includes(String(b.status).toUpperCase()));
+ const openBets=bets.filter(isPreviewBet);
  const allBetsSelectedOutcomePL=openBets.reduce((total,bet)=>{
   const side=String(bet.bet_side||bet.side||'BACK').toUpperCase();
   const stake=Number(bet.stake??bet.amount),odds=Number(bet.odds);
