@@ -48,6 +48,8 @@ test('database placement is idempotent, market-scoped, and serialized', () => {
   assert.ok(migration.includes("PERFORM pg_advisory_xact_lock(hashtextextended('CRICKET_BET:'||p_idempotency_key,0))"));
   assert.ok(migration.includes('GREATEST(0,round(-LEAST(v_pl_a,v_pl_b),2))'));
   const adapter = migration.slice(migration.indexOf('-- Market-aware adapter'), migration.indexOf('-- Aggregate settlement'));
+  assert.ok(adapter.indexOf("hashtextextended('CRICKET_BET:'||p_idempotency_key,0)") <
+    adapter.indexOf('FROM public.cricket_matches WHERE id=p_match_id FOR UPDATE'));
   assert.ok(adapter.indexOf('FROM public.cricket_matches WHERE id=p_match_id FOR UPDATE') <
     adapter.indexOf('FROM public.cricket_betting_markets WHERE match_id=p_match_id FOR UPDATE'));
 });
