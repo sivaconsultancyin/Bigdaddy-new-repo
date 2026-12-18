@@ -94,12 +94,12 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId:string):Promise<b
     const marginBps=Number.isInteger(Number(row.margin_bps))?Number(row.margin_bps):DEFAULT_MARKET_MARGIN_BPS;
     const effective=priceStandardMarket(fairOdds,marginBps);
     const bettingOpen=marketType==='BOOKMAKER'?market.bookmaker_betting_open===true:market.betting_open===true;
-    await supabaseRequest<any>('POST','rpc/cricket_set_manual_market_priced',{
+    await supabaseRequest<any>('POST','rpc/cricket_set_score_driven_market_priced',{
       p_match_id:String(match.id),p_market_type:marketType,
       p_back_odds_a:effective.backA,p_lay_odds_a:effective.layA,
       p_back_odds_b:effective.backB,p_lay_odds_b:effective.layB,
       p_betting_open:bettingOpen,p_actor_id:actorId,p_margin_bps:marginBps,
-      p_fair_odds:fairOdds,p_effective_odds:effective
+      p_fair_odds:fairOdds,p_effective_odds:effective,p_score_snapshot:snapshot
     });
     updated=true;
   }
