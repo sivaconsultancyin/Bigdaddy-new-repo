@@ -65,7 +65,8 @@ export function calculateScoreDrivenWinProbability(score:CricketScoreSnapshot):n
   if(!Number.isFinite(overs)||overs<=0||!Number.isInteger(innings)||![1,2].includes(innings)||
     !Number.isFinite(runs)||runs<0||!Number.isInteger(wickets)||wickets<0||wickets>10||
     !Number.isFinite(balls)||balls<0||balls>overs*6||!score.teamA||!score.teamB||
-    !score.battingTeam||!score.bowlingTeam||score.battingTeam===score.bowlingTeam)
+    !score.battingTeam||!score.bowlingTeam||score.battingTeam===score.bowlingTeam||
+    ![score.teamA,score.teamB].includes(score.battingTeam)||![score.teamA,score.teamB].includes(score.bowlingTeam))
     throw new Error('INVALID_CRICKET_SCORE_SNAPSHOT');
   const isT20=overs<=20;
   const baseRunRate=isT20?8.15:5.35;
