@@ -156,6 +156,7 @@ CREATE TABLE IF NOT EXISTS public.cricket_data_import_batches (
   records_imported INTEGER NOT NULL DEFAULT 0,
   records_rejected INTEGER NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   completed_at TIMESTAMPTZ
 );
 
