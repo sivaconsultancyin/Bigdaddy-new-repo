@@ -53,7 +53,7 @@ END $$;
 
 CREATE OR REPLACE FUNCTION public.cricket_set_fancy_market_v2_priced(
   p_match_id TEXT,p_market_type TEXT,p_score_line NUMERIC,p_yes_odds NUMERIC,p_no_odds NUMERIC,
-  p_innings INTEGER,p_betting_open BOOLEAN,p_actor_id TEXT,p_margin_bps INTEGER,
+  p_innings SMALLINT,p_betting_open BOOLEAN,p_actor_id TEXT,p_margin_bps INTEGER,
   p_fair_odds JSONB,p_effective_odds JSONB
 ) RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$
 DECLARE result JSONB;
@@ -70,7 +70,7 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION public.cricket_set_manual_market_priced(TEXT,TEXT,NUMERIC,NUMERIC,NUMERIC,NUMERIC,BOOLEAN,TEXT,INTEGER,JSONB,JSONB) FROM PUBLIC,anon,authenticated;
-REVOKE ALL ON FUNCTION public.cricket_set_fancy_market_v2_priced(TEXT,TEXT,NUMERIC,NUMERIC,NUMERIC,INTEGER,BOOLEAN,TEXT,INTEGER,JSONB,JSONB) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.cricket_set_fancy_market_v2_priced(TEXT,TEXT,NUMERIC,NUMERIC,NUMERIC,SMALLINT,BOOLEAN,TEXT,INTEGER,JSONB,JSONB) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.cricket_set_manual_market_priced(TEXT,TEXT,NUMERIC,NUMERIC,NUMERIC,NUMERIC,BOOLEAN,TEXT,INTEGER,JSONB,JSONB) TO service_role;
 GRANT EXECUTE ON FUNCTION public.cricket_set_fancy_market_v2_priced(TEXT,TEXT,NUMERIC,NUMERIC,NUMERIC,INTEGER,BOOLEAN,TEXT,INTEGER,JSONB,JSONB) TO service_role;
 NOTIFY pgrst,'reload schema';
