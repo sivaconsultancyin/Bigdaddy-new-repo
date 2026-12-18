@@ -27,9 +27,13 @@ DECLARE
   v_shortfall NUMERIC(18,2);
   v_transfer JSONB;
 BEGIN
-  IF EXISTS (SELECT 1 FROM public.game_bets WHERE status IN ('OPEN','PENDING'))
-     OR EXISTS (SELECT 1 FROM public.aviator_bets WHERE status='PENDING') THEN
-    RAISE EXCEPTION 'CRICKET_ESCROW_RECONCILIATION_BLOCKED_BY_OTHER_OPEN_BETS';
+  IF EXISTS (SELECT 1 FROM public.game_bets
+              WHERE status NOT IN ('WON','LOST','CANCELLED','REFUNDED','VOID','SETTLED'))
+     OR EXISTS (SELECT 1 FROM public.aviator_bets
+                 WHERE status NOT IN ('WON','LOST','CANCELLED','REFUNDED','VOID','SETTLED'))
+     OR EXISTS (SELECT 1 FROM public.withdrawal_requests
+                 WHERE status='PENDING' OR (status='APPROVED' AND transaction_id IS NULL)) THEN
+    RAISE EXCEPTION 'CRICKET_ESCROW_RECONCILIATION_BLOCKED_BY_OTHER_OPEN_OBLIGATIONS';
   END IF;
   SELECT round(COALESCE(SUM(CASE WHEN bet_side='BACK' THEN stake ELSE liability END),0),2)
     INTO v_required
