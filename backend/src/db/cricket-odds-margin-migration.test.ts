@@ -21,3 +21,10 @@ test('Cricket odds margin persists fair/effective prices and audit history',()=>
  assert.ok(scoreMigration.includes('cricket_market_pricing_audit'));
  assert.ok(scoreMigration.includes('p_score_snapshot JSONB'));
 });
+
+test('score-driven odds refresh is wired after undoing a delivery',async()=>{
+ const routes=await readFile(resolve(process.cwd(),'backend/src/cricket/cricket.routes.ts'),'utf8');
+ const undoHandler=routes.slice(routes.indexOf("cricketRouter.post('/matches/:matchId/undo-last-delivery'"));
+ assert.ok(undoHandler.includes('refreshScoreDrivenMarketOdds(result.match,req.user!.id)'));
+ assert.ok(undoHandler.indexOf('refreshScoreDrivenMarketOdds(result.match,req.user!.id)')<undoHandler.indexOf("action:'CRICKET_DELIVERY_UNDONE'"));
+});
