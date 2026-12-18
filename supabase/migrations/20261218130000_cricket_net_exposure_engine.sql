@@ -391,6 +391,17 @@ BEGIN
  RETURN r||jsonb_build_object('marketType',p_market_type);
 END $$;
 
+-- Preserve the legacy three-argument RPC safely: it now settles only Match
+-- Odds through the market-aware net-exposure settlement adapter.
+CREATE OR REPLACE FUNCTION public.cricket_settle_virtual_token_bets(
+  p_match_id TEXT,p_outcome TEXT,p_actor_id TEXT
+) RETURNS JSONB
+LANGUAGE sql SECURITY DEFINER SET search_path=public,pg_temp AS $legacy$
+  SELECT public.cricket_settle_virtual_token_bets(p_match_id,'MATCH_ODDS',p_outcome,p_actor_id);
+$legacy$;
+REVOKE ALL ON FUNCTION public.cricket_settle_virtual_token_bets(TEXT,TEXT,TEXT) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.cricket_settle_virtual_token_bets(TEXT,TEXT,TEXT) TO service_role;
+
 -- Aggregate settlement uses the exact amount reserved for the user's market
 -- portfolio, not the sum of each bet's standalone stake/liability.
 CREATE OR REPLACE FUNCTION public.cricket_settle_virtual_token_bets_core(
