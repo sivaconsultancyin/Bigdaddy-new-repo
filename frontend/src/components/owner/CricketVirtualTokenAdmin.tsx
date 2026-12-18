@@ -22,7 +22,7 @@ export const CricketVirtualTokenAdmin:React.FC=()=>{
  useEffect(()=>{if(!matchId)return;void ApiClient.request('/cricket/matches/'+encodeURIComponent(matchId)+'/market').then((r:any)=>{
   const m=r.market||{};
   const pricingByMarket=Object.fromEntries((r.pricing||[]).map((p:any)=>[p.market_type,p]));
-  setMarginPercent(prev=>({...prev,...Object.fromEntries(Object.entries(pricingByMarket).map(([key,p]:[string,any])=>[key,(Number(p.margin_bps??250)/100).toFixed(2).replace(/\\.?0+$/,'')]))}));
+  setMarginPercent(prev=>({...prev,...Object.fromEntries(Object.entries(pricingByMarket).map(([key,p]:[string,any])=>[key,String(Number(p.margin_bps??250)/100)]))}));
   setValues({
    MATCH_ODDS:{backA:String(pricingByMarket.MATCH_ODDS?.fair_odds?.backA??m.back_odds_a??m.odds_a??'2.00'),layA:String(pricingByMarket.MATCH_ODDS?.fair_odds?.layA??m.lay_odds_a??'2.02'),backB:String(pricingByMarket.MATCH_ODDS?.fair_odds?.backB??m.back_odds_b??m.odds_b??'2.00'),layB:String(pricingByMarket.MATCH_ODDS?.fair_odds?.layB??m.lay_odds_b??'2.02'),open:Boolean(m.betting_open)},
    BOOKMAKER:{backA:String(pricingByMarket.BOOKMAKER?.fair_odds?.backA??m.bookmaker_back_odds_a??'2.00'),layA:String(pricingByMarket.BOOKMAKER?.fair_odds?.layA??m.bookmaker_lay_odds_a??'2.02'),backB:String(pricingByMarket.BOOKMAKER?.fair_odds?.backB??m.bookmaker_back_odds_b??'2.00'),layB:String(pricingByMarket.BOOKMAKER?.fair_odds?.layB??m.bookmaker_lay_odds_b??'2.02'),open:Boolean(m.bookmaker_betting_open)},
