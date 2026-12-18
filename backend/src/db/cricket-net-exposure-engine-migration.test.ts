@@ -57,6 +57,8 @@ test('rollout preserves legacy open bets and protects the shared escrow', () => 
   assert.ok(migration.includes('LOCK TABLE public.cricket_betting_markets IN SHARE ROW EXCLUSIVE MODE'));
   assert.ok(migration.includes('LOCK TABLE public.cricket_virtual_bets IN SHARE ROW EXCLUSIVE MODE'));
   assert.ok(migration.includes('CRICKET_ESCROW_RECONCILIATION_BLOCKED_BY_OTHER_OPEN_BETS'));
+  assert.ok(migration.includes('CRICKET_NET_EXPOSURE_ENGINE_REQUIRED'));
+  assert.ok(migration.includes("set_config('app.cricket_net_exposure','enabled',TRUE)"));
   assert.ok(migration.includes('BET_ESCROW_RECONCILIATION'));
   assert.ok(migration.includes('ENABLE ROW LEVEL SECURITY'));
   assert.ok(migration.includes('ORDER BY w.id FOR UPDATE'));
