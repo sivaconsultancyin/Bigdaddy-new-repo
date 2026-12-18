@@ -52,6 +52,16 @@ test('database placement is idempotent, market-scoped, and serialized', () => {
     adapter.indexOf('FROM public.cricket_betting_markets WHERE match_id=p_match_id FOR UPDATE'));
 });
 
+test('rollout preserves legacy open bets and protects the shared escrow', () => {
+  assert.ok(migration.includes('LOCK TABLE public.cricket_matches IN SHARE ROW EXCLUSIVE MODE'));
+  assert.ok(migration.includes('LOCK TABLE public.cricket_betting_markets IN SHARE ROW EXCLUSIVE MODE'));
+  assert.ok(migration.includes('LOCK TABLE public.cricket_virtual_bets IN SHARE ROW EXCLUSIVE MODE'));
+  assert.ok(migration.includes('CRICKET_ESCROW_RECONCILIATION_BLOCKED_BY_OTHER_OPEN_BETS'));
+  assert.ok(migration.includes('BET_ESCROW_RECONCILIATION'));
+  assert.ok(migration.includes('ENABLE ROW LEVEL SECURITY'));
+  assert.ok(migration.includes('ON CONFLICT (user_id, match_id, market_type) DO NOTHING'));
+});
+
 test('settlement pays or collects portfolio net P/L and protects against under-reservation', () => {
   assert.ok(migration.includes('CRICKET_EXPOSURE_RESERVE_SHORTFALL'));
   assert.ok(migration.includes("'CRICKET_PORTFOLIO_PROFIT_'"));
