@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {test} from 'node:test';
+
+const migration=await readFile(resolve(process.cwd(),'supabase/migrations/20261219010000_cricket_odds_margin_engine.sql'),'utf8');
+
+test('Cricket odds margin persists fair/effective prices and audit history',()=>{
+ assert.ok(migration.includes('CREATE TABLE IF NOT EXISTS public.cricket_market_pricing'));
+ assert.ok(migration.includes('CREATE TABLE IF NOT EXISTS public.cricket_market_pricing_audit'));
+ assert.ok(migration.includes('margin_bps BETWEEN 0 AND 1000'));
+ assert.ok(migration.includes('ENABLE ROW LEVEL SECURITY'));
+ assert.ok(migration.includes('cricket_set_manual_market_priced'));
+ assert.ok(migration.includes('cricket_set_fancy_market_v2_priced'));
+ assert.ok(migration.includes('INSERT INTO public.cricket_market_pricing_audit'));
+});
