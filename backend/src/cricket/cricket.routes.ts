@@ -117,7 +117,7 @@ cricketRouter.get('/matches/:matchId/market', authenticateJWT, async(req:Authent
     const [matches,markets,pricing]=await Promise.all([
       supabaseRequest<any[]>('GET',`cricket_matches?select=*&id=eq.${id}&limit=1`),
       supabaseRequest<any[]>('GET',`cricket_betting_markets?select=*&match_id=eq.${id}&limit=1`),
-      supabaseRequest<any[]>('GET',`cricket_market_pricing?select=*&match_id=eq.${id}`)
+      supabaseRequest<any[]>('GET',`cricket_market_pricing?select=market_type,margin_bps,fair_odds,effective_odds,updated_at&match_id=eq.${id}`)
     ]);
     if(!matches?.[0])return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
     return res.json({match:publicMatch(matches[0]),market:markets?.[0]||null,pricing:pricing||[]});
