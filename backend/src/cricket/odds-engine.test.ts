@@ -27,3 +27,35 @@ test('invalid odds and margins are rejected',()=>{
  assert.throws(()=>applyTwoWayMargin(2,2,1001),/INVALID_MARKET_MARGIN_BPS/);
  assert.throws(()=>priceStandardMarket({backA:2,backB:2,layA:1.5,layB:2}),/LAY_ODDS_BELOW_BACK_ODDS/);
 });
+
+import {calculateScoreDrivenWinProbability,scoreDrivenFairOdds} from './odds-engine';
+
+const baseScore={format:'T20',oversLimit:20,currentInnings:2,runs:140,wickets:4,legalBalls:90,target:181,battingTeam:'Team A',bowlingTeam:'Team B',teamA:'Team A',teamB:'Team B'};
+
+test('chasing side probability rises when score improves at the same match state',()=>{
+ const behind=calculateScoreDrivenWinProbability({...baseScore,runs:100});
+ const ahead=calculateScoreDrivenWinProbability({...baseScore,runs:160});
+ assert.ok(ahead>behind);
+});
+
+test('chasing side probability falls when wickets are lost',()=>{
+ const safe=calculateScoreDrivenWinProbability({...baseScore,wickets:2});
+ const damaged=calculateScoreDrivenWinProbability({...baseScore,wickets:8});
+ assert.ok(safe>damaged);
+});
+
+test('probability is assigned to the correct team when batting side is Team B',()=>{
+ const pA=calculateScoreDrivenWinProbability({...baseScore,battingTeam:'Team B',bowlingTeam:'Team A'});
+ assert.ok(pA<0.5);
+});
+
+test('first innings estimate moves with projected score and validates score snapshot',()=>{
+ const low=calculateScoreDrivenWinProbability({...baseScore,currentInnings:1,target:null,runs:35,legalBalls:60});
+ const high=calculateScoreDrivenWinProbability({...baseScore,currentInnings:1,target:null,runs:100,legalBalls:60});
+ assert.ok(high>low);
+ assert.throws(()=>calculateScoreDrivenWinProbability({...baseScore,currentInnings:2,target:null}),/CRICKET_TARGET_REQUIRED/);
+});
+
+test('score probabilities become reciprocal fair odds',()=>{
+ assert.deepEqual(scoreDrivenFairOdds(0.8),{backA:1.25,backB:5});
+});
