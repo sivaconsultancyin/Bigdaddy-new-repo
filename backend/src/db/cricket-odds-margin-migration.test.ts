@@ -13,4 +13,8 @@ test('Cricket odds margin persists fair/effective prices and audit history',()=>
  assert.ok(migration.includes('cricket_set_manual_market_priced'));
  assert.ok(migration.includes('cricket_set_fancy_market_v2_priced'));
  assert.ok(migration.includes('INSERT INTO public.cricket_market_pricing_audit'));
+ assert.ok(migration.includes('pricing_mode'));
+ assert.ok(migration.includes('score_snapshot JSONB'));
+ assert.ok(migration.includes('cricket_set_score_driven_market_priced'));
+ assert.ok(migration.includes("'SCORE_DRIVEN',p_score_snapshot"));
 });
