@@ -386,6 +386,16 @@ cricketRouter.post('/matches/:matchId/undo-last-delivery', authenticateJWT, requ
     const result = await supabaseRequest<any>('POST', 'rpc/cricket_undo_last_delivery', {
       p_match_id: String(req.params.matchId), p_actor_id: req.user!.id,
     });
+    // Undo changes the authoritative score just like recording a delivery.
+    // Reprice from the returned, already-persisted match snapshot so odds never
+    // remain tied to the delivery that was just rolled back.
+    if(result?.match){
+      try{
+        await refreshScoreDrivenMarketOdds(result.match,req.user!.id);
+      }catch(oddsError:any){
+        console.error('CRICKET_SCORE_ODDS_REFRESH_AFTER_UNDO_FAILED',oddsError?.message||oddsError);
+      }
+    }
     db.logAudit({ actorId:req.user!.id, actorUsername:req.user!.username, actorRole:req.user!.role,
       action:'CRICKET_DELIVERY_UNDONE', targetType:'CRICKET_MATCH', targetId:String(req.params.matchId),
       details:{deliveryId:result?.undone_delivery_id} });
