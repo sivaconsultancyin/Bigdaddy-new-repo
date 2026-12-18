@@ -1,9 +1,9 @@
 -- Portfolio-level cricket Back/Lay exposure reservation and net settlement.
 -- The existing Main Wallet and shared escrow remain the only player wallet path.
 -- Pause match/market bet writes while existing escrow is reconciled and exposure rows are seeded.
-LOCK TABLE public.cricket_matches IN SHARE ROW EXCLUSIVE MODE;
-LOCK TABLE public.cricket_betting_markets IN SHARE ROW EXCLUSIVE MODE;
-LOCK TABLE public.cricket_virtual_bets IN SHARE ROW EXCLUSIVE MODE;
+LOCK TABLE public.cricket_matches IN EXCLUSIVE MODE;
+LOCK TABLE public.cricket_betting_markets IN EXCLUSIVE MODE;
+LOCK TABLE public.cricket_virtual_bets IN EXCLUSIVE MODE;
 
 CREATE TABLE IF NOT EXISTS public.cricket_bet_exposure (
   user_id TEXT NOT NULL,
