@@ -89,7 +89,13 @@ export function calculateScoreDrivenWinProbability(score:CricketScoreSnapshot):n
       battingProbability=1/(1+Math.exp(-z));
     }
   } else {
-    const ballsUsed=Math.max(1,balls),oversUsed=ballsUsed/6;
+    if(balls===0){
+      battingProbability=0.5;
+    } else if(wickets>=10){
+      const z=Math.max(-6,Math.min(6,(runs-baseRunRate*overs)/Math.max(18,overs*1.35)));
+      battingProbability=1/(1+Math.exp(-z));
+    } else {
+    const ballsUsed=balls,oversUsed=ballsUsed/6;
     const currentRate=runs/oversUsed;
     const observedWeight=Math.min(0.72,balls/(overs*6)*1.15);
     const projectedRate=baseRunRate*(1-observedWeight)+currentRate*observedWeight;
@@ -100,6 +106,7 @@ export function calculateScoreDrivenWinProbability(score:CricketScoreSnapshot):n
     const scale=Math.max(18,overs*1.35);
     const z=Math.max(-6,Math.min(6,(projectedTotal-par)/scale));
     battingProbability=1/(1+Math.exp(-z));
+    }
   }
   const teamAProbability=battingIsA?battingProbability:1-battingProbability;
   return Math.max(0.005,Math.min(0.995,teamAProbability));
