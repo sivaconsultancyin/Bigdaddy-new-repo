@@ -17,15 +17,25 @@ CREATE TABLE IF NOT EXISTS public.cricket_bet_exposure (
   PRIMARY KEY (user_id, match_id, market_type)
 );
 
--- Existing data has a shared escrow wallet. Ensure its balance covers every
--- currently-open Cricket individual lock before switching settlement semantics.
-DO $
+-- Reconcile and immediately net all currently-open Cricket portfolios.
+-- The migration holds match/market/bet table locks above, so the snapshot is stable.
+DO $reconcile$
 DECLARE
   v_required NUMERIC(18,2);
   v_escrow public.wallets%ROWTYPE;
   v_treasury public.wallets%ROWTYPE;
+  v_player public.wallets%ROWTYPE;
   v_shortfall NUMERIC(18,2);
+  v_locked NUMERIC(18,2);
+  v_pl_a NUMERIC(18,2);
+  v_pl_b NUMERIC(18,2);
+  v_target NUMERIC(18,2);
+  v_release NUMERIC(18,2);
+  v_group RECORD;
+  v_lock_key TEXT;
+  v_key_hash TEXT;
   v_transfer JSONB;
+  v_now TIMESTAMPTZ:=NOW();
 BEGIN
   IF EXISTS (SELECT 1 FROM public.game_bets
               WHERE status NOT IN ('WON','LOST','CANCELLED','REFUNDED','VOID','SETTLED'))
@@ -35,13 +45,40 @@ BEGIN
                  WHERE status='PENDING' OR (status='APPROVED' AND transaction_id IS NULL)) THEN
     RAISE EXCEPTION 'CRICKET_ESCROW_RECONCILIATION_BLOCKED_BY_OTHER_OPEN_OBLIGATIONS';
   END IF;
-  SELECT round(COALESCE(SUM(CASE WHEN bet_side='BACK' THEN stake ELSE liability END),0),2)
-    INTO v_required
-    FROM public.cricket_virtual_bets WHERE status='OPEN';
-  SELECT * INTO v_escrow FROM public.wallets WHERE id='wallet-system-escrow' AND wallet_type='ESCROW';
+
+  SELECT * INTO v_escrow FROM public.wallets
+   WHERE id='wallet-system-escrow' AND wallet_type='ESCROW';
   IF NOT FOUND THEN RAISE EXCEPTION 'BET_ESCROW_WALLET_NOT_FOUND'; END IF;
-  SELECT * INTO v_treasury FROM public.wallets WHERE id='wallet-system-treasury' AND wallet_type='TREASURY';
+  SELECT * INTO v_treasury FROM public.wallets
+   WHERE id='wallet-system-treasury' AND wallet_type='TREASURY';
   IF NOT FOUND THEN RAISE EXCEPTION 'TREASURY_WALLET_NOT_FOUND'; END IF;
+
+  -- Acquire transfer idempotency locks first, then every participating wallet
+  -- in deterministic ID order. execute_wallet_transfer reuses these locks.
+  FOR v_lock_key IN
+    SELECT 'CRICKET_ESCROW_RECONCILE_20261218130000'
+    UNION ALL
+    SELECT 'CRICKET_NET_REBASE_RELEASE_'||md5(user_id||':'||match_id||':'||market_type)
+      FROM public.cricket_virtual_bets
+     WHERE status='OPEN'
+     GROUP BY user_id,match_id,market_type
+    ORDER BY 1
+  LOOP
+    PERFORM pg_advisory_xact_lock(hashtextextended(v_lock_key,0));
+  END LOOP;
+
+  PERFORM 1 FROM public.wallets w
+   WHERE w.id IN (v_escrow.id,v_treasury.id)
+      OR (w.wallet_type='PLAYER' AND w.user_id IN (
+        SELECT DISTINCT b.user_id FROM public.cricket_virtual_bets b WHERE b.status='OPEN'
+      ))
+   ORDER BY w.id FOR UPDATE;
+
+  SELECT * INTO v_escrow FROM public.wallets WHERE id='wallet-system-escrow';
+  SELECT * INTO v_treasury FROM public.wallets WHERE id='wallet-system-treasury';
+  SELECT round(COALESCE(SUM(CASE WHEN bet_side='BACK' THEN stake ELSE liability END),0),2)
+    INTO v_required FROM public.cricket_virtual_bets WHERE status='OPEN';
+
   v_shortfall:=round(GREATEST(0,v_required-v_escrow.balance),2);
   IF v_shortfall>0 THEN
     v_transfer:=public.execute_wallet_transfer(
@@ -52,24 +89,66 @@ BEGIN
       jsonb_build_object('purpose','cover_existing_open_cricket_bets_before_net_exposure',
         'required_cricket_reserve',v_required,'previous_escrow_balance',v_escrow.balance,
         'shortfall',v_shortfall),
-      NOW(),
+      v_now,
       'led-cricket-escrow-reconcile-debit-20261218130000',
       'Treasury funding for existing Cricket open-bet escrow shortfall',
       'led-cricket-escrow-reconcile-credit-20261218130000',
       'Cricket open-bet escrow reconciliation'
     );
   END IF;
-END $;
 
--- Existing OPEN bets were individually escrowed. Preserve their current escrow
--- amount as the starting reservation; the next bet or settlement will re-net it.
-INSERT INTO public.cricket_bet_exposure(user_id, match_id, market_type, reserved_amount)
-SELECT user_id, match_id, market_type,
-       round(SUM(CASE WHEN bet_side='BACK' THEN stake ELSE liability END),2)
-  FROM public.cricket_virtual_bets
- WHERE status='OPEN'
- GROUP BY user_id, match_id, market_type
-ON CONFLICT (user_id, match_id, market_type) DO NOTHING;
+  FOR v_group IN
+    SELECT user_id,match_id,market_type FROM public.cricket_virtual_bets
+     WHERE status='OPEN' GROUP BY user_id,match_id,market_type
+     ORDER BY user_id,match_id,market_type
+  LOOP
+    SELECT
+      round(COALESCE(SUM(CASE WHEN bet_side='BACK' THEN stake ELSE liability END),0),2),
+      round(COALESCE(SUM(CASE
+        WHEN bet_side='BACK' THEN CASE WHEN selection='A' THEN round(stake*(odds-1),2) ELSE -stake END
+        ELSE CASE WHEN selection='A' THEN -liability ELSE stake END END),0),2),
+      round(COALESCE(SUM(CASE
+        WHEN bet_side='BACK' THEN CASE WHEN selection='B' THEN round(stake*(odds-1),2) ELSE -stake END
+        ELSE CASE WHEN selection='B' THEN -liability ELSE stake END END),0),2)
+      INTO v_locked,v_pl_a,v_pl_b
+      FROM public.cricket_virtual_bets
+     WHERE user_id=v_group.user_id AND match_id=v_group.match_id
+       AND market_type=v_group.market_type AND status='OPEN';
+
+    v_target:=GREATEST(0,round(-LEAST(v_pl_a,v_pl_b),2));
+    IF v_target>v_locked THEN
+      RAISE EXCEPTION 'CRICKET_LEGACY_PORTFOLIO_RESERVE_MISMATCH: required %, individually locked %',v_target,v_locked;
+    END IF;
+    v_release:=round(v_locked-v_target,2);
+    v_key_hash:=md5(v_group.user_id||':'||v_group.match_id||':'||v_group.market_type);
+
+    IF v_release>0 THEN
+      SELECT * INTO v_player FROM public.wallets
+       WHERE user_id=v_group.user_id AND wallet_type='PLAYER';
+      IF NOT FOUND THEN RAISE EXCEPTION 'MAIN_WALLET_NOT_FOUND'; END IF;
+      v_transfer:=public.execute_wallet_transfer(
+        'cricket-net-rebase-release-'||v_key_hash,
+        'CRICKET_NET_REBASE_RELEASE_'||v_key_hash,
+        'BET_ESCROW_REFUND',
+        v_release,v_escrow.id,v_player.id,
+        jsonb_build_object('purpose','release_legacy_over_reservation',
+          'cricket_match_id',v_group.match_id,'market_type',v_group.market_type,
+          'user_id',v_group.user_id,'previous_individual_locks',v_locked,
+          'new_net_exposure',v_target,'released_amount',v_release),
+        v_now,
+        'led-cricket-net-rebase-debit-'||v_key_hash,
+        'Legacy Cricket excess reserve released from escrow',
+        'led-cricket-net-rebase-credit-'||v_key_hash,
+        'Legacy Cricket excess reserve returned to Main Wallet'
+      );
+    END IF;
+
+    INSERT INTO public.cricket_bet_exposure(user_id,match_id,market_type,reserved_amount,updated_at)
+    VALUES(v_group.user_id,v_group.match_id,v_group.market_type,v_target,v_now)
+    ON CONFLICT(user_id,match_id,market_type)
+    DO UPDATE SET reserved_amount=EXCLUDED.reserved_amount,updated_at=EXCLUDED.updated_at;
+  END LOOP;
+END $reconcile$;
 
 CREATE INDEX IF NOT EXISTS idx_cricket_bet_exposure_match_market
   ON public.cricket_bet_exposure(match_id, market_type);
@@ -226,7 +305,7 @@ END $$;
 CREATE OR REPLACE FUNCTION public.cricket_require_net_exposure_engine()
 RETURNS TRIGGER
 LANGUAGE plpgsql
-SET search_path=public,pg_temp AS $
+SET search_path=public,pg_temp AS $trigger$
 DECLARE
   v_market_type TEXT:=NULLIF(current_setting('app.cricket_market_type',TRUE),'');
 BEGIN
@@ -235,7 +314,7 @@ BEGIN
     RAISE EXCEPTION 'CRICKET_NET_EXPOSURE_ENGINE_REQUIRED';
   END IF;
   RETURN NEW;
-END $;
+END $trigger$;
 DROP TRIGGER IF EXISTS cricket_require_net_exposure_engine ON public.cricket_virtual_bets;
 CREATE TRIGGER cricket_require_net_exposure_engine
 BEFORE INSERT ON public.cricket_virtual_bets
