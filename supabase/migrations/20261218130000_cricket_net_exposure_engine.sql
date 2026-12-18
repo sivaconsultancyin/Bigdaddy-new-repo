@@ -1,5 +1,10 @@
 -- Portfolio-level cricket Back/Lay exposure reservation and net settlement.
 -- The existing Main Wallet and shared escrow remain the only player wallet path.
+-- Pause match/market bet writes while existing escrow is reconciled and exposure rows are seeded.
+LOCK TABLE public.cricket_matches IN SHARE ROW EXCLUSIVE MODE;
+LOCK TABLE public.cricket_betting_markets IN SHARE ROW EXCLUSIVE MODE;
+LOCK TABLE public.cricket_virtual_bets IN SHARE ROW EXCLUSIVE MODE;
+
 CREATE TABLE IF NOT EXISTS public.cricket_bet_exposure (
   user_id TEXT NOT NULL,
   match_id TEXT NOT NULL,
@@ -11,6 +16,46 @@ CREATE TABLE IF NOT EXISTS public.cricket_bet_exposure (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (user_id, match_id, market_type)
 );
+
+-- Existing data has a shared escrow wallet. Ensure its balance covers every
+-- currently-open Cricket individual lock before switching settlement semantics.
+DO $
+DECLARE
+  v_required NUMERIC(18,2);
+  v_escrow public.wallets%ROWTYPE;
+  v_treasury public.wallets%ROWTYPE;
+  v_shortfall NUMERIC(18,2);
+  v_transfer JSONB;
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.game_bets WHERE status IN ('OPEN','PENDING'))
+     OR EXISTS (SELECT 1 FROM public.aviator_bets WHERE status='PENDING') THEN
+    RAISE EXCEPTION 'CRICKET_ESCROW_RECONCILIATION_BLOCKED_BY_OTHER_OPEN_BETS';
+  END IF;
+  SELECT round(COALESCE(SUM(CASE WHEN bet_side='BACK' THEN stake ELSE liability END),0),2)
+    INTO v_required
+    FROM public.cricket_virtual_bets WHERE status='OPEN';
+  SELECT * INTO v_escrow FROM public.wallets WHERE id='wallet-system-escrow' AND wallet_type='ESCROW';
+  IF NOT FOUND THEN RAISE EXCEPTION 'BET_ESCROW_WALLET_NOT_FOUND'; END IF;
+  SELECT * INTO v_treasury FROM public.wallets WHERE id='wallet-system-treasury' AND wallet_type='TREASURY';
+  IF NOT FOUND THEN RAISE EXCEPTION 'TREASURY_WALLET_NOT_FOUND'; END IF;
+  v_shortfall:=round(GREATEST(0,v_required-v_escrow.balance),2);
+  IF v_shortfall>0 THEN
+    v_transfer:=public.execute_wallet_transfer(
+      'cricket-escrow-reconcile-20261218130000',
+      'CRICKET_ESCROW_RECONCILE_20261218130000',
+      'BET_ESCROW_RECONCILIATION',
+      v_shortfall,v_treasury.id,v_escrow.id,
+      jsonb_build_object('purpose','cover_existing_open_cricket_bets_before_net_exposure',
+        'required_cricket_reserve',v_required,'previous_escrow_balance',v_escrow.balance,
+        'shortfall',v_shortfall),
+      NOW(),
+      'led-cricket-escrow-reconcile-debit-20261218130000',
+      'Treasury funding for existing Cricket open-bet escrow shortfall',
+      'led-cricket-escrow-reconcile-credit-20261218130000',
+      'Cricket open-bet escrow reconciliation'
+    );
+  END IF;
+END $;
 
 -- Existing OPEN bets were individually escrowed. Preserve their current escrow
 -- amount as the starting reservation; the next bet or settlement will re-net it.
