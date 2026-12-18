@@ -4,6 +4,7 @@ import {resolve} from 'node:path';
 import {test} from 'node:test';
 
 const migration=await readFile(resolve(process.cwd(),'supabase/migrations/20261219010000_cricket_odds_margin_engine.sql'),'utf8');
+const scoreMigration=await readFile(resolve(process.cwd(),'supabase/migrations/20261219010001_cricket_score_driven_odds.sql'),'utf8');
 
 test('Cricket odds margin persists fair/effective prices and audit history',()=>{
  assert.ok(migration.includes('CREATE TABLE IF NOT EXISTS public.cricket_market_pricing'));
@@ -15,6 +16,8 @@ test('Cricket odds margin persists fair/effective prices and audit history',()=>
  assert.ok(migration.includes('INSERT INTO public.cricket_market_pricing_audit'));
  assert.ok(migration.includes('pricing_mode'));
  assert.ok(migration.includes('score_snapshot JSONB'));
- assert.ok(migration.includes('cricket_set_score_driven_market_priced'));
- assert.ok(migration.includes("'SCORE_DRIVEN',p_score_snapshot"));
+ assert.ok(scoreMigration.includes('cricket_set_score_driven_market_priced'));
+ assert.ok(scoreMigration.includes("'SCORE_DRIVEN',p_score_snapshot"));
+ assert.ok(scoreMigration.includes('cricket_market_pricing_audit'));
+ assert.ok(scoreMigration.includes('p_score_snapshot JSONB'));
 });
