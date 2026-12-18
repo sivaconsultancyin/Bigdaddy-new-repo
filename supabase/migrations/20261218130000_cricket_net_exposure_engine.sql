@@ -322,6 +322,26 @@ FOR EACH ROW EXECUTE FUNCTION public.cricket_require_net_exposure_engine();
 REVOKE ALL ON FUNCTION public.cricket_require_net_exposure_engine() FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.cricket_require_net_exposure_engine() TO service_role;
 
+-- Prevent a legacy in-flight per-bet settlement from transferring funds and
+-- then marking bets terminal after this migration commits.
+CREATE OR REPLACE FUNCTION public.cricket_require_net_exposure_settlement()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path=public,pg_temp AS $settlement$
+BEGIN
+  IF OLD.status='OPEN' AND NEW.status IN ('WON','LOST','REFUNDED')
+     AND current_setting('app.cricket_net_settlement',TRUE) IS DISTINCT FROM 'enabled' THEN
+    RAISE EXCEPTION 'CRICKET_NET_EXPOSURE_SETTLEMENT_REQUIRED';
+  END IF;
+  RETURN NEW;
+END $settlement$;
+DROP TRIGGER IF EXISTS cricket_require_net_exposure_settlement ON public.cricket_virtual_bets;
+CREATE TRIGGER cricket_require_net_exposure_settlement
+BEFORE UPDATE OF status ON public.cricket_virtual_bets
+FOR EACH ROW EXECUTE FUNCTION public.cricket_require_net_exposure_settlement();
+REVOKE ALL ON FUNCTION public.cricket_require_net_exposure_settlement() FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.cricket_require_net_exposure_settlement() TO service_role;
+
 -- Market-aware adapter: map the chosen market's odds into the legacy placement
 -- RPC only inside this transaction, then restore the shared odds columns.
 CREATE OR REPLACE FUNCTION public.cricket_place_virtual_token_bet(
@@ -440,6 +460,7 @@ BEGIN
   IF NOT p_allow_early_toss AND v_match.status NOT IN ('COMPLETED','ABANDONED') THEN
     RAISE EXCEPTION 'CRICKET_MATCH_MUST_BE_COMPLETED_OR_ABANDONED';
   END IF;
+  PERFORM set_config('app.cricket_net_settlement','enabled',TRUE);
   SELECT * INTO v_escrow FROM public.wallets WHERE id='wallet-system-escrow' AND wallet_type='ESCROW';
   IF NOT FOUND THEN RAISE EXCEPTION 'BET_ESCROW_WALLET_NOT_FOUND'; END IF;
   SELECT * INTO v_treasury FROM public.wallets WHERE id='wallet-system-treasury' AND wallet_type='TREASURY';
