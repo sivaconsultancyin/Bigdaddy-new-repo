@@ -6,6 +6,7 @@ import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 import { UserRole } from '../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../shared/src/constants';
 import { backendWalletService } from '../services/wallet.service';
+import { DEFAULT_MARKET_MARGIN_BPS, calculateScoreDrivenWinProbability, priceFancyMarket, priceStandardMarket, scoreDrivenFairOdds } from './odds-engine';
 
 export const cricketRouter = Router();
 
@@ -54,6 +55,55 @@ function publicMatch(row: any) {
     striker: row.striker, nonStriker: row.non_striker, currentBowler: row.current_bowler,
     updatedAt: row.updated_at,
   };
+}
+
+
+/**
+ * Reprice only markets explicitly initialized by an admin.
+ * Match Odds and Bookmaker share a score-derived fair probability, but retain
+ * independent margins and their existing Back/Lay spread. Toss and Fancy remain manual.
+ */
+async function refreshScoreDrivenMarketOdds(match:any, actorId:string):Promise<boolean> {
+  if(!match||String(match.status).toUpperCase()!=='LIVE')return false;
+  const snapshot={
+    format:String(match.format||'T20'),oversLimit:Number(match.overs_limit),
+    currentInnings:Number(match.current_innings),runs:Number(match.runs),
+    wickets:Number(match.wickets),legalBalls:Number(match.legal_balls),
+    target:match.target===null||match.target===undefined?null:Number(match.target),
+    battingTeam:String(match.batting_team||''),bowlingTeam:String(match.bowling_team||''),
+    teamA:String(match.team_a||''),teamB:String(match.team_b||''),
+  };
+  const probabilityA=calculateScoreDrivenWinProbability(snapshot);
+  const generated=scoreDrivenFairOdds(probabilityA);
+  const matchId=encodeURIComponent(String(match.id));
+  const [pricingRows,marketRows]=await Promise.all([
+    supabaseRequest<any[]>('GET',`cricket_market_pricing?select=market_type,margin_bps,fair_odds&match_id=eq.${matchId}&market_type=in.(MATCH_ODDS,BOOKMAKER)`),
+    supabaseRequest<any[]>('GET',`cricket_betting_markets?select=*&match_id=eq.${matchId}&limit=1`)
+  ]);
+  if(!Array.isArray(pricingRows)||pricingRows.length===0)return false;
+  const market=marketRows?.[0]||{};
+  let updated=false;
+  for(const row of pricingRows){
+    const marketType=String(row.market_type||'').toUpperCase();
+    if(!['MATCH_ODDS','BOOKMAKER'].includes(marketType))continue;
+    const previous=row.fair_odds&&typeof row.fair_odds==='object'?row.fair_odds:{};
+    const spreadA=Math.max(0,Number(previous.layA??generated.backA+0.02)-Number(previous.backA??generated.backA));
+    const spreadB=Math.max(0,Number(previous.layB??generated.backB+0.02)-Number(previous.backB??generated.backB));
+    const fairOdds={backA:generated.backA,layA:Math.round((generated.backA+spreadA)*100)/100,
+      backB:generated.backB,layB:Math.round((generated.backB+spreadB)*100)/100};
+    const marginBps=Number.isInteger(Number(row.margin_bps))?Number(row.margin_bps):DEFAULT_MARKET_MARGIN_BPS;
+    const effective=priceStandardMarket(fairOdds,marginBps);
+    const bettingOpen=marketType==='BOOKMAKER'?market.bookmaker_betting_open===true:market.betting_open===true;
+    await supabaseRequest<any>('POST','rpc/cricket_set_score_driven_market_priced',{
+      p_match_id:String(match.id),p_market_type:marketType,
+      p_back_odds_a:effective.backA,p_lay_odds_a:effective.layA,
+      p_back_odds_b:effective.backB,p_lay_odds_b:effective.layB,
+      p_betting_open:bettingOpen,p_actor_id:actorId,p_margin_bps:marginBps,
+      p_fair_odds:fairOdds,p_effective_odds:effective,p_score_snapshot:snapshot
+    });
+    updated=true;
+  }
+  return updated;
 }
 
 
@@ -113,37 +163,50 @@ cricketRouter.get('/virtual-tokens/me', authenticateJWT, requireRole(UserRole.PL
 cricketRouter.get('/matches/:matchId/market', authenticateJWT, async(req:AuthenticatedRequest,res)=>{
   try{
     const id=encodeURIComponent(String(req.params.matchId));
-    const [matches,markets]=await Promise.all([
+    const [matches,markets,pricing]=await Promise.all([
       supabaseRequest<any[]>('GET',`cricket_matches?select=*&id=eq.${id}&limit=1`),
-      supabaseRequest<any[]>('GET',`cricket_betting_markets?select=*&match_id=eq.${id}&limit=1`)
+      supabaseRequest<any[]>('GET',`cricket_betting_markets?select=*&match_id=eq.${id}&limit=1`),
+      supabaseRequest<any[]>('GET',`cricket_market_pricing?select=market_type,margin_bps,fair_odds,effective_odds,pricing_mode,score_snapshot,updated_at&match_id=eq.${id}`)
     ]);
     if(!matches?.[0])return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
-    return res.json({match:publicMatch(matches[0]),market:markets?.[0]||null});
+    return res.json({match:publicMatch(matches[0]),market:markets?.[0]||null,pricing:pricing||[]});
   }catch(error:any){return res.status(503).json({error:error.message||'CRICKET_MARKET_UNAVAILABLE'});}
 });
 cricketRouter.patch('/matches/:matchId/market', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async(req:AuthenticatedRequest,res)=>{
   const marketType=String(req.body?.marketType||'MATCH_ODDS').toUpperCase();
-  const oddsA=Number(req.body?.backOddsA),layA=Number(req.body?.layOddsA),oddsB=Number(req.body?.backOddsB),layB=Number(req.body?.layOddsB);
+  const marginPct=Number(req.body?.marginPercent ?? (DEFAULT_MARKET_MARGIN_BPS/100));
+  if(!Number.isFinite(marginPct)||marginPct<0||marginPct>10||Math.abs(marginPct*100-Math.round(marginPct*100))>1e-8)
+    return res.status(400).json({error:'INVALID_MARKET_MARGIN_PERCENT'});
+  const marginBps=Math.round(marginPct*100);
   const bettingOpen=req.body?.bettingOpen===true;
   const fancyTypes=['FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS'];
   try{
     if(fancyTypes.includes(marketType)){
-      const scoreLine=Number(req.body?.scoreLine),yesOdds=Number(req.body?.yesOdds),noOdds=Number(req.body?.noOdds),innings=Number(req.body?.innings);
-      if(!Number.isFinite(scoreLine)||scoreLine<0||scoreLine>100000||![yesOdds,noOdds].every(v=>Number.isFinite(v)&&v>=1.01&&v<=1000)||![1,2].includes(innings))
+      const scoreLine=Number(req.body?.scoreLine),fairYes=Number(req.body?.yesOdds),fairNo=Number(req.body?.noOdds),innings=Number(req.body?.innings);
+      if(!Number.isFinite(scoreLine)||scoreLine<0||scoreLine>100000||![1,2].includes(innings))
         return res.status(400).json({error:'INVALID_CRICKET_FANCY_SETTINGS'});
-      const result=await supabaseRequest<any>('POST','rpc/cricket_set_fancy_market_v2',{
-        p_match_id:String(req.params.matchId),p_market_type:marketType,p_score_line:scoreLine,p_yes_odds:yesOdds,p_no_odds:noOdds,p_innings:innings,
-        p_betting_open:bettingOpen,p_actor_id:req.user!.id
+      const effective=priceFancyMarket({yes:fairYes,no:fairNo},marginBps);
+      const fairOdds={yes:fairYes,no:fairNo};
+      const effectiveOdds={yes:effective.yes,no:effective.no};
+      const result=await supabaseRequest<any>('POST','rpc/cricket_set_fancy_market_v2_priced',{
+        p_match_id:String(req.params.matchId),p_market_type:marketType,p_score_line:scoreLine,
+        p_yes_odds:effective.yes,p_no_odds:effective.no,p_innings:innings,p_betting_open:bettingOpen,
+        p_actor_id:req.user!.id,p_margin_bps:marginBps,p_fair_odds:fairOdds,p_effective_odds:effectiveOdds
       });
-      return res.json(result);
+      return res.json({...result,marginBps,effectiveOdds});
     }
-    if(!['MATCH_ODDS','BOOKMAKER','TOSS'].includes(marketType)||![oddsA,layA,oddsB,layB].every(v=>Number.isFinite(v)&&v>=1.01&&v<=1000)||layA<oddsA||layB<oddsB)
-      return res.status(400).json({error:'INVALID_CRICKET_ODDS'});
-    const result=await supabaseRequest<any>('POST','rpc/cricket_set_manual_market',{
-      p_match_id:String(req.params.matchId),p_market_type:marketType,p_back_odds_a:oddsA,p_lay_odds_a:layA,
-      p_back_odds_b:oddsB,p_lay_odds_b:layB,p_betting_open:bettingOpen,p_actor_id:req.user!.id
+    const fair={backA:Number(req.body?.backOddsA),layA:Number(req.body?.layOddsA),backB:Number(req.body?.backOddsB),layB:Number(req.body?.layOddsB)};
+    if(!['MATCH_ODDS','BOOKMAKER','TOSS'].includes(marketType))
+      return res.status(400).json({error:'INVALID_CRICKET_MARKET_TYPE'});
+    const effective=priceStandardMarket(fair,marginBps);
+    const fairOdds={...fair};
+    const effectiveOdds={...effective};
+    const result=await supabaseRequest<any>('POST','rpc/cricket_set_manual_market_priced',{
+      p_match_id:String(req.params.matchId),p_market_type:marketType,p_back_odds_a:effective.backA,p_lay_odds_a:effective.layA,
+      p_back_odds_b:effective.backB,p_lay_odds_b:effective.layB,p_betting_open:bettingOpen,p_actor_id:req.user!.id,
+      p_margin_bps:marginBps,p_fair_odds:fairOdds,p_effective_odds:effectiveOdds
     });
-    return res.json(result);
+    return res.json({...result,marginBps,effectiveOdds});
   }catch(error:any){return res.status(400).json({error:error.message||'CRICKET_MARKET_UPDATE_FAILED'});}
 });
 cricketRouter.post('/matches/:matchId/bets', authenticateJWT, async (req: AuthenticatedRequest, res) => {
@@ -237,6 +300,7 @@ cricketRouter.post('/matches/:matchId/deliveries', authenticateJWT, requireRole(
       p_batter_runs:batterRuns,p_extras:0,p_extra_type:'NONE',p_is_wicket:isWicket,
       p_wicket_type:isWicket?'WICKET':'',p_new_batter:'',p_dismissed_batter:''
     });
+    if(result?.match){try{await refreshScoreDrivenMarketOdds(result.match,req.user!.id);}catch(oddsError:any){console.error('CRICKET_SCORE_ODDS_REFRESH_FAILED',oddsError?.message||oddsError);}}
     db.logAudit({actorId:req.user!.id,actorUsername:req.user!.username,actorRole:req.user!.role,
       action:'CRICKET_DELIVERY_RECORDED',targetType:'CRICKET_MATCH',targetId:String(req.params.matchId),
       details:{runs:batterRuns,isWicket,deliveryId:result?.delivery_id}});
@@ -310,6 +374,7 @@ cricketRouter.patch('/matches/:matchId/status', authenticateJWT, requireRole(Use
     }
     const saved=await supabaseRequest<any[]>('PATCH',`cricket_matches?id=eq.${matchId}&select=*`,patch,'return=representation');
     if(!saved?.[0])return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
+    if(status==='LIVE'){try{await refreshScoreDrivenMarketOdds(saved[0],req.user!.id);}catch(oddsError:any){console.error('CRICKET_SCORE_ODDS_REFRESH_FAILED',oddsError?.message||oddsError);}}
     db.logAudit({actorId:req.user!.id,actorUsername:req.user!.username,actorRole:req.user!.role,
       action:'CRICKET_MATCH_STATUS_UPDATED',targetType:'CRICKET_MATCH',targetId:String(req.params.matchId),
       details:{status,currentInnings,battingTeam:patch.batting_team,bowlingTeam:patch.bowling_team}});
@@ -321,6 +386,16 @@ cricketRouter.post('/matches/:matchId/undo-last-delivery', authenticateJWT, requ
     const result = await supabaseRequest<any>('POST', 'rpc/cricket_undo_last_delivery', {
       p_match_id: String(req.params.matchId), p_actor_id: req.user!.id,
     });
+    // Undo changes the authoritative score just like recording a delivery.
+    // Reprice from the returned, already-persisted match snapshot so odds never
+    // remain tied to the delivery that was just rolled back.
+    if(result?.match){
+      try{
+        await refreshScoreDrivenMarketOdds(result.match,req.user!.id);
+      }catch(oddsError:any){
+        console.error('CRICKET_SCORE_ODDS_REFRESH_AFTER_UNDO_FAILED',oddsError?.message||oddsError);
+      }
+    }
     db.logAudit({ actorId:req.user!.id, actorUsername:req.user!.username, actorRole:req.user!.role,
       action:'CRICKET_DELIVERY_UNDONE', targetType:'CRICKET_MATCH', targetId:String(req.params.matchId),
       details:{deliveryId:result?.undone_delivery_id} });
