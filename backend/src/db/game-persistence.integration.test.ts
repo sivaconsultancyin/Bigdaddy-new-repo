@@ -16,13 +16,15 @@ test('durable game persistence integration', { skip: !enabled }, async (t) => {
 
   t.after(async () => { await pool.end(); });
 
+  for (const role of ['anon', 'authenticated', 'service_role']) {
+    try {
+      await pool.query(`CREATE ROLE ${role}`);
+    } catch (error) {
+      if ((error as { code?: string }).code !== '42710') throw error;
+    }
+  }
+
   await pool.query(`
-    DO $
-    BEGIN
-      BEGIN CREATE ROLE anon; EXCEPTION WHEN duplicate_object THEN NULL; END;
-      BEGIN CREATE ROLE authenticated; EXCEPTION WHEN duplicate_object THEN NULL; END;
-      BEGIN CREATE ROLE service_role; EXCEPTION WHEN duplicate_object THEN NULL; END;
-    END $;
     DROP TABLE IF EXISTS public.game_settlements CASCADE;
     DROP TABLE IF EXISTS public.aviator_bets CASCADE;
     DROP TABLE IF EXISTS public.aviator_rounds CASCADE;
