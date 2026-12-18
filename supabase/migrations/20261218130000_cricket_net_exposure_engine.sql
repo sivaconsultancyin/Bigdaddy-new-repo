@@ -125,12 +125,12 @@ BEGIN
   v_new_reserve:=GREATEST(0,round(-LEAST(v_pl_a,v_pl_b),2));
   v_delta:=round(v_new_reserve-v_old_reserve,2);
 
-  SELECT * INTO v_player FROM public.wallets
-   WHERE user_id=p_user_id AND wallet_type='PLAYER' FOR UPDATE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'MAIN_WALLET_NOT_FOUND'; END IF;
   SELECT * INTO v_escrow FROM public.wallets
    WHERE id='wallet-system-escrow' AND wallet_type='ESCROW' FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'BET_ESCROW_WALLET_NOT_FOUND'; END IF;
+  SELECT * INTO v_player FROM public.wallets
+   WHERE user_id=p_user_id AND wallet_type='PLAYER' FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'MAIN_WALLET_NOT_FOUND'; END IF;
 
   IF v_delta>0 THEN
     IF v_player.balance<v_delta THEN RAISE EXCEPTION 'INSUFFICIENT_MAIN_WALLET_BALANCE'; END IF;
@@ -262,6 +262,7 @@ DECLARE
   v_refunded INTEGER:=0;
   v_group_won INTEGER:=0;
   v_group_lost INTEGER:=0;
+  v_group_refunded INTEGER:=0;
 BEGIN
   IF p_outcome NOT IN ('A','B','VOID') THEN RAISE EXCEPTION 'INVALID_CRICKET_BET_OUTCOME'; END IF;
   SELECT * INTO v_match FROM public.cricket_matches WHERE id=p_match_id FOR UPDATE;
@@ -313,8 +314,11 @@ BEGIN
       END IF;
       UPDATE public.cricket_virtual_bets SET status='REFUNDED',settled_at=v_now
        WHERE match_id=p_match_id AND user_id=v_group.user_id AND market_type=v_group.market_type AND status='OPEN';
-      v_refunded:=v_refunded+(SELECT COUNT(*) FROM public.cricket_virtual_bets
-        WHERE match_id=p_match_id AND user_id=v_group.user_id AND market_type=v_group.market_type AND status='REFUNDED' AND settled_at=v_now);
+      SELECT COUNT(*) INTO v_group_refunded FROM public.cricket_virtual_bets
+       WHERE match_id=p_match_id AND user_id=v_group.user_id AND market_type=v_group.market_type
+         AND status='REFUNDED' AND settled_at=v_now;
+      v_refunded:=v_refunded+v_group_refunded;
+      v_settled:=v_settled+v_group_refunded;
     ELSE
       IF v_net_pl<0 THEN
         v_loss:=abs(v_net_pl);
