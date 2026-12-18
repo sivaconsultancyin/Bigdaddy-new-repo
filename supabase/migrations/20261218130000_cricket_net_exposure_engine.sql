@@ -341,6 +341,10 @@ BEGIN
  IF p_market_type NOT IN ('MATCH_ODDS','BOOKMAKER','TOSS','FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS') THEN
   RAISE EXCEPTION 'INVALID_CRICKET_MARKET_TYPE';
  END IF;
+ IF COALESCE(length(btrim(p_idempotency_key)),0)<8 OR length(p_idempotency_key)>180 THEN
+  RAISE EXCEPTION 'INVALID_CRICKET_BET';
+ END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended('CRICKET_BET:'||p_idempotency_key,0));
  SELECT * INTO v_match FROM public.cricket_matches WHERE id=p_match_id FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'CRICKET_MATCH_NOT_FOUND'; END IF;
  SELECT * INTO m FROM public.cricket_betting_markets WHERE match_id=p_match_id FOR UPDATE;
