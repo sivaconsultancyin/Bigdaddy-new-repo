@@ -24,6 +24,8 @@ ON CONFLICT (user_id, match_id, market_type) DO NOTHING;
 
 CREATE INDEX IF NOT EXISTS idx_cricket_bet_exposure_match_market
   ON public.cricket_bet_exposure(match_id, market_type);
+REVOKE ALL ON TABLE public.cricket_bet_exposure FROM PUBLIC,anon,authenticated;
+GRANT ALL ON TABLE public.cricket_bet_exposure TO service_role;
 
 CREATE OR REPLACE FUNCTION public.cricket_place_virtual_token_bet(
   p_match_id TEXT,p_user_id TEXT,p_selection TEXT,p_side TEXT,p_stake NUMERIC,p_idempotency_key TEXT
@@ -197,6 +199,9 @@ BEGIN
   IF NOT (to_jsonb(m)->>(v_prefix||'betting_open'))::BOOLEAN OR v_match.current_innings>m.fancy_innings THEN
    RAISE EXCEPTION 'CRICKET_BETTING_CLOSED';
   END IF;
+  IF to_jsonb(m)->>(v_prefix||'score_line') IS NULL THEN
+   RAISE EXCEPTION 'CRICKET_FANCY_SCORE_LINE_NOT_SET';
+  END IF;
   v_overs:=CASE p_market_type WHEN 'FANCY_6_OVERS' THEN 6 WHEN 'FANCY_10_OVERS' THEN 10 WHEN 'FANCY_15_OVERS' THEN 15 ELSE 20 END;
   SELECT COUNT(*) FILTER (WHERE legal_ball) INTO v_legal_count
     FROM public.cricket_deliveries WHERE match_id=p_match_id AND innings=m.fancy_innings AND over_number<v_overs;
@@ -255,6 +260,8 @@ DECLARE
   v_won INTEGER:=0;
   v_lost INTEGER:=0;
   v_refunded INTEGER:=0;
+  v_group_won INTEGER:=0;
+  v_group_lost INTEGER:=0;
 BEGIN
   IF p_outcome NOT IN ('A','B','VOID') THEN RAISE EXCEPTION 'INVALID_CRICKET_BET_OUTCOME'; END IF;
   SELECT * INTO v_match FROM public.cricket_matches WHERE id=p_match_id FOR UPDATE;
@@ -361,9 +368,11 @@ BEGIN
         settled_at=v_now
        WHERE match_id=p_match_id AND user_id=v_group.user_id AND market_type=v_group.market_type AND status='OPEN';
       SELECT COUNT(*) FILTER (WHERE status='WON'),COUNT(*) FILTER (WHERE status='LOST')
-        INTO v_won,v_lost FROM public.cricket_virtual_bets
+        INTO v_group_won,v_group_lost FROM public.cricket_virtual_bets
        WHERE match_id=p_match_id AND user_id=v_group.user_id AND market_type=v_group.market_type AND settled_at=v_now;
-      v_settled:=v_settled+v_won+v_lost;
+      v_won:=v_won+v_group_won;
+      v_lost:=v_lost+v_group_lost;
+      v_settled:=v_settled+v_group_won+v_group_lost;
     END IF;
 
     UPDATE public.cricket_bet_exposure SET reserved_amount=0,updated_at=v_now
