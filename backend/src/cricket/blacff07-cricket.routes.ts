@@ -1,0 +1,46 @@
+import { Router } from 'express';
+import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.middleware';
+import { UserRole } from '../../../shared/src/types';
+import { getBlacff07Config, requestBlacff07 } from './blacff07-cricket-provider';
+
+export const blacff07CricketRouter = Router();
+
+// Experimental, owner/admin-only diagnostic proxy. It is OFF unless explicitly enabled.
+// Responses are not persisted and must not be used for betting or production score updates.
+blacff07CricketRouter.get('/status', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), (_req, res) => {
+  const config = getBlacff07Config();
+  return res.json({
+    provider: 'blacff07/cricket-api',
+    enabled: config.enabled,
+    configured: Boolean(config.baseUrl),
+    mode: 'EXPERIMENTAL_READ_ONLY',
+    persistence: 'DISABLED',
+    productionBettingUse: 'DISABLED',
+    sourceNotice: 'Unofficial Cricbuzz-scraping project; confirm source permissions and terms before use.',
+  });
+});
+
+blacff07CricketRouter.get('/live-matches', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (_req: AuthenticatedRequest, res) => {
+  try {
+    const data = await requestBlacff07('live-matches');
+    return res.json({ provider: 'blacff07/cricket-api', experimental: true, data });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'CRICKET_PROVIDER_REQUEST_FAILED';
+    const disabled = message === 'CRICKET_BLACFF07_PROVIDER_DISABLED';
+    return res.status(disabled ? 503 : 502).json({ error: message });
+  }
+});
+
+for (const [path, endpoint] of [['/matches/:matchId/score', 'score'], ['/matches/:matchId/score/live', 'score/live']] as const) {
+  blacff07CricketRouter.get(path, authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (req: AuthenticatedRequest, res) => {
+    try {
+      const data = await requestBlacff07(endpoint, String(req.params.matchId));
+      return res.json({ provider: 'blacff07/cricket-api', experimental: true, data });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'CRICKET_PROVIDER_REQUEST_FAILED';
+      const disabled = message === 'CRICKET_BLACFF07_PROVIDER_DISABLED';
+      const invalid = message === 'CRICKET_PROVIDER_INVALID_MATCH_ID';
+      return res.status(disabled ? 503 : invalid ? 400 : 502).json({ error: message });
+    }
+  });
+}
