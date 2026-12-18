@@ -199,6 +199,8 @@ BEGIN
     );
   END IF;
 
+  PERFORM set_config('app.cricket_net_exposure','enabled',TRUE);
+  PERFORM set_config('app.cricket_market_type',v_market_type,TRUE);
   INSERT INTO public.cricket_virtual_bets(
     id,match_id,user_id,selection,bet_side,market_type,odds,stake,liability,potential_return,
     status,idempotency_key,created_at
@@ -214,6 +216,27 @@ BEGIN
     'exposure',jsonb_build_object('previousReserve',v_old_reserve,'reservedAmount',v_new_reserve,
       'netIfA',v_pl_a,'netIfB',v_pl_b));
 END $$;
+
+-- Reject any in-flight legacy placement function that resumes after this
+-- migration commits. Only the new portfolio-aware RPC sets these transaction-local flags.
+CREATE OR REPLACE FUNCTION public.cricket_require_net_exposure_engine()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path=public,pg_temp AS $
+DECLARE
+  v_market_type TEXT:=NULLIF(current_setting('app.cricket_market_type',TRUE),'');
+BEGIN
+  IF current_setting('app.cricket_net_exposure',TRUE) IS DISTINCT FROM 'enabled'
+     OR NEW.market_type IS DISTINCT FROM v_market_type THEN
+    RAISE EXCEPTION 'CRICKET_NET_EXPOSURE_ENGINE_REQUIRED';
+  END IF;
+  RETURN NEW;
+END $;
+DROP TRIGGER IF EXISTS cricket_require_net_exposure_engine ON public.cricket_virtual_bets;
+CREATE TRIGGER cricket_require_net_exposure_engine
+BEFORE INSERT ON public.cricket_virtual_bets
+FOR EACH ROW EXECUTE FUNCTION public.cricket_require_net_exposure_engine();
+REVOKE ALL ON FUNCTION public.cricket_require_net_exposure_engine() FROM PUBLIC,anon,authenticated;
 
 -- Market-aware adapter: map the chosen market's odds into the legacy placement
 -- RPC only inside this transaction, then restore the shared odds columns.
