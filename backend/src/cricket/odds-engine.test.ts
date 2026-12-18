@@ -45,7 +45,7 @@ test('chasing side probability falls when wickets are lost',()=>{
 });
 
 test('probability is assigned to the correct team when batting side is Team B',()=>{
- const pA=calculateScoreDrivenWinProbability({...baseScore,battingTeam:'Team B',bowlingTeam:'Team A'});
+ const pA=calculateScoreDrivenWinProbability({...baseScore,runs:170,battingTeam:'Team B',bowlingTeam:'Team A'});
  assert.ok(pA<0.5);
 });
 
