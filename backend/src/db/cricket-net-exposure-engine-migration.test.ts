@@ -59,6 +59,8 @@ test('rollout preserves legacy open bets and protects the shared escrow', () => 
   assert.ok(migration.includes('CRICKET_ESCROW_RECONCILIATION_BLOCKED_BY_OTHER_OPEN_BETS'));
   assert.ok(migration.includes('BET_ESCROW_RECONCILIATION'));
   assert.ok(migration.includes('ENABLE ROW LEVEL SECURITY'));
+  assert.ok(migration.includes('ORDER BY w.id FOR UPDATE'));
+  assert.ok(migration.includes('CRICKET_PORTFOLIO_VOID_'));
   assert.ok(migration.includes('ON CONFLICT (user_id, match_id, market_type) DO NOTHING'));
 });
 
