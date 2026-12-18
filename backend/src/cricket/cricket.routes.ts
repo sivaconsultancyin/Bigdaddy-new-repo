@@ -160,11 +160,13 @@ cricketRouter.post('/matches/:matchId/bets', authenticateJWT, async (req: Authen
     if(!playerWallet||!escrowWallet)return res.status(503).json({error:'MAIN_WALLET_OR_ESCROW_UNAVAILABLE'});
     const matchRows=await supabaseRequest<any[]>('GET',`cricket_matches?select=*&id=eq.${encodeURIComponent(String(req.params.matchId))}&limit=1`);
     if(!matchRows?.[0])return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
-    const marketType=String(req.body?.marketType||'MATCH_ODDS').toUpperCase();
-    if(!['MATCH_ODDS','BOOKMAKER','TOSS','FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS'].includes(marketType))return res.status(400).json({error:'INVALID_CRICKET_MARKET_TYPE'});
+    const marketType=String(req.body?.marketType||'').trim().toUpperCase();
+    if(!['MATCH_ODDS','BOOKMAKER','TOSS','FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS'].includes(marketType))return res.status(400).json({error:'INVALID_OR_MISSING_CRICKET_MARKET_TYPE'});
     const result=await supabaseRequest<any>('POST','rpc/cricket_place_virtual_token_bet',{
       p_match_id:String(req.params.matchId),p_user_id:req.user!.id,p_selection:selection,p_side:side,p_stake:amount,p_idempotency_key:idempotencyKey,p_market_type:marketType
     });
+    const savedMarketType=String(result?.bet?.market_type||result?.marketType||'').toUpperCase();
+    if(savedMarketType!==marketType)return res.status(500).json({error:'CRICKET_MARKET_TYPE_PERSISTENCE_MISMATCH',requestedMarketType:marketType,savedMarketType:savedMarketType||null});
     const wallet=await backendWalletService.getWalletByUserId(req.user!.id,UserRole.PLAYER);
     return res.status(201).json({...result,balance:wallet?.balance??null});
   }catch(error:any){return res.status(400).json({error:error.message||'CRICKET_BET_FAILED'});}
