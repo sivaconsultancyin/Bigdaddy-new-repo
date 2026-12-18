@@ -320,6 +320,7 @@ CREATE TRIGGER cricket_require_net_exposure_engine
 BEFORE INSERT ON public.cricket_virtual_bets
 FOR EACH ROW EXECUTE FUNCTION public.cricket_require_net_exposure_engine();
 REVOKE ALL ON FUNCTION public.cricket_require_net_exposure_engine() FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.cricket_require_net_exposure_engine() TO service_role;
 
 -- Market-aware adapter: map the chosen market's odds into the legacy placement
 -- RPC only inside this transaction, then restore the shared odds columns.
