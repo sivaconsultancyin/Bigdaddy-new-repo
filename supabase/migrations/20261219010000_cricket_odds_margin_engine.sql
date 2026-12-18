@@ -66,7 +66,7 @@ BEGIN
   INSERT INTO public.cricket_market_pricing(match_id,market_type,margin_bps,fair_odds,effective_odds,updated_by,updated_at)
   VALUES(p_match_id,p_market_type,p_margin_bps,p_fair_odds,p_effective_odds,p_actor_id,NOW())
   ON CONFLICT(match_id,market_type) DO UPDATE SET margin_bps=EXCLUDED.margin_bps,
-    fair_odds=EXCLUDED.fair_odds,effective_odds=EXCLUDED.effective_odds,updated_by=EXCLUDED.updated_by,updated_at=NOW();
+    fair_odds=EXCLUDED.fair_odds,effective_odds=EXCLUDED.effective_odds,updated_by=EXCLUDED.updated_by,updated_at=NOW(),pricing_mode='MANUAL',score_snapshot=NULL;
   INSERT INTO public.cricket_market_pricing_audit(match_id,market_type,margin_bps,fair_odds,effective_odds,actor_id)
   VALUES(p_match_id,p_market_type,p_margin_bps,p_fair_odds,p_effective_odds,p_actor_id);
   RETURN COALESCE(result,'{}'::JSONB)||jsonb_build_object('marginBps',p_margin_bps,'effectiveOdds',p_effective_odds);
