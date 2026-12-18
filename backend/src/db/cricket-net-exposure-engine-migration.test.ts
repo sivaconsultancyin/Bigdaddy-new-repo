@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { test } from 'node:test';
+
+const migration = await readFile(
+  resolve(process.cwd(), 'supabase/migrations/20261218130000_cricket_net_exposure_engine.sql'),
+  'utf8',
+);
+
+type Bet = { selection: 'A' | 'B'; side: 'BACK' | 'LAY'; stake: number; odds: number };
+
+function outcomeProfit(bets: Bet[], outcome: 'A' | 'B'): number {
+  return Number(bets.reduce((sum, bet) => {
+    const liability = Math.round(bet.stake * (bet.odds - 1) * 100) / 100;
+    const selectedWins = bet.selection === outcome;
+    const profit = bet.side === 'BACK'
+      ? (selectedWins ? liability : -bet.stake)
+      : (selectedWins ? -liability : bet.stake);
+    return sum + profit;
+  }, 0).toFixed(2));
+}
+
+function requiredReserve(bets: Bet[]): number {
+  return Math.max(0, -Math.min(outcomeProfit(bets, 'A'), outcomeProfit(bets, 'B')));
+}
+
+test('net exposure offsets opposing Back and Lay positions in one market', () => {
+  const portfolio: Bet[] = [
+    { selection: 'A', side: 'BACK', stake: 2000, odds: 1.23 },
+    { selection: 'A', side: 'LAY', stake: 1200, odds: 1.15 },
+    { selection: 'A', side: 'LAY', stake: 1000, odds: 1.15 },
+  ];
+  assert.equal(outcomeProfit(portfolio, 'A'), 130);
+  assert.equal(outcomeProfit(portfolio, 'B'), 200);
+  assert.equal(requiredReserve(portfolio), 0);
+});
+
+test('unhedged Back and Lay bets reserve only their worst-case loss', () => {
+  assert.equal(requiredReserve([{ selection: 'A', side: 'BACK', stake: 2000, odds: 1.23 }]), 2000);
+  assert.equal(requiredReserve([{ selection: 'A', side: 'LAY', stake: 1200, odds: 1.15 }]), 180);
+});
+
+test('database placement is idempotent, market-scoped, and serialized', () => {
+  assert.ok(migration.includes('CREATE TABLE IF NOT EXISTS public.cricket_bet_exposure'));
+  assert.ok(migration.includes('PRIMARY KEY (user_id, match_id, market_type)'));
+  assert.ok(migration.includes("current_setting('app.cricket_market_type',TRUE)"));
+  assert.ok(migration.includes("PERFORM pg_advisory_xact_lock(hashtextextended('CRICKET_BET:'||p_idempotency_key,0))"));
+  assert.ok(migration.includes('GREATEST(0,round(-LEAST(v_pl_a,v_pl_b),2))'));
+  const adapter = migration.slice(migration.indexOf('-- Market-aware adapter'), migration.indexOf('-- Aggregate settlement'));
+  assert.ok(adapter.indexOf('FROM public.cricket_matches WHERE id=p_match_id FOR UPDATE') <
+    adapter.indexOf('FROM public.cricket_betting_markets WHERE match_id=p_match_id FOR UPDATE'));
+});
+
+test('settlement pays or collects portfolio net P/L and protects against under-reservation', () => {
+  assert.ok(migration.includes('CRICKET_EXPOSURE_RESERVE_SHORTFALL'));
+  assert.ok(migration.includes("'CRICKET_PORTFOLIO_PROFIT_'"));
+  assert.ok(migration.includes("'CRICKET_PORTFOLIO_LOSS_'"));
+  assert.ok(migration.includes("status='REFUNDED'"));
+  assert.ok(migration.includes("status='WON'"));
+  assert.ok(migration.includes("status='LOST'"));
+  assert.ok(migration.includes("settlementMode','NET_EXPOSURE'"));
+});
