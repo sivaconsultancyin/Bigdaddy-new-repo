@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS public.cricket_data_matches (
   raw_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  UNIQUE (source_name, source_match_id)
+  UNIQUE (source_name, source_match_id, tournament_code, season_id)
 );
 CREATE INDEX IF NOT EXISTS idx_cricket_data_matches_tournament_date
   ON public.cricket_data_matches(tournament_code, season_id, match_date DESC);
@@ -369,8 +369,8 @@ BEGIN
     wickets=EXCLUDED.wickets,legal_balls=EXCLUDED.legal_balls,extras=EXCLUDED.extras,
     target=EXCLUDED.target,raw_scorecard=EXCLUDED.raw_scorecard,updated_at=NOW();
 
-  old_hash := CASE WHEN TG_OP='UPDATE' THEN md5(concat_ws('|',OLD.status,OLD.current_innings,OLD.runs,OLD.wickets,OLD.legal_balls,OLD.target)) ELSE '' END;
-  new_hash := md5(concat_ws('|',NEW.status,NEW.current_innings,NEW.runs,NEW.wickets,NEW.legal_balls,NEW.target));
+  old_hash := CASE WHEN TG_OP='UPDATE' THEN md5(concat_ws('|',OLD.status,OLD.current_innings,OLD.runs,OLD.wickets,OLD.legal_balls,OLD.extras,OLD.target,OLD.batting_team,OLD.bowling_team)) ELSE '' END;
+  new_hash := md5(concat_ws('|',NEW.status,NEW.current_innings,NEW.runs,NEW.wickets,NEW.legal_balls,NEW.extras,NEW.target,NEW.batting_team,NEW.bowling_team));
   IF TG_OP='INSERT' OR old_hash IS DISTINCT FROM new_hash THEN
     INSERT INTO public.cricket_data_score_snapshots(match_key,innings_number,runs,wickets,legal_balls,target,status,snapshot_hash,source_name,payload)
     VALUES(mkey,NEW.current_innings,NEW.runs,NEW.wickets,NEW.legal_balls,NEW.target,NEW.status,new_hash,'BIGDADDY_LIVE',to_jsonb(NEW))
