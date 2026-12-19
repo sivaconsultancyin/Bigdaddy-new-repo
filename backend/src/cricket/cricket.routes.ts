@@ -255,6 +255,7 @@ cricketRouter.post('/matches/from-feed', authenticateJWT, requireRole(UserRole.O
       legal_balls:Number.isInteger(Number(live?.legal_balls))?Number(live.legal_balls):0,
       extras:0, target:live?.target!==null&&live?.target!==undefined&&Number.isInteger(Number(live.target))&&Number(live.target)>0?Number(live.target):null,
       batting_team:validBatting, bowling_team:validBowling,
+      innings_scores:Array.isArray(live?.innings_scores)?live.innings_scores:[],
       created_by:req.user!.id, updated_by:req.user!.id,
     };
     const saved = await supabaseRequest<any[]>('POST','cricket_matches?select=*',row,'return=representation');
