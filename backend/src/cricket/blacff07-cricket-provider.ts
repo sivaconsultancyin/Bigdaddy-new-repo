@@ -1,4 +1,4 @@
-export type Blacff07Endpoint = 'live-matches' | 'score' | 'score/live';
+export type Blacff07Endpoint = 'live-matches' | 'upcoming-matches' | 'score' | 'score/live';
 
 export interface Blacff07Config {
   enabled: boolean;
@@ -20,15 +20,17 @@ export function getBlacff07Config(env: NodeJS.ProcessEnv = process.env): Blacff0
 export async function requestBlacff07(
   endpoint: Blacff07Endpoint,
   matchId?: string,
-  options: { config?: Blacff07Config; fetchImpl?: typeof fetch } = {},
+  options: { config?: Blacff07Config; fetchImpl?: typeof fetch; query?: Record<string, string> } = {},
 ): Promise<unknown> {
   const config = options.config || getBlacff07Config();
   if (!config.enabled || !config.baseUrl) throw new Error('CRICKET_BLACFF07_PROVIDER_DISABLED');
-  if (endpoint !== 'live-matches' && (!matchId || !/^[A-Za-z0-9_-]{1,80}$/.test(matchId))) {
+  if (['score', 'score/live'].includes(endpoint) && (!matchId || !/^[A-Za-z0-9_-]{1,80}$/.test(matchId))) {
     throw new Error('CRICKET_PROVIDER_INVALID_MATCH_ID');
   }
-  const url = new URL(endpoint === 'live-matches' ? '/live-matches' : endpoint === 'score' ? '/score' : '/score/live', config.baseUrl);
+  const path = endpoint === 'live-matches' ? '/live-matches' : endpoint === 'upcoming-matches' ? '/upcoming-matches' : endpoint === 'score' ? '/score' : '/score/live';
+  const url = new URL(path, config.baseUrl);
   if (matchId) url.searchParams.set('id', matchId);
+  for (const [key, value] of Object.entries(options.query || {})) url.searchParams.set(key, value);
   const fetchImpl = options.fetchImpl || fetch;
   const response = await fetchImpl(url, {
     method: 'GET',
