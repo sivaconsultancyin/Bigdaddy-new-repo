@@ -33,8 +33,9 @@ export function normalizeBlacff07Fixture(row: AnyRecord): AnyRecord | null {
   const id = String(row.id ?? row.match_id ?? '').trim();
   const teams = Array.isArray(row.teams) ? row.teams : [];
   const title = String(row.title ?? row.name ?? '');
-  const teamA = String(row.team_a ?? row.teamA ?? teams[0] ?? '').trim();
-  const teamB = String(row.team_b ?? row.teamB ?? teams[1] ?? '').trim();
+  const titleTeams = title.split(/\\s+(?:vs\\.?|v)\\s+/i).map((part: string) => part.split(',')[0].trim()).filter(Boolean);
+  const teamA = String(row.team_a ?? row.teamA ?? teams[0] ?? titleTeams[0] ?? '').trim();
+  const teamB = String(row.team_b ?? row.teamB ?? teams[1] ?? titleTeams[1] ?? '').trim();
   const matchDate = toDate(row.match_date ?? row.date);
   const rawFormat = String(row.match_format ?? row.format ?? '').trim().toUpperCase().replace(/\s+/g,'_');
   if (!id || !matchDate || !teamA || !teamB || teamA.toUpperCase()==='TBC' || teamB.toUpperCase()==='TBC') return null;
