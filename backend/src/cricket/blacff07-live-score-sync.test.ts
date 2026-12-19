@@ -51,3 +51,25 @@ test('does not infer a score from status text or missing source score fields', (
   assert.equal(result.runs, null);
   assert.equal(result.wickets, null);
 });
+
+
+test('parses structured current_score object returned by cricket-api', () => {
+  const result = normalizeBlacff07LiveScore({
+    id: 165821, status: 'Live', teams: ['Himachal Pradesh', 'Chhattisgarh'],
+  }, { data: { current_score: { team: 'Himachal Pradesh', runs: 60, wickets: 1, overs: 11.0 }, run_rate: 5.45, scorecard_available: true } });
+  assert.ok(result);
+  assert.equal(result.runs, 60);
+  assert.equal(result.wickets, 1);
+  assert.equal(result.overs, '11');
+  assert.equal(result.score_text, '60/1 (11 Ov)');
+  assert.equal(result.legal_balls, 66);
+});
+
+test('recovers missing team array from a clear fixture title', () => {
+  const result = normalizeBlacff07LiveScore({
+    id: 165821, status: 'Live', teams: [], title: 'Himachal Pradesh vs Chhattisgarh, Elite Group',
+  }, { data: { current_score: { runs: 60, wickets: 1, overs: 11 } } });
+  assert.ok(result);
+  assert.equal(result.team_a, 'Himachal Pradesh');
+  assert.equal(result.team_b, 'Chhattisgarh, Elite Group');
+});
