@@ -56,7 +56,7 @@ function scoreFields(payload: any): Row {
   const inningsRaw = rawInnings === undefined || rawInnings === null || rawInnings === '' ? Number.NaN : Number(rawInnings);
   const currentInnings = Number.isInteger(inningsRaw) && inningsRaw >= 1 && inningsRaw <= 4 ? inningsRaw : null;
   return {
-    score_text: currentText || (runs !== null && wickets !== null ? runs + '/' + wickets : ''),
+    score_text: currentText || (runs !== null && wickets !== null ? runs + '/' + wickets : 'Score not available'),
     runs, wickets, overs: over.overs || null, legal_balls: legalBalls, run_rate: runRate, target, current_innings: currentInnings,
     batting_team: textValue(data?.batting_team, data?.battingTeam, score?.batting_team) || null,
     bowling_team: textValue(data?.bowling_team, data?.bowlingTeam, score?.bowling_team) || null,
