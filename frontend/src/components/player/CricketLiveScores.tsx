@@ -32,7 +32,7 @@ const ProviderLiveScoreCards:React.FC=()=>{
       {scores.map(match=><article key={match.id} className="rounded-lg border border-emerald-500/25 bg-zinc-900 px-3 py-2">
         <div className="mb-1 flex items-center justify-between gap-2">
           <span className="min-w-0 truncate text-[10px] text-zinc-400">{match.tournament||match.format||'Cricket'}</span>
-          <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-bold text-emerald-400"><i className="h-1.5 w-1.5 rounded-full bg-emerald-400"/>LIVE</span>
+          <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-bold text-emerald-400"><i className="h-1.5 w-1.5 rounded-full bg-emerald-400"/>{match.status}</span>
         </div>
         <div className="grid grid-cols-[1fr_auto] items-center gap-2">
           <div className="min-w-0">
