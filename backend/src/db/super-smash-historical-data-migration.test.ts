@@ -51,5 +51,5 @@ test('provider live score cache is isolated, source-attributed and service-role 
   assert.ok(migration.includes('ALTER TABLE public.'+table+' ENABLE ROW LEVEL SECURITY'));
   assert.ok(migration.includes('FROM PUBLIC,anon,authenticated'));
  }
- assert.ok(migration.includes('ON CONFLICT(external_match_id,score_hash)'));
+ assert.ok(migration.includes('UNIQUE(external_match_id,score_hash)'));
 });
