@@ -32,13 +32,35 @@ export async function requestBlacff07(
   if (matchId && !['match/live', 'match/score'].includes(endpoint)) url.searchParams.set('id', matchId);
   for (const [key, value] of Object.entries(options.query || {})) url.searchParams.set(key, value);
   const fetchImpl = options.fetchImpl || fetch;
-  const response = await fetchImpl(url, {
-    method: 'GET',
-    headers: { Accept: 'application/json' },
-    signal: AbortSignal.timeout(8_000),
-  });
-  if (!response.ok) throw new Error(`CRICKET_BLACFF07_UPSTREAM_HTTP_${response.status}`);
-  const contentType = response.headers.get('content-type') || '';
-  if (!contentType.toLowerCase().includes('application/json')) throw new Error('CRICKET_BLACFF07_INVALID_CONTENT_TYPE');
-  return response.json();
+  // Render free instances can briefly return a gateway error while the scraper wakes.
+  // Retry transient gateway/rate-limit/network failures without hiding persistent errors.
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const response = await fetchImpl(url, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (!response.ok) {
+        const retryable = [429, 502, 503, 504].includes(response.status);
+        if (retryable && attempt < 2) {
+          await response.arrayBuffer().catch(() => undefined);
+          await new Promise(resolve => setTimeout(resolve, 1_000 * (attempt + 1)));
+          continue;
+        }
+        throw new Error(`CRICKET_BLACFF07_UPSTREAM_HTTP_${response.status}`);
+      }
+      const contentType = response.headers.get('content-type') || '';
+      if (!contentType.toLowerCase().includes('application/json')) throw new Error('CRICKET_BLACFF07_INVALID_CONTENT_TYPE');
+      return response.json();
+    } catch (error) {
+      lastError = error;
+      const message = error instanceof Error ? error.message : String(error);
+      const retryable = message.includes('fetch failed') || message.includes('timed out') || message.includes('aborted');
+      if (!retryable || attempt >= 2) throw error;
+      await new Promise(resolve => setTimeout(resolve, 1_000 * (attempt + 1)));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('CRICKET_BLACFF07_UPSTREAM_UNAVAILABLE');
 }
