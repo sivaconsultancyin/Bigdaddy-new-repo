@@ -98,6 +98,24 @@ function fixtureSkipReason(row: AnyRecord): string {
   return 'normalization_rejected';
 }
 
+function fixtureSkipReason(row: AnyRecord): string {
+  const id = String(row.id ?? row.match_id ?? '').trim();
+  if (!id) return 'missing_match_id';
+  const teams = Array.isArray(row.teams) ? row.teams : [];
+  const title = String(row.title ?? row.name ?? '');
+  const titleTeams = title.split(/\s+(?:vs\.?|v)\s+/i).map((part: string) => part.split(',')[0].trim()).filter(Boolean);
+  const teamA = String(row.team_a ?? row.teamA ?? teams[0] ?? titleTeams[0] ?? '').trim();
+  const teamB = String(row.team_b ?? row.teamB ?? teams[1] ?? titleTeams[1] ?? '').trim();
+  if (!teamA || !teamB) return 'missing_team_names';
+  if (/^tbc$/i.test(teamA) || /^tbc$/i.test(teamB)) return 'unresolved_teams';
+  if (!toDate(row.match_date ?? row.date)) return 'invalid_or_missing_match_date';
+  const rawFormat = String(row.match_format ?? row.format ?? '').trim().toUpperCase().replace(/\s+/g, '_');
+  if (rawFormat === 'TEST' || rawFormat.includes('TEST_MATCH') || rawFormat === 'FIRST_CLASS') return 'excluded_multi_day_format';
+  const supported = ['ODI', 'T20I', 'T20', 'LIST_A'].includes(rawFormat) || rawFormat.includes('LEAGUE') || rawFormat.includes('DOMESTIC');
+  if (!supported) return rawFormat ? 'unsupported_format:' + rawFormat.slice(0, 40) : 'missing_format';
+  return 'normalization_rejected';
+}
+
 export async function syncBlacff07Fixtures(): Promise<{ fetched: number; saved: number; skipped: number; pages: number; skipReasons: Record<string, number> }> {
   if (!getBlacff07Config().enabled) throw new Error('CRICKET_BLACFF07_PROVIDER_DISABLED');
   const first = await requestBlacff07('upcoming-matches', undefined, { query: { page: '1', per_page: '50' } }) as AnyRecord;
@@ -111,6 +129,14 @@ export async function syncBlacff07Fixtures(): Promise<{ fetched: number; saved: 
   const today = indiaDateKey();
   const normalized = all.map(normalizeBlacff07Fixture).filter((x): x is AnyRecord => Boolean(x))
     .filter((fixture) => fixture.match_date >= today && String(fixture.format).toUpperCase() !== 'TEST');
+  const skipReasons: Record<string, number> = {};
+  for (const row of all) {
+    const fixture = normalizeBlacff07Fixture(row);
+    const reason = !fixture ? fixtureSkipReason(row)
+      : fixture.match_date < today ? 'past_fixture'
+      : 'normalization_rejected';
+    if (!fixture || fixture.match_date < today) skipReasons[reason] = (skipReasons[reason] || 0) + 1;
+  }
   for (let i = 0; i < normalized.length; i += 100) await saveFixtures(normalized.slice(i, i + 100));
   return { fetched: all.length, saved: normalized.length, skipped: all.length - normalized.length, pages, skipReasons };
 }
