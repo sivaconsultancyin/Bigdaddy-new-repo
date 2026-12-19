@@ -2,12 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { ApiClient } from '../../api/client';
 import { CricketVirtualTokenBetting } from './CricketVirtualTokenBetting';
 
+type InningsScore = { innings_number:number; batting_team:string; bowling_team?:string|null; runs:number; wickets:number; overs?:string|number|null; legal_balls?:number|null; target?:number|null; completed?:boolean };
 type Match = {
   id:string; tournament:string; format:string; teamA:string; teamB:string; venue?:string;
   matchDate?:string; startTime?:string; oversLimit:number; teamAPlayers?:string[]; teamBPlayers?:string[];
   teamACaptain?:string; teamBCaptain?:string; teamAWicketkeeper?:string; teamBWicketkeeper?:string;
   status:string; runs:number|null; wickets:number|null; legalBalls:number|null; currentInnings:number|null; result?:string|null;
-  battingTeam?:string|null; bowlingTeam?:string|null; target?:number|null; updatedAt?:string;
+  battingTeam?:string|null; bowlingTeam?:string|null; target?:number|null; inningsScores?:InningsScore[]; updatedAt?:string;
 };
 
 // Match visibility remains Admin-controlled. Provider live scores are delivered by
@@ -53,6 +54,7 @@ export const CricketLiveScores:React.FC = () => {
             battingTeam: score.battingTeam || match.battingTeam,
             bowlingTeam: score.bowlingTeam || match.bowlingTeam,
             target: score.target ?? match.target,
+            inningsScores: Array.isArray(score.inningsScores) ? score.inningsScores : match.inningsScores,
             updatedAt: score.updatedAt || new Date().toISOString(),
           };
         }));
