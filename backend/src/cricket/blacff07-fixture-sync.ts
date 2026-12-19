@@ -101,7 +101,7 @@ function fixtureSkipReason(row: AnyRecord): string {
   return 'normalization_rejected';
 }
 
-export async function syncBlacff07Fixtures(): Promise<{ fetched: number; saved: number; skipped: number; pages: number; skipReasons: Record<string, number> }> {
+export async function syncBlacff07Fixtures(): Promise<{ fetched: number; saved: number; skipped: number; pages: number; skipReasons: Record<string, number>; skipSamples: Array<Record<string, unknown>> }> {
   if (!getBlacff07Config().enabled) throw new Error('CRICKET_BLACFF07_PROVIDER_DISABLED');
   const first = await requestBlacff07('upcoming-matches', undefined, { query: { page: '1', per_page: '50' } }) as AnyRecord;
   const firstRows = getRows(first);
@@ -115,13 +115,30 @@ export async function syncBlacff07Fixtures(): Promise<{ fetched: number; saved: 
   const normalized = all.map(normalizeBlacff07Fixture).filter((x): x is AnyRecord => Boolean(x))
     .filter((fixture) => fixture.match_date >= today && String(fixture.format).toUpperCase() !== 'TEST');
   const skipReasons: Record<string, number> = {};
+  const skipSamples: Array<Record<string, unknown>> = [];
   for (const row of all) {
     const fixture = normalizeBlacff07Fixture(row);
     const reason = !fixture ? fixtureSkipReason(row)
       : fixture.match_date < today ? 'past_fixture'
       : 'normalization_rejected';
-    if (!fixture || fixture.match_date < today) skipReasons[reason] = (skipReasons[reason] || 0) + 1;
+    if (!fixture || fixture.match_date < today) {
+      skipReasons[reason] = (skipReasons[reason] || 0) + 1;
+      if (skipSamples.filter(sample => sample.reason === reason).length < 3) {
+        skipSamples.push({
+          reason,
+          keys: Object.keys(row).slice(0, 40),
+          id: String(row.id ?? row.match_id ?? '').slice(0, 80),
+          title: String(row.title ?? row.name ?? '').slice(0, 120),
+          match_date: row.match_date ?? null,
+          date: row.date ?? null,
+          match_format: row.match_format ?? null,
+          format: row.format ?? null,
+          match_type: row.match_type ?? null,
+          type: row.type ?? null,
+        });
+      }
+    }
   }
   for (let i = 0; i < normalized.length; i += 100) await saveFixtures(normalized.slice(i, i + 100));
-  return { fetched: all.length, saved: normalized.length, skipped: all.length - normalized.length, pages, skipReasons };
+  return { fetched: all.length, saved: normalized.length, skipped: all.length - normalized.length, pages, skipReasons, skipSamples };
 }
