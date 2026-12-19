@@ -32,12 +32,13 @@ function parseOvers(value: unknown): { overs: string; legalBalls: number | null 
 function scoreFields(payload: any): Row {
   const data = unwrap(payload);
   const score = data?.score && typeof data.score === 'object' ? data.score : {};
+  const currentScore = data?.current_score && typeof data.current_score === 'object' ? data.current_score : {};
   const current = data?.current_score ?? score?.current_score ?? score?.summary ?? data?.score_text ?? data?.summary ?? '';
   const currentText = typeof current === 'string' ? current.trim()
     : textValue(current?.display, current?.text, current?.score, current?.summary);
   const parsed = currentText.match(/(\d{1,4})\s*[\/\-]\s*(\d{1,2})/);
-  const rawRuns = data?.runs ?? data?.total_runs ?? score?.runs;
-  const rawWickets = data?.wickets ?? data?.total_wickets ?? score?.wickets;
+  const rawRuns = data?.runs ?? data?.total_runs ?? score?.runs ?? currentScore?.runs;
+  const rawWickets = data?.wickets ?? data?.total_wickets ?? score?.wickets ?? currentScore?.wickets;
   const directRuns = rawRuns === undefined || rawRuns === null || rawRuns === '' ? Number.NaN : Number(rawRuns);
   const directWickets = rawWickets === undefined || rawWickets === null || rawWickets === '' ? Number.NaN : Number(rawWickets);
   const runs = Number.isInteger(directRuns) && directRuns >= 0 ? directRuns : parsed ? Number(parsed[1]) : null;
@@ -46,7 +47,7 @@ function scoreFields(payload: any): Row {
   const over = parseOvers(overValue);
   const legalBallsRaw = Number(data?.legal_balls ?? data?.balls_bowled ?? score?.legal_balls);
   const legalBalls = Number.isInteger(legalBallsRaw) && legalBallsRaw >= 0 ? legalBallsRaw : over.legalBalls;
-  const rawRunRate = data?.run_rate ?? data?.runRate ?? score?.run_rate;
+  const rawRunRate = data?.run_rate ?? data?.runRate ?? score?.run_rate ?? currentScore?.run_rate;
   const runRateRaw = rawRunRate === undefined || rawRunRate === null || rawRunRate === '' ? Number.NaN : Number(rawRunRate);
   const runRate = Number.isFinite(runRateRaw) && runRateRaw >= 0 ? runRateRaw : null;
   const rawTarget = data?.target ?? score?.target;
@@ -58,8 +59,8 @@ function scoreFields(payload: any): Row {
   return {
     score_text: currentText || (runs !== null && wickets !== null ? runs + '/' + wickets : 'Score not available'),
     runs, wickets, overs: over.overs || null, legal_balls: legalBalls, run_rate: runRate, target, current_innings: currentInnings,
-    batting_team: textValue(data?.batting_team, data?.battingTeam, score?.batting_team) || null,
-    bowling_team: textValue(data?.bowling_team, data?.bowlingTeam, score?.bowling_team) || null,
+    batting_team: textValue(data?.batting_team, data?.battingTeam, score?.batting_team, currentScore?.team, currentScore?.batting_team) || null,
+    bowling_team: textValue(data?.bowling_team, data?.bowlingTeam, score?.bowling_team, currentScore?.bowling_team) || null,
     scorecard_available: data?.scorecard_available === true || data?.scorecardAvailable === true,
     scorecard_message: textValue(data?.scorecard_message, data?.scorecardMessage) || null,
     scorecard_status: textValue(data?.scorecard_status, data?.scorecardStatus) || null,
@@ -68,8 +69,10 @@ function scoreFields(payload: any): Row {
 export function normalizeBlacff07LiveScore(fixture: Row, scorePayload: any): Row | null {
   const id = textValue(fixture?.id, fixture?.match_id);
   const teams = Array.isArray(fixture?.teams) ? fixture.teams : [];
-  const teamA = textValue(fixture?.team_a, fixture?.teamA, teams[0]);
-  const teamB = textValue(fixture?.team_b, fixture?.teamB, teams[1]);
+  const title = textValue(fixture?.title, fixture?.name);
+  const titleTeams = title.split(/\\s+(?:vs\\.?|v)\\s+/i).map((part: string) => part.trim()).filter(Boolean);
+  const teamA = textValue(fixture?.team_a, fixture?.teamA, teams[0], titleTeams[0]);
+  const teamB = textValue(fixture?.team_b, fixture?.teamB, teams[1], titleTeams[1]);
   if (!id || !/^[A-Za-z0-9_-]{1,80}$/.test(id) || !teamA || !teamB || /^tbc$/i.test(teamA) || /^tbc$/i.test(teamB)) return null;
   const score = scoreFields(scorePayload);
   const scoreData = unwrap(scorePayload);
@@ -82,7 +85,7 @@ export function normalizeBlacff07LiveScore(fixture: Row, scorePayload: any): Row
   if (format === 'TEST' || format.includes('TEST_MATCH')) return null;
   return {
     external_match_id: id, source_name: SOURCE_NAME, source_url: SOURCE_URL,
-    tournament: textValue(fixture?.tournament, fixture?.series_name, fixture?.competition, fixture?.title),
+    tournament: textValue(fixture?.tournament, fixture?.series_name, fixture?.competition, fixture?.series, fixture?.title),
     format, team_a: teamA, team_b: teamB,
     match_date: /^\d{4}-\d{2}-\d{2}$/.test(String(fixture?.match_date ?? '')) ? fixture.match_date : null,
     venue: textValue(fixture?.venue) || null, status, ...score,
@@ -145,6 +148,7 @@ export async function syncBlacff07LiveScores(): Promise<{ liveMatches: number; s
   if (!Array.isArray(payload?.data?.matches) && !Array.isArray(payload?.matches) && !Array.isArray(payload?.data?.data?.matches)) throw new Error('CRICKET_BLACFF07_INVALID_LIVE_MATCHES_PAYLOAD');
   const fixtures = rowsOf(payload).slice(0, 20);
   const normalized: Row[] = [];
+  const skipReasons: Record<string, number> = {};
   for (const fixture of fixtures) {
     const id = textValue(fixture?.id, fixture?.match_id);
     if (!id || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) continue;
@@ -162,15 +166,25 @@ export async function syncBlacff07LiveScores(): Promise<{ liveMatches: number; s
     }
     const row = normalizeBlacff07LiveScore(fixture, scorePayload);
     if (row) normalized.push(row);
+    else {
+      const teams = Array.isArray(fixture?.teams) ? fixture.teams : [];
+      const title = textValue(fixture?.title, fixture?.name);
+      const titleTeams = title.split(/\\s+(?:vs\\.?|v)\\s+/i).map((part: string) => part.trim()).filter(Boolean);
+      const reason = !id ? 'missing_match_id' : !textValue(fixture?.team_a, fixture?.teamA, teams[0], titleTeams[0]) || !textValue(fixture?.team_b, fixture?.teamB, teams[1], titleTeams[1]) ? 'missing_team_names' : /TBC/i.test(title) ? 'unresolved_teams' : /TEST/i.test(textValue(fixture?.match_format, fixture?.format)) ? 'test_match' : 'invalid_fixture';
+      skipReasons[reason] = (skipReasons[reason] || 0) + 1;
+      console.warn('[cricket-provider] live fixture skipped', { matchId: id || null, reason, title: title.slice(0, 160), teamCount: teams.length });
+    }
   }
   const uniqueById = new Map<string, Row>();
   for (const row of normalized) uniqueById.set(row.external_match_id, row);
   const uniqueRows = [...uniqueById.values()];
   if (uniqueRows.length) await persistLiveScores(uniqueRows);
   await markStaleLiveScores();
+  const scoreValuesAvailable = uniqueRows.filter(row => row.runs !== null && row.wickets !== null).length;
+  console.info('[cricket-provider] live score normalization summary', { fixtures: fixtures.length, normalized: uniqueRows.length, skipped: fixtures.length - uniqueRows.length, skipReasons, scoreValuesAvailable });
   return {
     liveMatches: fixtures.length, saved: uniqueRows.length,
     skipped: fixtures.length - uniqueRows.length,
-    scorecardsAvailable: uniqueRows.filter(row => row.scorecard_available).length,
+    scorecardsAvailable: scoreValuesAvailable,
   };
 }
