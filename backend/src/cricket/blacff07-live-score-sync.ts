@@ -108,10 +108,17 @@ async function persistLiveScores(rows: Row[]): Promise<void> {
   const config = parseSupabaseHttpsConfig();
   if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
   const { url, apiKey } = config.credentials;
+  const upsertRows = rows.map(row => {
+    const copy = { ...row, last_synced_at: new Date().toISOString() };
+    for (const key of ['score_text','runs','wickets','overs','legal_balls','run_rate','target','current_innings','batting_team','bowling_team']) {
+      if (copy[key] === null || copy[key] === undefined || copy[key] === '') delete copy[key];
+    }
+    return copy;
+  });
   const response = await fetch(url + '/rest/v1/cricket_provider_live_scores?on_conflict=external_match_id', {
     method: 'POST',
     headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
-    body: JSON.stringify(rows),
+    body: JSON.stringify(upsertRows),
     signal: AbortSignal.timeout(15000),
   });
   if (!response.ok) throw new Error('CRICKET_LIVE_SCORE_STORAGE_HTTP_' + response.status);
@@ -143,6 +150,11 @@ export async function syncBlacff07LiveScores(): Promise<{ liveMatches: number; s
     let scorePayload: any;
     try {
       scorePayload = await requestBlacff07('match/live', id);
+      const liveData = unwrap(scorePayload);
+      const liveScore = liveData?.current_score ?? liveData?.score?.current_score ?? liveData?.runs;
+      if (liveScore === null || liveScore === undefined || liveScore === '') {
+        try { scorePayload = await requestBlacff07('match/score', id); } catch { /* Keep the live endpoint's honest unavailable response. */ }
+      }
     } catch {
       try { scorePayload = await requestBlacff07('match/score', id); }
       catch { scorePayload = { success: false, data: { scorecard_available: false, scorecard_status: 'unavailable' } }; }
