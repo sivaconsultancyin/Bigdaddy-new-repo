@@ -23,6 +23,7 @@ export function broadcastCricketLiveScores(rows: Array<Record<string, any>>): nu
     runRate: Number.isFinite(Number(row.run_rate)) ? Number(row.run_rate) : null,
     target: Number.isInteger(row.target) ? row.target : null,
     currentInnings: Number.isInteger(row.current_innings) ? row.current_innings : null,
+    inningsScores: Array.isArray(row.innings_scores) ? row.innings_scores : [],
     scoreText: String(row.score_text || 'Score not available'),
     battingTeam: row.batting_team || null,
     bowlingTeam: row.bowling_team || null,
