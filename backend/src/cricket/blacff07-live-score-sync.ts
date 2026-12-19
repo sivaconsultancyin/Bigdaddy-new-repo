@@ -35,7 +35,9 @@ function scoreFields(payload: any): Row {
   const currentScore = data?.current_score && typeof data.current_score === 'object' ? data.current_score : {};
   const current = data?.current_score ?? score?.current_score ?? score?.summary ?? data?.score_text ?? data?.summary ?? '';
   const currentText = typeof current === 'string' ? current.trim()
-    : textValue(current?.display, current?.text, current?.score, current?.summary);
+    : textValue(current?.display, current?.text, current?.score, current?.summary,
+      current?.runs !== undefined && current?.wickets !== undefined
+        ? `${current.runs}/${current.wickets}${current?.overs ? ` (${current.overs} Ov)` : ''}` : '');
   const parsed = currentText.match(/(\d{1,4})\s*[\/\-]\s*(\d{1,2})/);
   const rawRuns = data?.runs ?? data?.total_runs ?? score?.runs ?? currentScore?.runs;
   const rawWickets = data?.wickets ?? data?.total_wickets ?? score?.wickets ?? currentScore?.wickets;
@@ -43,7 +45,7 @@ function scoreFields(payload: any): Row {
   const directWickets = rawWickets === undefined || rawWickets === null || rawWickets === '' ? Number.NaN : Number(rawWickets);
   const runs = Number.isInteger(directRuns) && directRuns >= 0 ? directRuns : parsed ? Number(parsed[1]) : null;
   const wickets = Number.isInteger(directWickets) && directWickets >= 0 && directWickets <= 10 ? directWickets : parsed ? Number(parsed[2]) : null;
-  const overValue = textValue(data?.overs, data?.overs_completed, score?.overs, currentText.match(/\((\d{1,3}\.\d)\s*ov/i)?.[1]);
+  const overValue = textValue(data?.overs, data?.overs_completed, score?.overs, currentScore?.overs, currentText.match(/\((\d{1,3}\.\d)\s*ov/i)?.[1]);
   const over = parseOvers(overValue);
   const legalBallsRaw = Number(data?.legal_balls ?? data?.balls_bowled ?? score?.legal_balls);
   const legalBalls = Number.isInteger(legalBallsRaw) && legalBallsRaw >= 0 ? legalBallsRaw : over.legalBalls;
