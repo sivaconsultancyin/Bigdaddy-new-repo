@@ -15,8 +15,9 @@ blacff07CricketRouter.get('/status', authenticateJWT, requireRole(UserRole.OWNER
     provider: 'blacff07/cricket-api',
     enabled: config.enabled,
     configured: Boolean(config.baseUrl),
-    mode: 'EXPERIMENTAL_READ_ONLY',
-    persistence: 'DISABLED',
+    mode: 'READ_ONLY_SCORE_DISPLAY',
+    persistence: config.enabled ? 'PROVIDER_LIVE_SCORE_CACHE' : 'DISABLED',
+    playerDisplay: config.enabled ? 'READ_ONLY' : 'DISABLED',
     productionBettingUse: 'DISABLED',
     sourceNotice: 'Unofficial Cricbuzz-scraping project; confirm source permissions and terms before use.',
   });
