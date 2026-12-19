@@ -47,10 +47,11 @@ function indiaDateKey(): string {
 
 function cricketFeedFormat(formatValue: unknown, tournamentValue: unknown): 'T20'|'ODI'|'LEAGUE'|null {
   const label = `${String(formatValue || '')} ${String(tournamentValue || '')}`.toUpperCase();
-  if (/\bTEST\b|TEST MATCH/.test(label)) return null;
+  if (/\bTEST\b|TEST MATCH|FIRST.?CLASS|MULTI.?DAY|FOUR.?DAY|RED.?BALL/.test(label)) return null;
   if (/T20|TWENTY20|BIG BASH|SUPER SMASH|INDIAN PREMIER LEAGUE/.test(label)) return 'T20';
   if (/ODI|LIST.?A|ONE.?DAY|VIJAY HAZARE/.test(label)) return 'ODI';
-  return 'LEAGUE';
+  if (/\bLEAGUE\b/.test(label)) return 'LEAGUE';
+  return null;
 }
 
 function publicMatch(row: any) {
@@ -179,7 +180,7 @@ cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, Us
       supabaseRequest<any[]>('GET', 'cricket_matches?select=id&limit=1000'),
     ]);
     const createdIds = new Set((existingRows || []).map((row:any) => String(row.id)));
-    const liveByKey = new Map((liveRows || []).map((row:any) => [`blacff07-${row.external_match_id}`, row]));
+    const liveByKey = new Map<string, any>((liveRows || []).map((row:any) => [`blacff07-${row.external_match_id}`, row] as const));
     const output = new Map<string, any>();
     for (const fixture of fixtures || []) {
       const key = String(fixture.fixture_key || '');
