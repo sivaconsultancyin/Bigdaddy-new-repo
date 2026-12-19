@@ -72,7 +72,7 @@ export function normalizeBlacff07LiveScore(fixture: Row, scorePayload: any): Row
   const id = textValue(fixture?.id, fixture?.match_id);
   const teams = Array.isArray(fixture?.teams) ? fixture.teams : [];
   const title = textValue(fixture?.title, fixture?.name);
-  const titleTeams = title.split(/\s+(?:vs\\.?|v)\s+/i).map((part: string) => part.trim()).filter(Boolean);
+  const titleTeams = title.split(/\s+(?:vs\.?|v)\s+/i).map((part: string) => part.split(',')[0].trim()).filter(Boolean);
   const teamA = textValue(fixture?.team_a, fixture?.teamA, teams[0], titleTeams[0]);
   const teamB = textValue(fixture?.team_b, fixture?.teamB, teams[1], titleTeams[1]);
   if (!id || !/^[A-Za-z0-9_-]{1,80}$/.test(id) || !teamA || !teamB || /^tbc$/i.test(teamA) || /^tbc$/i.test(teamB)) return null;
@@ -171,7 +171,7 @@ export async function syncBlacff07LiveScores(): Promise<{ liveMatches: number; s
     else {
       const teams = Array.isArray(fixture?.teams) ? fixture.teams : [];
       const title = textValue(fixture?.title, fixture?.name);
-      const titleTeams = title.split(/\s+(?:vs\\.?|v)\s+/i).map((part: string) => part.trim()).filter(Boolean);
+  const titleTeams = title.split(/\s+(?:vs\.?|v)\s+/i).map((part: string) => part.split(',')[0].trim()).filter(Boolean);
       const reason = !id ? 'missing_match_id' : !textValue(fixture?.team_a, fixture?.teamA, teams[0], titleTeams[0]) || !textValue(fixture?.team_b, fixture?.teamB, teams[1], titleTeams[1]) ? 'missing_team_names' : /TBC/i.test(title) ? 'unresolved_teams' : /TEST/i.test(textValue(fixture?.match_format, fixture?.format)) ? 'test_match' : 'invalid_fixture';
       skipReasons[reason] = (skipReasons[reason] || 0) + 1;
       console.warn('[cricket-provider] live fixture skipped', { matchId: id || null, reason, title: title.slice(0, 160), teamCount: teams.length });
