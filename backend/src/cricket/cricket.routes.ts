@@ -273,7 +273,8 @@ cricketRouter.post('/matches/from-feed', authenticateJWT, requireRole(UserRole.O
 
 cricketRouter.get('/live-scores', authenticateJWT, requireRole(UserRole.PLAYER, UserRole.OWNER, UserRole.CRICKET_ADMIN), async (_req, res) => {
   // Reads only process-local provider cache: never queries Supabase.
-  return res.setHeader('Cache-Control', 'no-store').json({ scores: getProviderLiveScores() });
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json({ scores: getProviderLiveScores() });
 });
 
 cricketRouter.get('/matches', async (_req, res) => {
