@@ -23,6 +23,7 @@ import { footballRouter } from './backend/src/football/football.routes';
 import { blacff07CricketRouter } from './backend/src/cricket/blacff07-cricket.routes';
 import { getBlacff07Config } from './backend/src/cricket/blacff07-cricket-provider';
 import { syncBlacff07Fixtures } from './backend/src/cricket/blacff07-fixture-sync';
+import { syncBlacff07LiveScores } from './backend/src/cricket/blacff07-live-score-sync';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -121,8 +122,16 @@ async function startServer() {
       console.warn('[cricket-provider] fixture sync skipped:', error instanceof Error ? error.message : String(error));
     });
     void sync();
+    const liveSync = () => syncBlacff07LiveScores().then((result) => {
+      console.log('[cricket-provider] live score sync complete', result);
+    }).catch((error) => {
+      console.warn('[cricket-provider] live score sync skipped:', error instanceof Error ? error.message : String(error));
+    });
+    void liveSync();
     const fixtureSyncTimer = setInterval(() => void sync(), 5 * 60 * 1000);
+    const liveScoreSyncTimer = setInterval(() => void liveSync(), 60 * 1000);
     fixtureSyncTimer.unref();
+    liveScoreSyncTimer.unref();
   }
 
   const routers = [
