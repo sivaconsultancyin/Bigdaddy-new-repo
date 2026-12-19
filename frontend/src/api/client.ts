@@ -682,7 +682,7 @@ export class ApiClient {
   }
 
   public static async getCricketMatches() {
-    return this.request<{ matches: any[] }>('/cricket/matches');
+    return this.request<{ matches: any[] }>('/cricket/matches', { cache: 'no-store' });
   }
 
   public static async getCricketFixtures(month=new Date().toISOString().slice(0,7)) {
@@ -714,7 +714,7 @@ export class ApiClient {
   }
 
   public static async getCricketMatch(matchId:string) {
-    return this.request(`/cricket/matches/${encodeURIComponent(matchId)}`);
+    return this.request(`/cricket/matches/${encodeURIComponent(matchId)}`, { cache: 'no-store' });
   }
 
   public static async undoLastCricketDelivery(matchId:string) {
