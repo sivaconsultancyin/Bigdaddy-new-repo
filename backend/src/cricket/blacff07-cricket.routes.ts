@@ -7,8 +7,8 @@ import { syncBlacff07LiveScores } from './blacff07-live-score-sync';
 
 export const blacff07CricketRouter = Router();
 
-// Experimental, owner/admin-only diagnostic proxy. It is OFF unless explicitly enabled.
-// Responses are not persisted and must not be used for betting or production score updates.
+// Provider ingestion is OFF unless explicitly enabled. Provider scores are cached for read-only player display;
+// they must never be used for admin scoring, betting, odds, or settlement.
 blacff07CricketRouter.get('/status', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), (_req, res) => {
   const config = getBlacff07Config();
   return res.json({
