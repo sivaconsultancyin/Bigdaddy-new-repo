@@ -121,7 +121,7 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId:string):Promise<b
 
 // Cricket Admin identities authenticate through the standard username/password login.
 
-cricketRouter.get('/fixtures', async (req, res) => {
+cricketRouter.get('/fixtures', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (req, res) => {
   const fromDate = String(req.query.from_date || '').trim();
   const month = String(req.query.month || new Date().toISOString().slice(0,7));
   const validDate = (value:string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T00:00:00Z'));
@@ -149,7 +149,7 @@ cricketRouter.get('/fixtures', async (req, res) => {
   }
 });
 
-cricketRouter.get('/provider-live-scores', async (_req, res) => {
+cricketRouter.get('/provider-live-scores', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (_req, res) => {
   try {
     const rows = await supabaseRequest<any[]>('GET',
       'cricket_provider_live_scores?select=external_match_id,source_name,source_url,tournament,format,team_a,team_b,match_date,venue,status,score_text,runs,wickets,overs,legal_balls,run_rate,target,current_innings,batting_team,bowling_team,scorecard_available,scorecard_message,scorecard_status,last_synced_at&status=in.(LIVE,COMPLETED)&order=last_synced_at.desc&limit=30');
@@ -251,7 +251,7 @@ cricketRouter.post('/matches/from-feed', authenticateJWT, requireRole(UserRole.O
       runs:Number.isInteger(Number(live?.runs))?Number(live.runs):0,
       wickets:Number.isInteger(Number(live?.wickets))?Number(live.wickets):0,
       legal_balls:Number.isInteger(Number(live?.legal_balls))?Number(live.legal_balls):0,
-      extras:0, target:Number.isInteger(Number(live?.target))?Number(live.target):null,
+      extras:0, target:live?.target!==null&&live?.target!==undefined&&Number.isInteger(Number(live.target))&&Number(live.target)>0?Number(live.target):null,
       batting_team:validBatting, bowling_team:validBowling,
       created_by:req.user!.id, updated_by:req.user!.id,
     };
