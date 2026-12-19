@@ -122,14 +122,33 @@ async function startServer() {
       console.warn('[cricket-provider] fixture sync skipped:', error instanceof Error ? error.message : String(error));
     });
     void sync();
-    const liveSync = () => syncBlacff07LiveScores().then((result) => {
-      console.log('[cricket-provider] live score sync complete', result);
-    }).catch((error) => {
-      console.warn('[cricket-provider] live score sync skipped:', error instanceof Error ? error.message : String(error));
-    });
+    let liveScoreSyncRunning = false;
+    const liveSync = async () => {
+      // Keep a single provider poll in flight. Slow upstream responses must not
+      // pile up overlapping jobs and make the displayed score even staler.
+      if (liveScoreSyncRunning) {
+        console.warn('[cricket-provider] live score sync skipped: previous poll still running');
+        return;
+      }
+      liveScoreSyncRunning = true;
+      const startedAt = Date.now();
+      try {
+        const result = await syncBlacff07LiveScores();
+        console.log('[cricket-provider] live score sync complete', {
+          ...result,
+          durationMs: Date.now() - startedAt,
+        });
+      } catch (error) {
+        console.warn('[cricket-provider] live score sync skipped:', error instanceof Error ? error.message : String(error));
+      } finally {
+        liveScoreSyncRunning = false;
+      }
+    };
     void liveSync();
     const fixtureSyncTimer = setInterval(() => void sync(), 5 * 60 * 1000);
-    const liveScoreSyncTimer = setInterval(() => void liveSync(), 60 * 1000);
+    // Refresh live scores every 15 seconds instead of every minute. This is
+    // read-only provider data; betting/settlement continues to use Admin scoring.
+    const liveScoreSyncTimer = setInterval(() => void liveSync(), 15 * 1000);
     fixtureSyncTimer.unref();
     liveScoreSyncTimer.unref();
   }
