@@ -141,6 +141,7 @@ async function persistLiveScores(rows: Row[]): Promise<void> {
 export async function syncBlacff07LiveScores(): Promise<{ liveMatches: number; saved: number; skipped: number; scorecardsAvailable: number }> {
   if (!getBlacff07Config().enabled) throw new Error('CRICKET_BLACFF07_PROVIDER_DISABLED');
   const payload = await requestBlacff07('live-matches') as any;
+  if (payload?.success === false || (payload?.code !== undefined && Number(payload.code) !== 200)) throw new Error('CRICKET_BLACFF07_LIVE_MATCHES_UPSTREAM_ERROR');
   if (!Array.isArray(payload?.data?.matches) && !Array.isArray(payload?.matches) && !Array.isArray(payload?.data?.data?.matches)) throw new Error('CRICKET_BLACFF07_INVALID_LIVE_MATCHES_PAYLOAD');
   const fixtures = rowsOf(payload).slice(0, 20);
   const normalized: Row[] = [];
