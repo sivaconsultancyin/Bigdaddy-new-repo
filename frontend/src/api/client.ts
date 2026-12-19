@@ -681,6 +681,10 @@ export class ApiClient {
     return this.request<{ fixtures:any[] }>(`/cricket/fixtures?month=${encodeURIComponent(month)}`);
   }
 
+  public static async getUpcomingCricketFixtures(fromDate=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'})) {
+    return this.request<{ fixtures:any[]; fromDate:string }>(`/cricket/fixtures?from_date=${encodeURIComponent(fromDate)}`);
+  }
+
   public static async createCricketMatch(payload: { tournament:string; format:'T20'|'ODI'|'LEAGUE'; matchCategory:'INTERNATIONAL'|'DOMESTIC'; oversLimit:number; teamA:string; teamB:string; venue:string; matchDate:string; startTime:string }) {
     return this.request('/cricket/matches', { method:'POST', body:JSON.stringify(payload) });
   }
