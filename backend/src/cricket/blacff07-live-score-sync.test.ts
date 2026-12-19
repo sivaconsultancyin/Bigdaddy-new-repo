@@ -23,7 +23,7 @@ test('keeps a live match when source scorecard is not yet available', () => {
   }, { data: { current_score: null, scorecard_available: false, scorecard_status: 'unavailable' } });
   assert.ok(result);
   assert.equal(result.status, 'LIVE');
-  assert.equal(result.score_text, '');
+  assert.equal(result.score_text, 'Score not available');
   assert.equal(result.runs, null);
   assert.equal(result.wickets, null);
   assert.equal(result.scorecard_available, false);
