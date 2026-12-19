@@ -110,20 +110,28 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId:string):Promise<b
 // Cricket Admin identities authenticate through the standard username/password login.
 
 cricketRouter.get('/fixtures', async (req, res) => {
+  const fromDate = String(req.query.from_date || '').trim();
   const month = String(req.query.month || new Date().toISOString().slice(0,7));
-  if (!/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ error:'INVALID_FIXTURE_MONTH' });
+  const validDate = (value:string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T00:00:00Z'));
+  if (fromDate && !validDate(fromDate)) return res.status(400).json({ error:'INVALID_FIXTURE_FROM_DATE' });
+  if (!fromDate && !/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ error:'INVALID_FIXTURE_MONTH' });
   const [year, monthNumber] = month.split('-').map(Number);
-  if (monthNumber < 1 || monthNumber > 12) return res.status(400).json({ error:'INVALID_FIXTURE_MONTH' });
-  const fromDate = `${month}-01`;
-  const toDate = new Date(Date.UTC(year, monthNumber, 1)).toISOString().slice(0,10);
+  if (!fromDate && (monthNumber < 1 || monthNumber > 12)) return res.status(400).json({ error:'INVALID_FIXTURE_MONTH' });
+  const monthStart = `${month}-01`;
+  const monthEnd = new Date(Date.UTC(year, monthNumber, 1)).toISOString().slice(0,10);
   try {
-    const rows = await supabaseRequest<any[]>('GET', `cricket_fixtures?select=*&match_date=gte.${fromDate}&match_date=lt.${toDate}&order=match_date.asc,start_time.asc&limit=500`);
-    return res.json({ fixtures:(rows || []).map((row:any) => ({
-      id:row.fixture_key, tournament:row.tournament, category:row.category, format:row.format,
-      teamA:row.team_a, teamB:row.team_b, matchDate:row.match_date, endDate:row.end_date,
-      startTime:row.start_time, timeZone:row.time_zone, venue:row.venue,
-      sourceName:row.source_name, sourceUrl:row.source_url, status:row.status,
-    })) });
+    const filter = fromDate
+      ? `match_date=gte.${fromDate}&format=neq.TEST&status=eq.SCHEDULED&order=match_date.asc,start_time.asc&limit=1000`
+      : `match_date=gte.${monthStart}&match_date=lt.${monthEnd}&order=match_date.asc,start_time.asc&limit=500`;
+    const rows = await supabaseRequest<any[]>('GET', `cricket_fixtures?select=*&${filter}`);
+    const fixtures = (rows || []).filter((row:any) => String(row.format || '').toUpperCase() !== 'TEST')
+      .map((row:any) => ({
+        id:row.fixture_key, tournament:row.tournament, category:row.category, format:row.format,
+        teamA:row.team_a, teamB:row.team_b, matchDate:row.match_date, endDate:row.end_date,
+        startTime:row.start_time, timeZone:row.time_zone, venue:row.venue,
+        sourceName:row.source_name, sourceUrl:row.source_url, status:row.status,
+      }));
+    return res.json({ fixtures, fromDate: fromDate || monthStart });
   } catch (error:any) {
     return res.status(503).json({ error:error.message || 'CRICKET_FIXTURES_UNAVAILABLE' });
   }

@@ -59,10 +59,6 @@ type Fixture = {
   matchDate:string; startTime?:string|null; venue?:string|null; status:string;
 };
 
-const monthKey = (date:Date) => date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0');
-const nextMonthKey = (offset:number) => {
-  const date=new Date(); date.setDate(1); date.setMonth(date.getMonth()+offset); return monthKey(date);
-};
 const localDateKey = () => {
   const now=new Date();
   return now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');
@@ -72,14 +68,13 @@ const UpcomingFixtureCards:React.FC=()=>{
   const [fixtures,setFixtures]=useState<Fixture[]>([]);
   const load=async()=>{
     try{
-      const months=[nextMonthKey(0),nextMonthKey(1),nextMonthKey(2)];
-      const results=await Promise.all(months.map(month=>ApiClient.getCricketFixtures(month)));
+      const result=await ApiClient.getUpcomingCricketFixtures(localDateKey());
       const unique=new Map<string,Fixture>();
-      for(const result of results) for(const fixture of result.fixtures||[]){
+      for(const fixture of result.fixtures||[]){
         if(!fixture?.id||!fixture.teamA||!fixture.teamB||!fixture.matchDate)continue;
         if(String(fixture.format||'').toUpperCase()==='TEST')continue;
         if(fixture.matchDate<localDateKey())continue;
-        if(!['SCHEDULED','UPCOMING','LIVE'].includes(String(fixture.status||'').toUpperCase()))continue;
+        if(!['SCHEDULED','UPCOMING'].includes(String(fixture.status||'').toUpperCase()))continue;
         unique.set(fixture.id,fixture);
       }
       setFixtures([...unique.values()].sort((a,b)=>(a.matchDate+(a.startTime||'')).localeCompare(b.matchDate+(b.startTime||''))));

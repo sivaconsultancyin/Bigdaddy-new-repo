@@ -21,6 +21,14 @@ function toTime(value: unknown): string | null {
   if (ist[3].toUpperCase() === 'PM') hour += 12;
   return String(hour).padStart(2,'0') + ':' + ist[2] + ':00';
 }
+function indiaDateKey(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(now);
+  const part = (type: string) => parts.find(item => item.type === type)?.value || '';
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
 export function normalizeBlacff07Fixture(row: AnyRecord): AnyRecord | null {
   const id = String(row.id ?? row.match_id ?? '').trim();
   const teams = Array.isArray(row.teams) ? row.teams : [];
@@ -81,7 +89,9 @@ export async function syncBlacff07Fixtures(): Promise<{ fetched: number; saved: 
     const payload = await requestBlacff07('upcoming-matches', undefined, { query: { page: String(page), per_page: '50' } });
     all.push(...getRows(payload));
   }
-  const normalized = all.map(normalizeBlacff07Fixture).filter((x): x is AnyRecord => Boolean(x));
+  const today = indiaDateKey();
+  const normalized = all.map(normalizeBlacff07Fixture).filter((x): x is AnyRecord => Boolean(x))
+    .filter((fixture) => fixture.match_date >= today && String(fixture.format).toUpperCase() !== 'TEST');
   for (let i = 0; i < normalized.length; i += 100) await saveFixtures(normalized.slice(i, i + 100));
   return { fetched: all.length, saved: normalized.length, skipped: all.length - normalized.length, pages };
 }
