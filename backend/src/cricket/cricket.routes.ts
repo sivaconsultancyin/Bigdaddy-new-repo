@@ -6,7 +6,6 @@ import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 import { UserRole } from '../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../shared/src/constants';
 import { backendWalletService } from '../services/wallet.service';
-import { getProviderLiveScores } from './live-score-cache';
 import { DEFAULT_MARKET_MARGIN_BPS, calculateScoreDrivenWinProbability, priceFancyMarket, priceStandardMarket, scoreDrivenFairOdds } from './odds-engine';
 
 export const cricketRouter = Router();
@@ -271,25 +270,10 @@ cricketRouter.post('/matches/from-feed', authenticateJWT, requireRole(UserRole.O
   }
 });
 
-cricketRouter.get('/live-scores', authenticateJWT, requireRole(UserRole.PLAYER, UserRole.OWNER, UserRole.CRICKET_ADMIN), async (_req, res) => {
-  // Reads only process-local provider cache: never queries Supabase.
-  res.setHeader('Cache-Control', 'no-store');
-  return res.json({ scores: getProviderLiveScores() });
-});
-
 cricketRouter.get('/matches', async (_req, res) => {
   try {
     const rows = await supabaseRequest<any[]>('GET', 'cricket_matches?select=*&order=updated_at.desc&limit=50');
-    const matches = (Array.isArray(rows) ? rows : []).map((row:any) => {
-      const match = publicMatch(row);
-      // Provider-feed scores are intentionally omitted from the Player list response.
-      // Those values arrive only from /live-scores (backend memory), never from DB.
-      if (String(row.id || '').startsWith('feed-blacff07-')) {
-        return { ...match, runs:null, wickets:null, legalBalls:null, currentInnings:null, target:null, battingTeam:null, bowlingTeam:null };
-      }
-      return match;
-    });
-    return res.json({ matches });
+    return res.json({ matches: (Array.isArray(rows) ? rows : []).map(publicMatch) });
   } catch (error: any) {
     return res.status(503).json({ error: error.message || 'CRICKET_SCORES_UNAVAILABLE' });
   }
