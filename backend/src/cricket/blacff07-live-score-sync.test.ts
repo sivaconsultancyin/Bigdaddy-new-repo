@@ -12,8 +12,8 @@ test('normalizes an available live score without changing team identity', () => 
   assert.equal(result.score_text, '88/2 (10.4 Ov)');
   assert.equal(result.runs, 88);
   assert.equal(result.wickets, 2);
-  assert.equal(result.legalBalls, 64);
-  assert.equal(result.runRate, 8.25);
+  assert.equal(result.legal_balls, 64);
+  assert.equal(result.run_rate, 8.25);
   assert.equal(result.status, 'LIVE');
 });
 
