@@ -109,15 +109,35 @@ export function normalizeBlacff07LiveScore(fixture: Row, scorePayload: any): Row
     : /LIVE|IN PROGRESS|INNINGS BREAK/.test(fixtureStatus) ? 'LIVE' : 'UNKNOWN';
   const format = textValue(fixture?.match_format, fixture?.format).toUpperCase().replace(/\s+/g, '_') || 'UNKNOWN';
   if (format === 'TEST' || format.includes('TEST_MATCH')) return null;
-  const battingTeam = score.batting_team || score.innings_scores?.[score.innings_scores.length - 1]?.batting_team || null;
-  const bowlingTeam = score.bowling_team || score.innings_scores?.[score.innings_scores.length - 1]?.bowling_team ||
-    (battingTeam ? (battingTeam.toLowerCase() === teamA.toLowerCase() ? teamB : teamA) : null);
+  // The provider's top-level batting/bowling fields can lag behind the innings
+  // array at an innings transition. Prefer the innings matching current_innings,
+  // then derive the bowling side from the two fixture teams to prevent same-team UI.
+  const inningsScores = (score.innings_scores || []).map((innings: Row) => {
+    const inningsBatting = textValue(innings.batting_team);
+    const opponent = inningsBatting && inningsBatting.toLowerCase() === teamA.toLowerCase() ? teamB
+      : inningsBatting && inningsBatting.toLowerCase() === teamB.toLowerCase() ? teamA : null;
+    const suppliedBowling = textValue(innings.bowling_team);
+    return {
+      ...innings,
+      bowling_team: suppliedBowling && suppliedBowling.toLowerCase() !== inningsBatting.toLowerCase()
+        ? suppliedBowling : opponent,
+    };
+  });
+  const activeInnings = inningsScores.find((item: Row) => Number(item.innings_number) === Number(score.current_innings))
+    || inningsScores[inningsScores.length - 1];
+  const battingTeam = textValue(activeInnings?.batting_team, score.batting_team) || null;
+  const derivedOpponent = battingTeam && battingTeam.toLowerCase() === teamA.toLowerCase() ? teamB
+    : battingTeam && battingTeam.toLowerCase() === teamB.toLowerCase() ? teamA : null;
+  const providerBowling = textValue(activeInnings?.bowling_team, score.bowling_team);
+  const bowlingTeam = providerBowling && providerBowling.toLowerCase() !== battingTeam?.toLowerCase()
+    ? providerBowling : derivedOpponent;
   return {
     external_match_id: id, source_name: SOURCE_NAME, source_url: SOURCE_URL,
     tournament: textValue(fixture?.tournament, fixture?.series_name, fixture?.competition, fixture?.series, fixture?.title),
     format, team_a: teamA, team_b: teamB,
     match_date: /^\d{4}-\d{2}-\d{2}$/.test(String(fixture?.match_date ?? '')) ? fixture.match_date : null,
     venue: textValue(fixture?.venue) || null, status, ...score,
+    innings_scores: inningsScores,
     batting_team: battingTeam,
     bowling_team: bowlingTeam,
     raw_payload: { fixture, score: scorePayload },
