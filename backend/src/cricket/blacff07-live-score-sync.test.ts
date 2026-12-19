@@ -4,7 +4,7 @@ import { normalizeBlacff07LiveScore } from './blacff07-live-score-sync';
 
 test('normalizes an available live score without changing team identity', () => {
   const result = normalizeBlacff07LiveScore({
-    id: 148030, status: 'Live', match_format: 'Test', teams: ['England', 'South Africa'],
+    id: 148030, status: 'Live', match_format: 'ODI', teams: ['England', 'South Africa'],
     title: 'England vs South Africa',
   }, { data: { current_score: '88/2 (10.4 Ov)', run_rate: 8.25, batting_team: 'England', bowling_team: 'South Africa', scorecard_available: true, current_innings: 1 } });
   assert.ok(result);
@@ -32,6 +32,12 @@ test('keeps a live match when source scorecard is not yet available', () => {
 test('rejects TBC and incomplete live fixtures rather than fabricating teams', () => {
   assert.equal(normalizeBlacff07LiveScore({ id: 1, teams: ['TBC', 'TBC'] }, {}), null);
   assert.equal(normalizeBlacff07LiveScore({ id: 2, teams: ['India'] }, {}), null);
+});
+
+test('excludes Test matches from the player-facing limited-overs live feed', () => {
+  assert.equal(normalizeBlacff07LiveScore({
+    id: 148030, status: 'Live', match_format: 'Test', teams: ['England', 'South Africa'],
+  }, { data: { current_score: '88/2' } }), null);
 });
 
 test('does not infer a score from status text or missing source score fields', () => {
