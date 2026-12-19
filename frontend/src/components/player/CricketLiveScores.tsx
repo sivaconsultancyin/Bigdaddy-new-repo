@@ -7,7 +7,7 @@ type Match = {
   id:string; tournament:string; format:string; teamA:string; teamB:string; venue?:string;
   matchDate?:string; startTime?:string; oversLimit:number; teamAPlayers?:string[]; teamBPlayers?:string[];
   teamACaptain?:string; teamBCaptain?:string; teamAWicketkeeper?:string; teamBWicketkeeper?:string;
-  status:string; runs:number; wickets:number; legalBalls:number; currentInnings:number; result?:string|null;
+  status:string; runs:number|null; wickets:number|null; legalBalls:number|null; currentInnings:number|null; result?:string|null;
   battingTeam?:string|null; bowlingTeam?:string|null; target?:number|null; updatedAt?:string;
 };
 
