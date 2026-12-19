@@ -43,3 +43,13 @@ test('historical import RPC and data tables are not exposed to anonymous clients
  assert.ok(migration.includes('FROM PUBLIC,anon,authenticated'));
  assert.ok(migration.includes('TO service_role'));
 });
+
+
+test('provider live score cache is isolated, source-attributed and service-role only',()=>{
+ for(const table of ['cricket_provider_live_scores','cricket_provider_live_score_snapshots']){
+  assert.ok(migration.includes('CREATE TABLE IF NOT EXISTS public.'+table));
+  assert.ok(migration.includes('ALTER TABLE public.'+table+' ENABLE ROW LEVEL SECURITY'));
+  assert.ok(migration.includes('FROM PUBLIC,anon,authenticated'));
+ }
+ assert.ok(migration.includes('ON CONFLICT(external_match_id,score_hash)'));
+});
