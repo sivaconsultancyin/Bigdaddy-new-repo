@@ -110,7 +110,7 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId:string):Promise<b
 // Cricket Admin identities authenticate through the standard username/password login.
 
 cricketRouter.get('/fixtures', async (req, res) => {
-  const month = String(req.query.month || '2027-01');
+  const month = String(req.query.month || new Date().toISOString().slice(0,7));
   if (!/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ error:'INVALID_FIXTURE_MONTH' });
   const [year, monthNumber] = month.split('-').map(Number);
   if (monthNumber < 1 || monthNumber > 12) return res.status(400).json({ error:'INVALID_FIXTURE_MONTH' });
