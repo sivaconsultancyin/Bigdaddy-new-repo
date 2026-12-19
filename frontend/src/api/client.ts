@@ -681,6 +681,10 @@ export class ApiClient {
     return this.request('/cricket/matches/from-feed', { method:'POST', body:JSON.stringify({fixtureKey}) });
   }
 
+  public static async getCricketLiveScores() {
+    return this.request<{ scores: any[] }>('/cricket/live-scores', { cache: 'no-store' });
+  }
+
   public static async getCricketMatches() {
     return this.request<{ matches: any[] }>('/cricket/matches', { cache: 'no-store' });
   }
