@@ -126,15 +126,11 @@ export async function syncBlacff07Fixtures(): Promise<{ fetched: number; saved: 
       if (skipSamples.filter(sample => sample.reason === reason).length < 3) {
         skipSamples.push({
           reason,
-          keys: Object.keys(row).slice(0, 40),
+          keys: Object.keys(row).slice(0, 60).join(','),
           id: String(row.id ?? row.match_id ?? '').slice(0, 80),
           title: String(row.title ?? row.name ?? '').slice(0, 120),
-          match_date: row.match_date ?? null,
-          date: row.date ?? null,
-          match_format: row.match_format ?? null,
-          format: row.format ?? null,
-          match_type: row.match_type ?? null,
-          type: row.type ?? null,
+          dateFields: JSON.stringify(Object.fromEntries(Object.entries(row).filter(([key]) => /date|time|start|scheduled|timestamp/i.test(key)).slice(0, 20))).slice(0, 600),
+          formatFields: JSON.stringify(Object.fromEntries(Object.entries(row).filter(([key]) => /format|type|match/i.test(key)).slice(0, 20))).slice(0, 600),
         });
       }
     }
