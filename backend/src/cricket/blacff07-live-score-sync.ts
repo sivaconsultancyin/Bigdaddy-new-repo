@@ -103,7 +103,7 @@ export function normalizeBlacff07LiveScore(fixture: Row, scorePayload: any): Row
   const score = scoreFields(scorePayload);
   const scoreData = unwrap(scorePayload);
   const scoreStatus = textValue(scoreData?.status).toUpperCase();
-  const fixtureStatus = (/LIVE|IN PROGRESS|COMPLETED|FINISHED|RESULT|CANCEL|ABANDON/.test(scoreStatus) ? scoreStatus : textValue(fixture?.status)).toUpperCase();
+  const fixtureStatus = (/LIVE|IN PROGRESS|INNINGS BREAK|COMPLETED|FINISHED|RESULT|CANCEL|ABANDON/.test(scoreStatus) ? scoreStatus : textValue(fixture?.status)).toUpperCase();
   const status = /COMPLETED|FINISHED|RESULT/.test(fixtureStatus) ? 'COMPLETED'
     : /CANCEL|ABANDON/.test(fixtureStatus) ? 'CANCELLED'
     : /LIVE|IN PROGRESS|INNINGS BREAK/.test(fixtureStatus) ? 'LIVE' : 'UNKNOWN';
