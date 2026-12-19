@@ -96,3 +96,21 @@ test('rejects non-JSON and unsuccessful upstream responses', async () => {
     /CRICKET_BLACFF07_UPSTREAM_HTTP_503/,
   );
 });
+
+
+test('retries transient 502 responses and returns the next successful provider response', async () => {
+  let calls = 0;
+  const retryFetch: typeof fetch = async () => {
+    calls += 1;
+    if (calls < 2) return new Response('gateway unavailable', { status: 502 });
+    return new Response(JSON.stringify({ success: true, matches: [{ id: 1 }] }), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    });
+  };
+  const data = await requestBlacff07('live-matches', undefined, {
+    config: { enabled: true, baseUrl: 'https://example.test' },
+    fetchImpl: retryFetch,
+  });
+  assert.equal(calls, 2);
+  assert.deepEqual(data, { success: true, matches: [{ id: 1 }] });
+});
