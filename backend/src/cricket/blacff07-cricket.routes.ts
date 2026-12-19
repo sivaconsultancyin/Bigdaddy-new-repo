@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { UserRole } from '../../../shared/src/types';
 import { getBlacff07Config, requestBlacff07 } from './blacff07-cricket-provider';
+import { syncBlacff07Fixtures } from './blacff07-fixture-sync';
 
 export const blacff07CricketRouter = Router();
 
@@ -18,6 +19,29 @@ blacff07CricketRouter.get('/status', authenticateJWT, requireRole(UserRole.OWNER
     productionBettingUse: 'DISABLED',
     sourceNotice: 'Unofficial Cricbuzz-scraping project; confirm source permissions and terms before use.',
   });
+});
+
+blacff07CricketRouter.post('/sync-fixtures', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (_req, res) => {
+  try {
+    const result = await syncBlacff07Fixtures();
+    return res.json({ provider: 'blacff07/cricket-api', ...result });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'CRICKET_FIXTURE_SYNC_FAILED';
+    const disabled = message === 'CRICKET_BLACFF07_PROVIDER_DISABLED';
+    return res.status(disabled ? 503 : 502).json({ error: message });
+  }
+});
+
+blacff07CricketRouter.get('/upcoming-matches', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (req, res) => {
+  try {
+    const page = Math.min(20, Math.max(1, Number(req.query.page) || 1));
+    const data = await requestBlacff07('upcoming-matches', undefined, { query: { page: String(page), per_page: '50' } });
+    return res.json({ provider: 'blacff07/cricket-api', experimental: true, data });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'CRICKET_PROVIDER_REQUEST_FAILED';
+    const disabled = message === 'CRICKET_BLACFF07_PROVIDER_DISABLED';
+    return res.status(disabled ? 503 : 502).json({ error: message });
+  }
 });
 
 blacff07CricketRouter.get('/live-matches', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (_req: AuthenticatedRequest, res) => {
