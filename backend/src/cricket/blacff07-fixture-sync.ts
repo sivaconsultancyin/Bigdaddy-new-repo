@@ -21,7 +21,7 @@ function toTime(value: unknown): string | null {
   if (ist[3].toUpperCase() === 'PM') hour += 12;
   return String(hour).padStart(2,'0') + ':' + ist[2] + ':00';
 }
-function normalize(row: AnyRecord): AnyRecord | null {
+export function normalizeBlacff07Fixture(row: AnyRecord): AnyRecord | null {
   const id = String(row.id ?? row.match_id ?? '').trim();
   const teams = Array.isArray(row.teams) ? row.teams : [];
   const title = String(row.title ?? row.name ?? '');
@@ -81,7 +81,7 @@ export async function syncBlacff07Fixtures(): Promise<{ fetched: number; saved: 
     const payload = await requestBlacff07('upcoming-matches', undefined, { query: { page: String(page), per_page: '50' } });
     all.push(...getRows(payload));
   }
-  const normalized = all.map(normalize).filter((x): x is AnyRecord => Boolean(x));
+  const normalized = all.map(normalizeBlacff07Fixture).filter((x): x is AnyRecord => Boolean(x));
   for (let i = 0; i < normalized.length; i += 100) await saveFixtures(normalized.slice(i, i + 100));
   return { fetched: all.length, saved: normalized.length, skipped: all.length - normalized.length, pages };
 }
