@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { getBlacff07Config, requestBlacff07 } from './blacff07-cricket-provider';
 import { parseSupabaseHttpsConfig } from '../db/supabase-https';
+import { publishProviderLiveScores } from './live-score-cache';
 
 type Row = Record<string, any>;
 const SOURCE_NAME = 'blacff07/cricket-api';
@@ -237,11 +238,24 @@ export async function syncBlacff07LiveScores(): Promise<{ liveMatches: number; s
   for (const row of normalized) uniqueById.set(row.external_match_id, row);
   const uniqueRows = [...uniqueById.values()];
   if (uniqueRows.length) {
-    await persistLiveScores(uniqueRows);
-    const playerMatchesUpdated = await syncCreatedPlayerMatchScores(uniqueRows);
-    console.info('[cricket-provider] created player match score sync complete', { updated: playerMatchesUpdated });
+    // Publish to the process-local live cache first. Player UI reads this independent
+    // path and never waits for Supabase persistence.
+    publishProviderLiveScores(uniqueRows);
+    // Persistence is deliberately detached from the UI delivery path. Supabase
+    // remains the durable history/recovery store, not the Player live-score source.
+    void (async () => {
+      await persistLiveScores(uniqueRows);
+      const playerMatchesUpdated = await syncCreatedPlayerMatchScores(uniqueRows);
+      console.info('[cricket-provider] created player match score sync complete', { updated: playerMatchesUpdated });
+      await markStaleLiveScores();
+    })().catch(error => {
+      console.error('[cricket-provider] asynchronous score persistence failed', error instanceof Error ? error.message : String(error));
+    });
+  } else {
+    void markStaleLiveScores().catch(error => {
+      console.warn('[cricket-provider] stale score cleanup failed', error instanceof Error ? error.message : String(error));
+    });
   }
-  await markStaleLiveScores();
   const scoreValuesAvailable = uniqueRows.filter(row => row.runs !== null && row.wickets !== null).length;
   console.info('[cricket-provider] live score normalization summary', { fixtures: fixtures.length, normalized: uniqueRows.length, skipped: fixtures.length - uniqueRows.length, skipReasons, scoreValuesAvailable });
   return {
