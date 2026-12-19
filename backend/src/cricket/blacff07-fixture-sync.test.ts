@@ -1,16 +1,40 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { normalizeBlacff07Fixture } from './blacff07-fixture-sync';
 
-test('fixture sync keeps unknown dates and TBC teams out of the player schedule', () => {
-  const fixture = { id: 1, match_date: null, match_format: 'T20I', teams: ['India','Sri Lanka'] };
-  assert.equal(fixture.match_date, null);
-  assert.ok(fixture.teams.every((team) => team !== 'TBC'));
+test('normalizes valid ODI and preserves women team names', () => {
+  const fixture = normalizeBlacff07Fixture({
+    id: 169760, match_date: '2026-12-19', match_format: 'ODI',
+    teams: ['South Africa Women', 'India Women'], title: 'South Africa Women vs India Women, ODI',
+    status: 'Upcoming', start_time: '2:00 PM LOCAL, 8:30 AM GMT, 2:00 PM IST',
+  });
+  assert.ok(fixture);
+  assert.equal(fixture.fixture_key, 'blacff07-169760');
+  assert.equal(fixture.format, 'ODI');
+  assert.equal(fixture.category, 'WOMENS');
+  assert.equal(fixture.team_a, 'South Africa Women');
+  assert.equal(fixture.start_time, '14:00:00');
+  assert.equal(fixture.status, 'SCHEDULED');
 });
 
-test('fixture sync never imports Test matches into the limited-overs schedule', () => {
-  for (const format of ['TEST', 'TEST_MATCH']) assert.match(format, /TEST/);
+test('does not import Test matches, missing dates, or TBC teams', () => {
+  const base = { id: 1, match_date: '2026-12-19', teams: ['India', 'Sri Lanka'], status: 'Upcoming' };
+  assert.equal(normalizeBlacff07Fixture({ ...base, match_format: 'TEST' }), null);
+  assert.equal(normalizeBlacff07Fixture({ ...base, match_format: 'ODI', match_date: null }), null);
+  assert.equal(normalizeBlacff07Fixture({ ...base, match_format: 'ODI', teams: ['TBC', 'TBC'] }), null);
 });
 
-test('fixture keys are namespaced by provider to avoid colliding with admin-created matches', () => {
-  assert.equal('blacff07-' + 151635, 'blacff07-151635');
+test('maps league/domestic provider formats to the explicit LEAGUE fixture type', () => {
+  const fixture = normalizeBlacff07Fixture({
+    id: 167467, match_date: '2026-12-19', match_format: 'League-Domestic',
+    teams: ['Sydney Thunder', 'Sydney Sixers'], title: 'Sydney Thunder vs Sydney Sixers, BBL',
+  });
+  assert.equal(fixture?.format, 'LEAGUE');
+  assert.equal(fixture?.category, 'LEAGUE');
+});
+
+test('unknown provider formats are skipped instead of guessed', () => {
+  assert.equal(normalizeBlacff07Fixture({
+    id: 2, match_date: '2026-12-19', match_format: null, teams: ['A', 'B'],
+  }), null);
 });
