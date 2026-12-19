@@ -77,7 +77,10 @@ async function saveFixtures(rows: AnyRecord[]): Promise<void> {
     body: JSON.stringify(rows),
     signal: AbortSignal.timeout(15000),
   });
-  if (!response.ok) throw new Error('CRICKET_FIXTURE_SYNC_STORAGE_HTTP_' + response.status);
+  if (!response.ok) {
+    const detail = (await response.text().catch(() => '')).slice(0, 1200);
+    throw new Error('CRICKET_FIXTURE_SYNC_STORAGE_HTTP_' + response.status + (detail ? ':' + detail : ''));
+  }
 }
 
 function fixtureSkipReason(row: AnyRecord): string {
