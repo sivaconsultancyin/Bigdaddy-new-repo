@@ -26,7 +26,7 @@ export const CricketLiveScores:React.FC = () => {
   const loadLiveScores = async () => {
     try {
       const data = await ApiClient.getCricketLiveScores();
-      const byMatchId = new Map<string, any>((data.scores || []).map((score:any) => [String(score.matchId), score]));
+      const byMatchId = new Map<string, any>((data.scores || []).map((score:any) => [String(score.matchId), score] as const));
       setMatches(current => current.map(match => {
         const score = byMatchId.get(match.id);
         if (!score || !match.id.startsWith('feed-blacff07-')) return match;
