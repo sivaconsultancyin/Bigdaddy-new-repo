@@ -6,6 +6,7 @@ import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 import { UserRole } from '../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../shared/src/constants';
 import { backendWalletService } from '../services/wallet.service';
+import { getProviderLiveScores } from './live-score-cache';
 import { DEFAULT_MARKET_MARGIN_BPS, calculateScoreDrivenWinProbability, priceFancyMarket, priceStandardMarket, scoreDrivenFairOdds } from './odds-engine';
 
 export const cricketRouter = Router();
@@ -268,6 +269,11 @@ cricketRouter.post('/matches/from-feed', authenticateJWT, requireRole(UserRole.O
     }
     return res.status(503).json({error:error.message || 'CRICKET_FEED_MATCH_CREATE_FAILED'});
   }
+});
+
+cricketRouter.get('/live-scores', authenticateJWT, requireRole(UserRole.PLAYER, UserRole.OWNER, UserRole.CRICKET_ADMIN), async (_req, res) => {
+  // Reads only process-local provider cache: never queries Supabase.
+  return res.setHeader('Cache-Control', 'no-store').json({ scores: getProviderLiveScores() });
 });
 
 cricketRouter.get('/matches', async (_req, res) => {
