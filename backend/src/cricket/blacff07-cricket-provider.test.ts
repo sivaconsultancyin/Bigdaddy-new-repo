@@ -56,6 +56,28 @@ test('supports paginated upcoming fixtures without requiring a match ID', async 
   assert.deepEqual(data, { success: true, data: { matches: [] } });
 });
 
+test('requests the documented per-match live score endpoint using a path ID', async () => {
+  let requested = '';
+  const fakeFetch: typeof fetch = async (input) => {
+    requested = String(input);
+    return new Response(JSON.stringify({ success: true, data: { current_score: '88/2 (10.4)' } }), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    });
+  };
+  const data = await requestBlacff07('match/live', '151635', {
+    config: { enabled: true, baseUrl: 'https://example.test' }, fetchImpl: fakeFetch,
+  });
+  assert.equal(requested, 'https://example.test/matches/151635/live');
+  assert.deepEqual(data, { success: true, data: { current_score: '88/2 (10.4)' } });
+});
+
+test('rejects invalid IDs for path-based live score endpoints', async () => {
+  await assert.rejects(
+    requestBlacff07('match/live', '../admin', { config: { enabled: true, baseUrl: 'https://example.test' } }),
+    /CRICKET_PROVIDER_INVALID_MATCH_ID/,
+  );
+});
+
 test('rejects non-JSON and unsuccessful upstream responses', async () => {
   const htmlFetch: typeof fetch = async () => new Response('<html/>', {
     status: 200, headers: { 'content-type': 'text/html' },
