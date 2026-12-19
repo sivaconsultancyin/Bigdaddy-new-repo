@@ -19,7 +19,7 @@ test('Cricket Admin uses API-controlled scores and has no manual score-entry con
 });
 
 test('Cricket Admin upcoming matches are grouped and sorted by date',()=>{
-  assert.match(admin,/m\.matchDate\.localeCompare\(b\.matchDate\)/);
+  assert.match(admin,/a\.matchDate\.localeCompare\(b\.matchDate\)/);
   assert.match(admin,/Object\.entries\(items\.reduce<Record<string,Match\[\]>>/);
   assert.match(admin,/dateLabel\(date\)/);
 });
