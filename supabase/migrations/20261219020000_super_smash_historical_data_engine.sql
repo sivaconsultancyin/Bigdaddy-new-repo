@@ -441,3 +441,54 @@ NOTIFY pgrst,'reload schema';
 ALTER TABLE public.cricket_fixtures DROP CONSTRAINT IF EXISTS cricket_fixtures_format_check;
 ALTER TABLE public.cricket_fixtures ADD CONSTRAINT cricket_fixtures_format_check
   CHECK (format IN ('TEST','ODI','T20I','T20','FIRST_CLASS','LIST_A','LEAGUE'));
+
+
+-- Isolated provider live-score cache. It is never written into admin-managed cricket_matches,
+-- betting markets, player wallets, or settlement records.
+CREATE TABLE IF NOT EXISTS public.cricket_provider_live_scores (
+  external_match_id TEXT PRIMARY KEY,
+  source_name TEXT NOT NULL,
+  source_url TEXT NOT NULL,
+  tournament TEXT NOT NULL DEFAULT '',
+  format TEXT NOT NULL DEFAULT 'UNKNOWN',
+  team_a TEXT NOT NULL,
+  team_b TEXT NOT NULL,
+  match_date DATE,
+  venue TEXT,
+  status TEXT NOT NULL DEFAULT 'UNKNOWN' CHECK (status IN ('LIVE','COMPLETED','CANCELLED','UNKNOWN')),
+  score_text TEXT NOT NULL DEFAULT '',
+  runs INTEGER CHECK (runs IS NULL OR runs >= 0),
+  wickets SMALLINT CHECK (wickets IS NULL OR wickets BETWEEN 0 AND 10),
+  overs TEXT,
+  legal_balls INTEGER CHECK (legal_balls IS NULL OR legal_balls >= 0),
+  run_rate NUMERIC(8,3),
+  target INTEGER,
+  current_innings SMALLINT CHECK (current_innings IS NULL OR current_innings BETWEEN 1 AND 4),
+  batting_team TEXT,
+  bowling_team TEXT,
+  scorecard_available BOOLEAN NOT NULL DEFAULT FALSE,
+  scorecard_message TEXT,
+  scorecard_status TEXT,
+  raw_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  last_synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_cricket_provider_live_scores_status
+  ON public.cricket_provider_live_scores(status,last_synced_at DESC);
+
+CREATE TABLE IF NOT EXISTS public.cricket_provider_live_score_snapshots (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  external_match_id TEXT NOT NULL REFERENCES public.cricket_provider_live_scores(external_match_id) ON DELETE CASCADE,
+  score_hash TEXT NOT NULL,
+  payload JSONB NOT NULL,
+  captured_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE(external_match_id,score_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_cricket_provider_live_score_snapshots_match_time
+  ON public.cricket_provider_live_score_snapshots(external_match_id,captured_at DESC);
+
+ALTER TABLE public.cricket_provider_live_scores ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.cricket_provider_live_score_snapshots ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.cricket_provider_live_scores,public.cricket_provider_live_score_snapshots FROM PUBLIC,anon,authenticated;
+GRANT SELECT,INSERT,UPDATE,DELETE ON public.cricket_provider_live_scores,public.cricket_provider_live_score_snapshots TO service_role;
+GRANT USAGE,SELECT ON SEQUENCE public.cricket_provider_live_score_snapshots_id_seq TO service_role;
+NOTIFY pgrst,'reload schema';
