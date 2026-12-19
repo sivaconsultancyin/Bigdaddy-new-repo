@@ -23,6 +23,6 @@ export const CricketLiveScores:React.FC = () => {
     }
   };
   useEffect(() => { void load(); }, []);
-  useVisiblePolling(load, 15000);
+  useVisiblePolling(load, 10000);
   return <CricketVirtualTokenBetting matches={matches}/>;
 };

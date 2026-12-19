@@ -36,7 +36,7 @@ export const CricketVirtualTokenBetting:React.FC<{matches:Match[]}>=({matches})=
  const selected=useMemo(()=>matches.find(m=>m.id===selectedId)||null,[matches,selectedId]);
  const refresh=async()=>{if(!selectedId)return;try{const [m,b]=await Promise.all([ApiClient.request('/cricket/matches/'+encodeURIComponent(selectedId)+'/market'),ApiClient.request('/cricket/matches/'+encodeURIComponent(selectedId)+'/bets')]);setMarket(m.market||null);setBets(b.bets||[]);}catch(e:any){setMessage(e.message||'Market unavailable');}};
  useEffect(()=>{setMarket(null);setPick(null);setAmount('');void refresh();},[selectedId]);
- useVisiblePolling(refresh,10000,Boolean(selectedId));
+ useVisiblePolling(refresh,5000,Boolean(selectedId));
  const odds=(type:StandardMarketKey):Odds|null=>{if(!market)return null;const prefix=type==='MATCH_ODDS'?'':type==='BOOKMAKER'?'bookmaker_':'toss_';const open=type==='MATCH_ODDS'?market.betting_open:type==='BOOKMAKER'?market.bookmaker_betting_open:market.toss_betting_open;const get=(side:string,team:string)=>Number(type==='MATCH_ODDS'?market[side+'_odds_'+team]:market[prefix+side+'_odds_'+team]);return{backA:get('back','a'),layA:get('lay','a'),backB:get('back','b'),layB:get('lay','b'),open:Boolean(open)};};
  const choose=(type:StandardMarketKey,selection:'A'|'B',side:'BACK'|'LAY')=>{const m=odds(type);if(!m?.open)return;const value=selection==='A'?(side==='BACK'?m.backA:m.layA):(side==='BACK'?m.backB:m.layB);if(!Number.isFinite(value)||value<1.01)return;setPick({marketType:type,selection,side,odds:value});setAmount('');setMessage('');};
  const fancyConfig:Record<FancyMarketKey,{label:string;scoreLine:string;yesOdds:string;noOdds:string;open:string}>={
