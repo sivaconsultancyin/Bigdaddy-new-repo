@@ -153,7 +153,16 @@ export async function syncBlacff07LiveScores(): Promise<{ liveMatches: number; s
   const skipReasons: Record<string, number> = {};
   for (const fixture of fixtures) {
     const id = textValue(fixture?.id, fixture?.match_id);
-    if (!id || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) continue;
+    if (!id || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) {
+      const reason = 'missing_match_id';
+      skipReasons[reason] = (skipReasons[reason] || 0) + 1;
+      console.warn('[cricket-provider] live fixture skipped', {
+        matchId: id || null, reason,
+        title: textValue(fixture?.title, fixture?.name).slice(0, 160),
+        teamCount: Array.isArray(fixture?.teams) ? fixture.teams.length : 0,
+      });
+      continue;
+    }
     let scorePayload: any;
     try {
       scorePayload = await requestBlacff07('match/live', id);
