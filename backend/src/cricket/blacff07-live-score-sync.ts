@@ -1,0 +1,176 @@
+import { createHash } from 'node:crypto';
+import { getBlacff07Config, requestBlacff07 } from './blacff07-cricket-provider';
+import { parseSupabaseHttpsConfig } from '../db/supabase-https';
+
+type Row = Record<string, any>;
+const SOURCE_NAME = 'blacff07/cricket-api';
+const SOURCE_URL = 'https://github.com/blacff07/cricket-api';
+
+function rowsOf(payload: any): Row[] {
+  const candidates = [payload?.data?.matches, payload?.matches, payload?.data?.data?.matches];
+  return candidates.find(Array.isArray) || [];
+}
+function unwrap(payload: any): Row {
+  const data = payload?.data ?? payload;
+  return (data?.match && typeof data.match === 'object') ? data.match : data || {};
+}
+function textValue(...values: unknown[]): string {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim()) return value.trim();
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  }
+  return '';
+}
+function parseOvers(value: unknown): { overs: string; legalBalls: number | null } {
+  const raw = String(value ?? '').trim();
+  const match = raw.match(/^(\d{1,3})(?:\.(\d))?$/);
+  if (!match) return { overs: raw, legalBalls: null };
+  const completed = Number(match[1]), balls = Number(match[2] || 0);
+  if (balls > 5) return { overs: raw, legalBalls: null };
+  return { overs: raw, legalBalls: completed * 6 + balls };
+}
+function scoreFields(payload: any): Row {
+  const data = unwrap(payload);
+  const score = data?.score && typeof data.score === 'object' ? data.score : {};
+  const current = data?.current_score ?? score?.current_score ?? score?.summary ?? data?.score_text ?? data?.summary ?? '';
+  const currentText = typeof current === 'string' ? current.trim()
+    : textValue(current?.display, current?.text, current?.score, current?.summary);
+  const parsed = currentText.match(/(\d{1,4})\s*[\/\-]\s*(\d{1,2})/);
+  const rawRuns = data?.runs ?? data?.total_runs ?? score?.runs;
+  const rawWickets = data?.wickets ?? data?.total_wickets ?? score?.wickets;
+  const directRuns = rawRuns === undefined || rawRuns === null || rawRuns === '' ? Number.NaN : Number(rawRuns);
+  const directWickets = rawWickets === undefined || rawWickets === null || rawWickets === '' ? Number.NaN : Number(rawWickets);
+  const runs = Number.isInteger(directRuns) && directRuns >= 0 ? directRuns : parsed ? Number(parsed[1]) : null;
+  const wickets = Number.isInteger(directWickets) && directWickets >= 0 && directWickets <= 10 ? directWickets : parsed ? Number(parsed[2]) : null;
+  const overValue = textValue(data?.overs, data?.overs_completed, score?.overs, currentText.match(/\((\d{1,3}\.\d)\s*ov/i)?.[1]);
+  const over = parseOvers(overValue);
+  const legalBallsRaw = Number(data?.legal_balls ?? data?.balls_bowled ?? score?.legal_balls);
+  const legalBalls = Number.isInteger(legalBallsRaw) && legalBallsRaw >= 0 ? legalBallsRaw : over.legalBalls;
+  const rawRunRate = data?.run_rate ?? data?.runRate ?? score?.run_rate;
+  const runRateRaw = rawRunRate === undefined || rawRunRate === null || rawRunRate === '' ? Number.NaN : Number(rawRunRate);
+  const runRate = Number.isFinite(runRateRaw) && runRateRaw >= 0 ? runRateRaw : null;
+  const rawTarget = data?.target ?? score?.target;
+  const targetRaw = rawTarget === undefined || rawTarget === null || rawTarget === '' ? Number.NaN : Number(rawTarget);
+  const target = Number.isInteger(targetRaw) && targetRaw > 0 ? targetRaw : null;
+  const rawInnings = data?.current_innings ?? data?.innings_number ?? score?.innings;
+  const inningsRaw = rawInnings === undefined || rawInnings === null || rawInnings === '' ? Number.NaN : Number(rawInnings);
+  const currentInnings = Number.isInteger(inningsRaw) && inningsRaw >= 1 && inningsRaw <= 4 ? inningsRaw : null;
+  return {
+    score_text: currentText || (runs !== null && wickets !== null ? runs + '/' + wickets : ''),
+    runs, wickets, overs: over.overs || null, legal_balls: legalBalls, run_rate: runRate, target, current_innings: currentInnings,
+    batting_team: textValue(data?.batting_team, data?.battingTeam, score?.batting_team) || null,
+    bowling_team: textValue(data?.bowling_team, data?.bowlingTeam, score?.bowling_team) || null,
+    scorecard_available: data?.scorecard_available === true || data?.scorecardAvailable === true,
+    scorecard_message: textValue(data?.scorecard_message, data?.scorecardMessage) || null,
+    scorecard_status: textValue(data?.scorecard_status, data?.scorecardStatus) || null,
+  };
+}
+export function normalizeBlacff07LiveScore(fixture: Row, scorePayload: any): Row | null {
+  const id = textValue(fixture?.id, fixture?.match_id);
+  const teams = Array.isArray(fixture?.teams) ? fixture.teams : [];
+  const teamA = textValue(fixture?.team_a, fixture?.teamA, teams[0]);
+  const teamB = textValue(fixture?.team_b, fixture?.teamB, teams[1]);
+  if (!id || !/^[A-Za-z0-9_-]{1,80}$/.test(id) || !teamA || !teamB || /^tbc$/i.test(teamA) || /^tbc$/i.test(teamB)) return null;
+  const score = scoreFields(scorePayload);
+  const scoreData = unwrap(scorePayload);
+  const scoreStatus = textValue(scoreData?.status).toUpperCase();
+  const fixtureStatus = (/LIVE|IN PROGRESS|COMPLETED|FINISHED|RESULT|CANCEL|ABANDON/.test(scoreStatus) ? scoreStatus : textValue(fixture?.status)).toUpperCase();
+  const status = /COMPLETED|FINISHED|RESULT/.test(fixtureStatus) ? 'COMPLETED'
+    : /CANCEL|ABANDON/.test(fixtureStatus) ? 'CANCELLED'
+    : /LIVE|IN PROGRESS/.test(fixtureStatus) ? 'LIVE' : 'UNKNOWN';
+  const format = textValue(fixture?.match_format, fixture?.format).toUpperCase().replace(/\s+/g, '_') || 'UNKNOWN';
+  if (format === 'TEST' || format.includes('TEST_MATCH')) return null;
+  return {
+    external_match_id: id, source_name: SOURCE_NAME, source_url: SOURCE_URL,
+    tournament: textValue(fixture?.tournament, fixture?.series_name, fixture?.competition, fixture?.title),
+    format, team_a: teamA, team_b: teamB,
+    match_date: /^\d{4}-\d{2}-\d{2}$/.test(String(fixture?.match_date ?? '')) ? fixture.match_date : null,
+    venue: textValue(fixture?.venue) || null, status, ...score,
+    raw_payload: { fixture, score: scorePayload },
+  };
+}
+
+async function markStaleLiveScores(): Promise<void> {
+  const config = parseSupabaseHttpsConfig();
+  if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
+  const { url, apiKey } = config.credentials;
+  const cutoff = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+  const response = await fetch(url + '/rest/v1/cricket_provider_live_scores?status=eq.LIVE&last_synced_at=lt.' + encodeURIComponent(cutoff), {
+    method: 'PATCH',
+    headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+    body: JSON.stringify({ status: 'UNKNOWN' }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw new Error('CRICKET_LIVE_SCORE_STALE_MARK_STORAGE_HTTP_' + response.status);
+}
+
+async function persistLiveScores(rows: Row[]): Promise<void> {
+  const config = parseSupabaseHttpsConfig();
+  if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
+  const { url, apiKey } = config.credentials;
+  const upsertRows = rows.map(row => {
+    const copy: Row = { ...row, last_synced_at: new Date().toISOString() };
+    for (const key of ['score_text','runs','wickets','overs','legal_balls','run_rate','target','current_innings','batting_team','bowling_team']) {
+      if (copy[key] === null || copy[key] === undefined || copy[key] === '') delete copy[key];
+    }
+    return copy;
+  });
+  const response = await fetch(url + '/rest/v1/cricket_provider_live_scores?on_conflict=external_match_id', {
+    method: 'POST',
+    headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify(upsertRows),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw new Error('CRICKET_LIVE_SCORE_STORAGE_HTTP_' + response.status);
+  const snapshots = rows.filter(row => row.runs !== null && row.wickets !== null).map(row => {
+    const payload = { status: row.status, current_innings: row.current_innings, runs: row.runs, wickets: row.wickets, overs: row.overs, legal_balls: row.legal_balls, target: row.target, score_text: row.score_text };
+    const hash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+    return { external_match_id: row.external_match_id, score_hash: hash, payload };
+  });
+  if (snapshots.length) {
+    const snapshotResponse = await fetch(url + '/rest/v1/cricket_provider_live_score_snapshots?on_conflict=external_match_id,score_hash', {
+      method: 'POST',
+      headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', Prefer: 'resolution=ignore-duplicates,return=minimal' },
+      body: JSON.stringify(snapshots),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!snapshotResponse.ok) throw new Error('CRICKET_LIVE_SCORE_SNAPSHOT_STORAGE_HTTP_' + snapshotResponse.status);
+  }
+}
+
+export async function syncBlacff07LiveScores(): Promise<{ liveMatches: number; saved: number; skipped: number; scorecardsAvailable: number }> {
+  if (!getBlacff07Config().enabled) throw new Error('CRICKET_BLACFF07_PROVIDER_DISABLED');
+  const payload = await requestBlacff07('live-matches') as any;
+  if (payload?.success === false || (payload?.code !== undefined && Number(payload.code) !== 200)) throw new Error('CRICKET_BLACFF07_LIVE_MATCHES_UPSTREAM_ERROR');
+  if (!Array.isArray(payload?.data?.matches) && !Array.isArray(payload?.matches) && !Array.isArray(payload?.data?.data?.matches)) throw new Error('CRICKET_BLACFF07_INVALID_LIVE_MATCHES_PAYLOAD');
+  const fixtures = rowsOf(payload).slice(0, 20);
+  const normalized: Row[] = [];
+  for (const fixture of fixtures) {
+    const id = textValue(fixture?.id, fixture?.match_id);
+    if (!id || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) continue;
+    let scorePayload: any;
+    try {
+      scorePayload = await requestBlacff07('match/live', id);
+      const liveData = unwrap(scorePayload);
+      const liveScore = liveData?.current_score ?? liveData?.score?.current_score ?? liveData?.runs;
+      if (liveScore === null || liveScore === undefined || liveScore === '') {
+        try { scorePayload = await requestBlacff07('match/score', id); } catch { /* Keep the live endpoint's honest unavailable response. */ }
+      }
+    } catch {
+      try { scorePayload = await requestBlacff07('match/score', id); }
+      catch { scorePayload = { success: false, data: { scorecard_available: false, scorecard_status: 'unavailable' } }; }
+    }
+    const row = normalizeBlacff07LiveScore(fixture, scorePayload);
+    if (row) normalized.push(row);
+  }
+  const uniqueById = new Map<string, Row>();
+  for (const row of normalized) uniqueById.set(row.external_match_id, row);
+  const uniqueRows = [...uniqueById.values()];
+  if (uniqueRows.length) await persistLiveScores(uniqueRows);
+  await markStaleLiveScores();
+  return {
+    liveMatches: fixtures.length, saved: uniqueRows.length,
+    skipped: fixtures.length - uniqueRows.length,
+    scorecardsAvailable: uniqueRows.filter(row => row.scorecard_available).length,
+  };
+}

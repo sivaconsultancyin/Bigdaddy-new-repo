@@ -20,6 +20,10 @@ import { postgresStore } from './backend/src/db/postgres';
 import { attachRealtimeWebSocketServer } from './backend/src/services/realtime-ws.service';
 import { cricketRouter } from './backend/src/cricket/cricket.routes';
 import { footballRouter } from './backend/src/football/football.routes';
+import { blacff07CricketRouter } from './backend/src/cricket/blacff07-cricket.routes';
+import { getBlacff07Config } from './backend/src/cricket/blacff07-cricket-provider';
+import { syncBlacff07Fixtures } from './backend/src/cricket/blacff07-fixture-sync';
+import { syncBlacff07LiveScores } from './backend/src/cricket/blacff07-live-score-sync';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -111,6 +115,24 @@ async function startServer() {
   assertValidConfiguration();
   await db.init();
   await initializeBackendGameEngines();
+  if (getBlacff07Config().enabled) {
+    const sync = () => syncBlacff07Fixtures().then((result) => {
+      console.log('[cricket-provider] fixture sync complete', result);
+    }).catch((error) => {
+      console.warn('[cricket-provider] fixture sync skipped:', error instanceof Error ? error.message : String(error));
+    });
+    void sync();
+    const liveSync = () => syncBlacff07LiveScores().then((result) => {
+      console.log('[cricket-provider] live score sync complete', result);
+    }).catch((error) => {
+      console.warn('[cricket-provider] live score sync skipped:', error instanceof Error ? error.message : String(error));
+    });
+    void liveSync();
+    const fixtureSyncTimer = setInterval(() => void sync(), 5 * 60 * 1000);
+    const liveScoreSyncTimer = setInterval(() => void liveSync(), 60 * 1000);
+    fixtureSyncTimer.unref();
+    liveScoreSyncTimer.unref();
+  }
 
   const routers = [
     authRouter,
@@ -121,6 +143,7 @@ async function startServer() {
     auditRouter,
     healthMonitorRouter,
     cricketRouter,
+    blacff07CricketRouter,
     footballRouter,
     ...getBackendGameRouters(),
   ];
@@ -310,6 +333,7 @@ async function startServer() {
   app.use('/api/games', gameRouter);
   app.use('/api/audit', auditRouter);
   app.use('/api/cricket', cricketRouter);
+  app.use('/api/cricket/providers/blacff07', blacff07CricketRouter);
   app.use('/api/football', footballRouter);
 
   // Unknown /api routes must return JSON 404 rather than SPA index.html

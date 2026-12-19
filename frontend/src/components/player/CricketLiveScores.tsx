@@ -8,10 +8,54 @@ type Match = {
   status:string; runs:number; wickets:number; legalBalls:number;
   currentInnings:number; result?:string|null;
 };
+type ProviderLiveScore = {
+  id:string; tournament?:string; format?:string; teamA:string; teamB:string; status:string;
+  scoreText?:string; overs?:string|null; runRate?:number|null; target?:number|null;
+  battingTeam?:string|null; scorecardAvailable:boolean; scorecardMessage?:string|null; updatedAt:string;
+};
+
+const ProviderLiveScoreCards:React.FC=()=>{
+  const [scores,setScores]=useState<ProviderLiveScore[]>([]);
+  const load=async()=>{
+    try{const result=await ApiClient.getCricketProviderLiveScores();setScores(result.matches||[]);}
+    catch{/* Keep last known provider score during temporary API failure. */}
+  };
+  useEffect(()=>{void load();},[]);
+  useVisiblePolling(load,15000);
+  if(!scores.length)return null;
+  return <section className="space-y-2 px-3 pt-2" aria-label="External cricket live scores">
+    <div className="flex items-center justify-between">
+      <h2 className="text-xs font-black uppercase tracking-wide text-zinc-300">Live Scores</h2>
+      <span className="text-[10px] text-zinc-500">External score feed · read only</span>
+    </div>
+    <div className="space-y-2">
+      {scores.map(match=><article key={match.id} className="rounded-lg border border-emerald-500/25 bg-zinc-900 px-3 py-2">
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <span className="min-w-0 truncate text-[10px] text-zinc-400">{match.tournament||match.format||'Cricket'}</span>
+          <span className={"inline-flex shrink-0 items-center gap-1 text-[10px] font-bold "+(match.status==='LIVE'?'text-emerald-400':'text-zinc-400')}><i className={"h-1.5 w-1.5 rounded-full "+(match.status==='LIVE'?'bg-emerald-400':'bg-zinc-500')}/>{match.status}</span>
+        </div>
+        <div className="grid grid-cols-[1fr_auto] items-center gap-2">
+          <div className="min-w-0">
+            <p className="truncate text-xs font-bold text-white">{match.teamA}</p>
+            <p className="truncate text-xs font-bold text-white">{match.teamB}</p>
+          </div>
+          <div className="text-right">
+            {match.scoreText?<p className="font-mono text-sm font-black tabular-nums text-amber-300">{match.scoreText}</p>
+              :<p className="text-xs font-semibold text-zinc-400">Score not available</p>}
+            {match.overs&&<p className="text-[10px] text-zinc-400">Overs {match.overs}{match.runRate!==null&&match.runRate!==undefined?' · RR '+Number(match.runRate).toFixed(2):''}</p>}
+            {match.target&&<p className="text-[10px] text-zinc-400">Target {match.target}</p>}
+          </div>
+        </div>
+        {match.battingTeam&&<p className="mt-1 text-[10px] text-zinc-400">Batting: {match.battingTeam}</p>}
+        {!match.scorecardAvailable&&match.scorecardMessage&&<p className="mt-1 text-[10px] text-zinc-500">{match.scorecardMessage}</p>}
+        <p className="mt-1 text-right text-[9px] text-zinc-600">Source match ID: {match.id} · read-only feed</p>
+      </article>)}
+    </div>
+  </section>;
+};
 
 export const CricketLiveScores:React.FC = () => {
   const [matches,setMatches] = useState<Match[]>([]);
-
   const load = async () => {
     try {
       const data = await ApiClient.getCricketMatches();
@@ -20,9 +64,7 @@ export const CricketLiveScores:React.FC = () => {
       // Keep the last successful snapshot visible during a temporary network failure.
     }
   };
-
   useEffect(() => { void load(); }, []);
   useVisiblePolling(load, 15000);
-
-  return <CricketVirtualTokenBetting matches={matches}/>;
+  return <><ProviderLiveScoreCards/><CricketVirtualTokenBetting matches={matches}/></>;
 };

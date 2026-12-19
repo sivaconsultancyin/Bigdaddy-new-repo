@@ -110,7 +110,7 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId:string):Promise<b
 // Cricket Admin identities authenticate through the standard username/password login.
 
 cricketRouter.get('/fixtures', async (req, res) => {
-  const month = String(req.query.month || '2027-01');
+  const month = String(req.query.month || new Date().toISOString().slice(0,7));
   if (!/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ error:'INVALID_FIXTURE_MONTH' });
   const [year, monthNumber] = month.split('-').map(Number);
   if (monthNumber < 1 || monthNumber > 12) return res.status(400).json({ error:'INVALID_FIXTURE_MONTH' });
@@ -126,6 +126,25 @@ cricketRouter.get('/fixtures', async (req, res) => {
     })) });
   } catch (error:any) {
     return res.status(503).json({ error:error.message || 'CRICKET_FIXTURES_UNAVAILABLE' });
+  }
+});
+
+cricketRouter.get('/provider-live-scores', async (_req, res) => {
+  try {
+    const rows = await supabaseRequest<any[]>('GET',
+      'cricket_provider_live_scores?select=external_match_id,source_name,source_url,tournament,format,team_a,team_b,match_date,venue,status,score_text,runs,wickets,overs,legal_balls,run_rate,target,current_innings,batting_team,bowling_team,scorecard_available,scorecard_message,scorecard_status,last_synced_at&status=in.(LIVE,COMPLETED)&order=last_synced_at.desc&limit=30');
+    return res.json({ matches: (rows || []).map((row:any) => ({
+      id: row.external_match_id, sourceName: row.source_name, sourceUrl: row.source_url,
+      tournament: row.tournament, format: row.format, teamA: row.team_a, teamB: row.team_b,
+      matchDate: row.match_date, venue: row.venue, status: row.status,
+      scoreText: row.score_text, runs: row.runs, wickets: row.wickets, overs: row.overs,
+      legalBalls: row.legal_balls, runRate: row.run_rate, target: row.target,
+      currentInnings: row.current_innings, battingTeam: row.batting_team, bowlingTeam: row.bowling_team,
+      scorecardAvailable: row.scorecard_available, scorecardMessage: row.scorecard_message,
+      scorecardStatus: row.scorecard_status, updatedAt: row.last_synced_at,
+    })) });
+  } catch (error:any) {
+    return res.status(503).json({ error: error.message || 'CRICKET_PROVIDER_LIVE_SCORES_UNAVAILABLE' });
   }
 });
 

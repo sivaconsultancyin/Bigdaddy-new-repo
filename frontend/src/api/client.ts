@@ -669,11 +669,15 @@ export class ApiClient {
     return this.request('/cricket/admin/login', { method:'POST', body:JSON.stringify(credentials) });
   }
 
+  public static async getCricketProviderLiveScores() {
+    return this.request<{ matches: any[] }>('/cricket/provider-live-scores');
+  }
+
   public static async getCricketMatches() {
     return this.request<{ matches: any[] }>('/cricket/matches');
   }
 
-  public static async getCricketFixtures(month='2027-01') {
+  public static async getCricketFixtures(month=new Date().toISOString().slice(0,7)) {
     return this.request<{ fixtures:any[] }>(`/cricket/fixtures?month=${encodeURIComponent(month)}`);
   }
 
