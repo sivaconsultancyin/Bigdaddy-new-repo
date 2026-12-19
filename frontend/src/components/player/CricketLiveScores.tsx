@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ApiClient } from '../../api/client';
 import { CricketVirtualTokenBetting } from './CricketVirtualTokenBetting';
+import { useVisiblePolling } from '../../hooks/useVisiblePolling';
 
 type InningsScore = { innings_number:number; batting_team:string; bowling_team?:string|null; runs:number; wickets:number; overs?:string|number|null; legal_balls?:number|null; target?:number|null; completed?:boolean };
 type Match = {
@@ -11,8 +12,8 @@ type Match = {
   battingTeam?:string|null; bowlingTeam?:string|null; target?:number|null; inningsScores?:InningsScore[]; updatedAt?:string;
 };
 
-// Match visibility remains Admin-controlled. Provider live scores are delivered by
-// a separate backend-memory endpoint, not read from the database.
+// Only Admin-selected matches are player-visible. Match status and innings history
+// are read from Supabase; WebSocket messages are transient score updates only.
 export const CricketLiveScores:React.FC = () => {
   const [matches,setMatches] = useState<Match[]>([]);
   const loadMatches = async () => {
@@ -24,6 +25,8 @@ export const CricketLiveScores:React.FC = () => {
     }
   };
   useEffect(() => { void loadMatches(); }, []);
+  // Refresh the DB-backed match list so newly selected/live matches appear without relogin.
+  useVisiblePolling(loadMatches, 5000, true);
   useEffect(() => {
     let socket: WebSocket | null = null;
     let retryTimer: number | undefined;
