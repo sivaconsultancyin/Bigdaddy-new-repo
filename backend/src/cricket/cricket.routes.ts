@@ -63,6 +63,7 @@ function publicMatch(row: any) {
     teamAWicketkeeper: row.team_a_wicketkeeper, teamBWicketkeeper: row.team_b_wicketkeeper, status: row.status,
     currentInnings: row.current_innings, runs: row.runs, wickets: row.wickets,
     legalBalls: row.legal_balls, extras: row.extras, target: row.target,
+    inningsScores: Array.isArray(row.innings_scores) ? row.innings_scores : [],
     result: row.result, battingTeam: row.batting_team, bowlingTeam: row.bowling_team,
     tossWinner: row.toss_winner, tossDecision: row.toss_decision,
     striker: row.striker, nonStriker: row.non_striker, currentBowler: row.current_bowler,
