@@ -38,3 +38,14 @@ test('unknown provider formats are skipped instead of guessed', () => {
     id: 2, match_date: '2026-12-19', match_format: null, teams: ['A', 'B'],
   }), null);
 });
+
+
+test('recovers missing fixture team array from a clear provider title', () => {
+  const fixture = normalizeBlacff07Fixture({
+    id: 151635, match_date: '2026-12-19', match_format: 'ODI', teams: [],
+    title: 'India vs Sri Lanka, 3rd ODI, Sri Lanka tour of India, 2026', status: 'Upcoming',
+  });
+  assert.ok(fixture);
+  assert.equal(fixture.team_a, 'India');
+  assert.equal(fixture.team_b, 'Sri Lanka');
+});
