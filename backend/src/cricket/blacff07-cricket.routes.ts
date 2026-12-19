@@ -3,6 +3,7 @@ import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middlewar
 import { UserRole } from '../../../shared/src/types';
 import { getBlacff07Config, requestBlacff07 } from './blacff07-cricket-provider';
 import { syncBlacff07Fixtures } from './blacff07-fixture-sync';
+import { syncBlacff07LiveScores } from './blacff07-live-score-sync';
 
 export const blacff07CricketRouter = Router();
 
@@ -39,6 +40,17 @@ blacff07CricketRouter.get('/upcoming-matches', authenticateJWT, requireRole(User
     return res.json({ provider: 'blacff07/cricket-api', experimental: true, data });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'CRICKET_PROVIDER_REQUEST_FAILED';
+    const disabled = message === 'CRICKET_BLACFF07_PROVIDER_DISABLED';
+    return res.status(disabled ? 503 : 502).json({ error: message });
+  }
+});
+
+blacff07CricketRouter.post('/sync-live-scores', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (_req, res) => {
+  try {
+    const result = await syncBlacff07LiveScores();
+    return res.json({ provider: 'blacff07/cricket-api', ...result });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'CRICKET_LIVE_SCORE_SYNC_FAILED';
     const disabled = message === 'CRICKET_BLACFF07_PROVIDER_DISABLED';
     return res.status(disabled ? 503 : 502).json({ error: message });
   }
