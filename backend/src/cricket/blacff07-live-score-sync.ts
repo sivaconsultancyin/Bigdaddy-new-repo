@@ -109,7 +109,7 @@ async function persistLiveScores(rows: Row[]): Promise<void> {
   if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
   const { url, apiKey } = config.credentials;
   const upsertRows = rows.map(row => {
-    const copy = { ...row, last_synced_at: new Date().toISOString() };
+    const copy: Row = { ...row, last_synced_at: new Date().toISOString() };
     for (const key of ['score_text','runs','wickets','overs','legal_balls','run_rate','target','current_innings','batting_team','bowling_team']) {
       if (copy[key] === null || copy[key] === undefined || copy[key] === '') delete copy[key];
     }
