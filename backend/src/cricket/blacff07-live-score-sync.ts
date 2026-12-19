@@ -73,11 +73,13 @@ export function normalizeBlacff07LiveScore(fixture: Row, scorePayload: any): Row
   if (!id || !/^[A-Za-z0-9_-]{1,80}$/.test(id) || !teamA || !teamB || /^tbc$/i.test(teamA) || /^tbc$/i.test(teamB)) return null;
   const score = scoreFields(scorePayload);
   const scoreData = unwrap(scorePayload);
-  const fixtureStatus = textValue(scoreData?.status, fixture?.status).toUpperCase();
+  const scoreStatus = textValue(scoreData?.status).toUpperCase();
+  const fixtureStatus = (/LIVE|IN PROGRESS|COMPLETED|FINISHED|RESULT|CANCEL|ABANDON/.test(scoreStatus) ? scoreStatus : textValue(fixture?.status)).toUpperCase();
   const status = /COMPLETED|FINISHED|RESULT/.test(fixtureStatus) ? 'COMPLETED'
     : /CANCEL|ABANDON/.test(fixtureStatus) ? 'CANCELLED'
     : /LIVE|IN PROGRESS/.test(fixtureStatus) ? 'LIVE' : 'UNKNOWN';
   const format = textValue(fixture?.match_format, fixture?.format).toUpperCase().replace(/\s+/g, '_') || 'UNKNOWN';
+  if (format === 'TEST' || format.includes('TEST_MATCH')) return null;
   return {
     external_match_id: id, source_name: SOURCE_NAME, source_url: SOURCE_URL,
     tournament: textValue(fixture?.tournament, fixture?.series_name, fixture?.competition, fixture?.title),
@@ -86,6 +88,20 @@ export function normalizeBlacff07LiveScore(fixture: Row, scorePayload: any): Row
     venue: textValue(fixture?.venue) || null, status, ...score,
     raw_payload: { fixture, score: scorePayload },
   };
+}
+
+async function markStaleLiveScores(): Promise<void> {
+  const config = parseSupabaseHttpsConfig();
+  if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
+  const { url, apiKey } = config.credentials;
+  const cutoff = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+  const response = await fetch(url + '/rest/v1/cricket_provider_live_scores?status=eq.LIVE&last_synced_at=lt.' + encodeURIComponent(cutoff), {
+    method: 'PATCH',
+    headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+    body: JSON.stringify({ status: 'UNKNOWN' }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw new Error('CRICKET_LIVE_SCORE_STALE_MARK_STORAGE_HTTP_' + response.status);
 }
 
 async function persistLiveScores(rows: Row[]): Promise<void> {
@@ -118,6 +134,7 @@ async function persistLiveScores(rows: Row[]): Promise<void> {
 export async function syncBlacff07LiveScores(): Promise<{ liveMatches: number; saved: number; skipped: number; scorecardsAvailable: number }> {
   if (!getBlacff07Config().enabled) throw new Error('CRICKET_BLACFF07_PROVIDER_DISABLED');
   const payload = await requestBlacff07('live-matches') as any;
+  if (!Array.isArray(payload?.data?.matches) && !Array.isArray(payload?.matches) && !Array.isArray(payload?.data?.data?.matches)) throw new Error('CRICKET_BLACFF07_INVALID_LIVE_MATCHES_PAYLOAD');
   const fixtures = rowsOf(payload).slice(0, 20);
   const normalized: Row[] = [];
   for (const fixture of fixtures) {
@@ -134,6 +151,7 @@ export async function syncBlacff07LiveScores(): Promise<{ liveMatches: number; s
     if (row) normalized.push(row);
   }
   if (normalized.length) await persistLiveScores(normalized);
+  await markStaleLiveScores();
   return {
     liveMatches: fixtures.length, saved: normalized.length,
     skipped: fixtures.length - normalized.length,
