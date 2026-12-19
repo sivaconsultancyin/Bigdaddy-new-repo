@@ -280,7 +280,16 @@ cricketRouter.get('/live-scores', authenticateJWT, requireRole(UserRole.PLAYER, 
 cricketRouter.get('/matches', async (_req, res) => {
   try {
     const rows = await supabaseRequest<any[]>('GET', 'cricket_matches?select=*&order=updated_at.desc&limit=50');
-    return res.json({ matches: (Array.isArray(rows) ? rows : []).map(publicMatch) });
+    const matches = (Array.isArray(rows) ? rows : []).map((row:any) => {
+      const match = publicMatch(row);
+      // Provider-feed scores are intentionally omitted from the Player list response.
+      // Those values arrive only from /live-scores (backend memory), never from DB.
+      if (String(row.id || '').startsWith('feed-blacff07-')) {
+        return { ...match, runs:null, wickets:null, legalBalls:null, currentInnings:null, target:null, battingTeam:null, bowlingTeam:null };
+      }
+      return match;
+    });
+    return res.json({ matches });
   } catch (error: any) {
     return res.status(503).json({ error: error.message || 'CRICKET_SCORES_UNAVAILABLE' });
   }
