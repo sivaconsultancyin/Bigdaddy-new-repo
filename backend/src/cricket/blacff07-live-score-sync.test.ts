@@ -71,5 +71,5 @@ test('recovers missing team array from a clear fixture title', () => {
   }, { data: { current_score: { runs: 60, wickets: 1, overs: 11 } } });
   assert.ok(result);
   assert.equal(result.team_a, 'Himachal Pradesh');
-  assert.equal(result.team_b, 'Chhattisgarh, Elite Group');
+  assert.equal(result.team_b, 'Chhattisgarh');
 });
