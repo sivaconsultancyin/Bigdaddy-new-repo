@@ -126,7 +126,10 @@ async function persistLiveScores(rows: Row[]): Promise<void> {
     body: JSON.stringify(upsertRows),
     signal: AbortSignal.timeout(15000),
   });
-  if (!response.ok) throw new Error('CRICKET_LIVE_SCORE_STORAGE_HTTP_' + response.status);
+  if (!response.ok) {
+    const detail = (await response.text().catch(() => '')).slice(0, 1200);
+    throw new Error('CRICKET_LIVE_SCORE_STORAGE_HTTP_' + response.status + (detail ? ':' + detail : ''));
+  }
   const snapshots = rows.filter(row => row.runs !== null && row.wickets !== null).map(row => {
     const payload = { status: row.status, current_innings: row.current_innings, runs: row.runs, wickets: row.wickets, overs: row.overs, legal_balls: row.legal_balls, target: row.target, score_text: row.score_text };
     const hash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
@@ -139,7 +142,10 @@ async function persistLiveScores(rows: Row[]): Promise<void> {
       body: JSON.stringify(snapshots),
       signal: AbortSignal.timeout(15000),
     });
-    if (!snapshotResponse.ok) throw new Error('CRICKET_LIVE_SCORE_SNAPSHOT_STORAGE_HTTP_' + snapshotResponse.status);
+    if (!snapshotResponse.ok) {
+      const detail = (await snapshotResponse.text().catch(() => '')).slice(0, 1200);
+      throw new Error('CRICKET_LIVE_SCORE_SNAPSHOT_STORAGE_HTTP_' + snapshotResponse.status + (detail ? ':' + detail : ''));
+    }
   }
 }
 
