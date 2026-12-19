@@ -36,28 +36,33 @@ function scoreFields(payload: any): Row {
   const currentText = typeof current === 'string' ? current.trim()
     : textValue(current?.display, current?.text, current?.score, current?.summary);
   const parsed = currentText.match(/(\d{1,4})\s*[\/\-]\s*(\d{1,2})/);
-  const directRuns = Number(data?.runs ?? data?.total_runs ?? score?.runs);
-  const directWickets = Number(data?.wickets ?? data?.total_wickets ?? score?.wickets);
+  const rawRuns = data?.runs ?? data?.total_runs ?? score?.runs;
+  const rawWickets = data?.wickets ?? data?.total_wickets ?? score?.wickets;
+  const directRuns = rawRuns === undefined || rawRuns === null || rawRuns === '' ? Number.NaN : Number(rawRuns);
+  const directWickets = rawWickets === undefined || rawWickets === null || rawWickets === '' ? Number.NaN : Number(rawWickets);
   const runs = Number.isInteger(directRuns) && directRuns >= 0 ? directRuns : parsed ? Number(parsed[1]) : null;
   const wickets = Number.isInteger(directWickets) && directWickets >= 0 && directWickets <= 10 ? directWickets : parsed ? Number(parsed[2]) : null;
   const overValue = textValue(data?.overs, data?.overs_completed, score?.overs, currentText.match(/\((\d{1,3}\.\d)\s*ov/i)?.[1]);
   const over = parseOvers(overValue);
   const legalBallsRaw = Number(data?.legal_balls ?? data?.balls_bowled ?? score?.legal_balls);
   const legalBalls = Number.isInteger(legalBallsRaw) && legalBallsRaw >= 0 ? legalBallsRaw : over.legalBalls;
-  const runRateRaw = Number(data?.run_rate ?? data?.runRate ?? score?.run_rate);
+  const rawRunRate = data?.run_rate ?? data?.runRate ?? score?.run_rate;
+  const runRateRaw = rawRunRate === undefined || rawRunRate === null || rawRunRate === '' ? Number.NaN : Number(rawRunRate);
   const runRate = Number.isFinite(runRateRaw) && runRateRaw >= 0 ? runRateRaw : null;
-  const targetRaw = Number(data?.target ?? score?.target);
+  const rawTarget = data?.target ?? score?.target;
+  const targetRaw = rawTarget === undefined || rawTarget === null || rawTarget === '' ? Number.NaN : Number(rawTarget);
   const target = Number.isInteger(targetRaw) && targetRaw > 0 ? targetRaw : null;
-  const inningsRaw = Number(data?.current_innings ?? data?.innings_number ?? score?.innings);
+  const rawInnings = data?.current_innings ?? data?.innings_number ?? score?.innings;
+  const inningsRaw = rawInnings === undefined || rawInnings === null || rawInnings === '' ? Number.NaN : Number(rawInnings);
   const currentInnings = Number.isInteger(inningsRaw) && inningsRaw >= 1 && inningsRaw <= 4 ? inningsRaw : null;
   return {
-    scoreText: currentText || (runs !== null && wickets !== null ? runs + '/' + wickets : ''),
-    runs, wickets, overs: over.overs || null, legalBalls, runRate, target, currentInnings,
-    battingTeam: textValue(data?.batting_team, data?.battingTeam, score?.batting_team) || null,
-    bowlingTeam: textValue(data?.bowling_team, data?.bowlingTeam, score?.bowling_team) || null,
-    scorecardAvailable: data?.scorecard_available === true || data?.scorecardAvailable === true,
-    scorecardMessage: textValue(data?.scorecard_message, data?.scorecardMessage) || null,
-    scorecardStatus: textValue(data?.scorecard_status, data?.scorecardStatus) || null,
+    score_text: currentText || (runs !== null && wickets !== null ? runs + '/' + wickets : ''),
+    runs, wickets, overs: over.overs || null, legal_balls: legalBalls, run_rate: runRate, target, current_innings: currentInnings,
+    batting_team: textValue(data?.batting_team, data?.battingTeam, score?.batting_team) || null,
+    bowling_team: textValue(data?.bowling_team, data?.bowlingTeam, score?.bowling_team) || null,
+    scorecard_available: data?.scorecard_available === true || data?.scorecardAvailable === true,
+    scorecard_message: textValue(data?.scorecard_message, data?.scorecardMessage) || null,
+    scorecard_status: textValue(data?.scorecard_status, data?.scorecardStatus) || null,
   };
 }
 export function normalizeBlacff07LiveScore(fixture: Row, scorePayload: any): Row | null {
