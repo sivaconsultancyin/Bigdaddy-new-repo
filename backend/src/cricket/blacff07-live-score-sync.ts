@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto';
 import { getBlacff07Config, requestBlacff07 } from './blacff07-cricket-provider';
 import { parseSupabaseHttpsConfig } from '../db/supabase-https';
-import { publishProviderLiveScores } from './live-score-cache';
+import { broadcastCricketLiveScores } from '../services/realtime-ws.service';
 
 type Row = Record<string, any>;
 const SOURCE_NAME = 'blacff07/cricket-api';
 const SOURCE_URL = 'https://github.com/blacff07/cricket-api';
-let scorePersistenceRunning = false;
 
 function rowsOf(payload: any): Row[] {
   const candidates = [payload?.data?.matches, payload?.matches, payload?.data?.data?.matches];
@@ -239,28 +238,29 @@ export async function syncBlacff07LiveScores(): Promise<{ liveMatches: number; p
   for (const row of normalized) uniqueById.set(row.external_match_id, row);
   const uniqueRows = [...uniqueById.values()];
   if (uniqueRows.length) {
-    // Publish to the process-local live cache first. Player UI reads this independent
-    // path and never waits for Supabase persistence.
-    publishProviderLiveScores(uniqueRows);
-    // Persistence is deliberately detached from the UI delivery path. Supabase
-    // remains the durable history/recovery store, not the Player live-score source.
-    if (scorePersistenceRunning) {
-      console.warn('[cricket-provider] score persistence still running; latest UI cache was refreshed and DB retry will occur on next poll');
+    // Deliver the current provider payload directly to connected Player UIs.
+    // This is a transient WebSocket event, not a retained in-memory score cache.
+    const uiClientsReached = broadcastCricketLiveScores(uniqueRows);
+    // Persist the same payload to durable Supabase tables independently of UI delivery.
+    const writes = await Promise.allSettled([
+      persistLiveScores(uniqueRows),
+      syncCreatedPlayerMatchScores(uniqueRows),
+    ]);
+    const failures = writes.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
+    if (failures.length) {
+      for (const failure of failures) {
+        console.error('[cricket-provider] score database persistence failed', failure.reason instanceof Error ? failure.reason.message : String(failure.reason));
+      }
     } else {
-      scorePersistenceRunning = true;
-      void (async () => {
-        try {
-          await persistLiveScores(uniqueRows);
-          const playerMatchesUpdated = await syncCreatedPlayerMatchScores(uniqueRows);
-          console.info('[cricket-provider] created player match score sync complete', { updated: playerMatchesUpdated });
-          await markStaleLiveScores();
-        } catch (error) {
-          console.error('[cricket-provider] asynchronous score persistence failed', error instanceof Error ? error.message : String(error));
-        } finally {
-          scorePersistenceRunning = false;
-        }
-      })();
+      console.info('[cricket-provider] score database persistence complete', {
+        providerRows: uniqueRows.length,
+        playerMatchesUpdated: (writes[1] as PromiseFulfilledResult<number>).value,
+      });
     }
+    await markStaleLiveScores().catch(error => {
+      console.warn('[cricket-provider] stale score cleanup failed', error instanceof Error ? error.message : String(error));
+    });
+    console.info('[cricket-provider] live score event delivered', { providerRows: uniqueRows.length, uiClientsReached });
   } else {
     void markStaleLiveScores().catch(error => {
       console.warn('[cricket-provider] stale score cleanup failed', error instanceof Error ? error.message : String(error));

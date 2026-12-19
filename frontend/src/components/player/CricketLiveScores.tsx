@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { useVisiblePolling } from '../../hooks/useVisiblePolling';
 import { ApiClient } from '../../api/client';
 import { CricketVirtualTokenBetting } from './CricketVirtualTokenBetting';
 
@@ -23,32 +22,54 @@ export const CricketLiveScores:React.FC = () => {
       // Preserve the last successful Admin-created match snapshot.
     }
   };
-  const loadLiveScores = async () => {
-    try {
-      const data = await ApiClient.getCricketLiveScores();
-      const byMatchId = new Map<string, any>((data.scores || []).map((score:any) => [String(score.matchId), score] as const));
-      setMatches(current => current.map(match => {
-        const score = byMatchId.get(match.id);
-        if (!score || !match.id.startsWith('feed-blacff07-')) return match;
-        return {
-          ...match,
-          status: score.status === 'LIVE' ? 'LIVE' : score.status === 'COMPLETED' ? 'COMPLETED' : score.status === 'CANCELLED' ? 'ABANDONED' : match.status,
-          runs: Number.isInteger(score.runs) ? score.runs : match.runs,
-          wickets: Number.isInteger(score.wickets) ? score.wickets : match.wickets,
-          legalBalls: Number.isInteger(score.legalBalls) ? score.legalBalls : match.legalBalls,
-          currentInnings: Number.isInteger(score.currentInnings) ? score.currentInnings : match.currentInnings,
-          battingTeam: score.battingTeam || match.battingTeam,
-          bowlingTeam: score.bowlingTeam || match.bowlingTeam,
-          target: score.target ?? match.target,
-          updatedAt: score.updatedAt || match.updatedAt,
-        };
-      }));
-    } catch {
-      // Keep the last successful live score snapshot during transient failures.
-    }
-  };
-  useEffect(() => { void loadMatches(); void loadLiveScores(); }, []);
-  useVisiblePolling(loadMatches, 10000);
-  useVisiblePolling(loadLiveScores, 5000);
+  useEffect(() => { void loadMatches(); }, []);
+  useEffect(() => {
+    let socket: WebSocket | null = null;
+    let retryTimer: number | undefined;
+    let disposed = false;
+    let retryDelay = 1000;
+    const connect = () => {
+      if (disposed) return;
+      socket = new WebSocket(ApiClient.getWebSocketUrl());
+      socket.onopen = () => {
+        retryDelay = 1000;
+        socket?.send(JSON.stringify({ type: 'subscribe', game: 'cricket' }));
+      };
+      socket.onmessage = (event) => {
+        let message: any;
+        try { message = JSON.parse(String(event.data)); } catch { return; }
+        if (message?.type !== 'cricket:live_scores' || !Array.isArray(message.scores)) return;
+        const byMatchId = new Map<string, any>(message.scores.map((score: any) => [String(score.matchId), score]));
+        setMatches(current => current.map(match => {
+          const score = byMatchId.get(match.id);
+          if (!score || !match.id.startsWith('feed-blacff07-')) return match;
+          return {
+            ...match,
+            status: score.status === 'LIVE' ? 'LIVE' : score.status === 'COMPLETED' ? 'COMPLETED' : score.status === 'CANCELLED' ? 'ABANDONED' : match.status,
+            runs: Number.isInteger(score.runs) ? score.runs : match.runs,
+            wickets: Number.isInteger(score.wickets) ? score.wickets : match.wickets,
+            legalBalls: Number.isInteger(score.legalBalls) ? score.legalBalls : match.legalBalls,
+            currentInnings: Number.isInteger(score.currentInnings) ? score.currentInnings : match.currentInnings,
+            battingTeam: score.battingTeam || match.battingTeam,
+            bowlingTeam: score.bowlingTeam || match.bowlingTeam,
+            target: score.target ?? match.target,
+            updatedAt: score.updatedAt || new Date().toISOString(),
+          };
+        }));
+      };
+      socket.onclose = () => {
+        if (disposed) return;
+        retryTimer = window.setTimeout(connect, retryDelay);
+        retryDelay = Math.min(retryDelay * 2, 15000);
+      };
+      socket.onerror = () => socket?.close();
+    };
+    connect();
+    return () => {
+      disposed = true;
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+      socket?.close();
+    };
+  }, []);
   return <CricketVirtualTokenBetting matches={matches}/>;
 };

@@ -7,6 +7,41 @@ import { dragonTigerEngine } from '../games/dragon-tiger';
 import { andarBaharEngine } from '../games/andar-bahar';
 import { isPublicWebSocketOriginAllowed, toPublicBets } from './public-bet.dto';
 
+let activeRealtimeWss: WebSocketServer | null = null;
+
+/** Broadcast a transient provider event; no live-score snapshot is retained in memory. */
+export function broadcastCricketLiveScores(rows: Array<Record<string, any>>): number {
+  const wss = activeRealtimeWss;
+  if (!wss || wss.clients.size === 0) return 0;
+  const scores = rows.map(row => ({
+    matchId: 'feed-blacff07-' + String(row.external_match_id),
+    status: String(row.status || 'UNKNOWN').toUpperCase(),
+    runs: Number.isInteger(row.runs) ? row.runs : null,
+    wickets: Number.isInteger(row.wickets) ? row.wickets : null,
+    overs: row.overs == null ? null : String(row.overs),
+    legalBalls: Number.isInteger(row.legal_balls) ? row.legal_balls : null,
+    runRate: Number.isFinite(Number(row.run_rate)) ? Number(row.run_rate) : null,
+    target: Number.isInteger(row.target) ? row.target : null,
+    currentInnings: Number.isInteger(row.current_innings) ? row.current_innings : null,
+    scoreText: String(row.score_text || 'Score not available'),
+    battingTeam: row.batting_team || null,
+    bowlingTeam: row.bowling_team || null,
+    scorecardAvailable: row.scorecard_available === true,
+    scorecardMessage: row.scorecard_message || null,
+    updatedAt: new Date().toISOString(),
+  }));
+  const message = JSON.stringify({ type: 'cricket:live_scores', scores, serverTime: Date.now() });
+  let delivered = 0;
+  for (const client of wss.clients) {
+    const subscribed = (client as AliveWebSocket & { subscribedGame?: string }).subscribedGame;
+    if (subscribed === 'cricket' && client.readyState === WebSocket.OPEN) {
+      client.send(message);
+      delivered += 1;
+    }
+  }
+  return delivered;
+}
+
 interface AliveWebSocket extends WebSocket {
   isAlive?: boolean;
 }
@@ -33,6 +68,7 @@ export function attachRealtimeWebSocketServer(
     },
   });
 
+  activeRealtimeWss = wss;
   type RealtimeGame = 'aviator' | 'roulette' | 'dice' | 'dragon_tiger' | 'andar_bahar';
   const buildInitSnapshot = (game: RealtimeGame) => {
     const snapshot: Record<string, unknown> = { type: 'sync:init', game, serverTime: Date.now() };
@@ -70,7 +106,10 @@ export function attachRealtimeWebSocketServer(
       }
       try {
         const message = JSON.parse(text);
-        if (message?.type === 'subscribe' && ['aviator', 'roulette', 'dice', 'dragon_tiger', 'andar_bahar'].includes(message.game)) {
+        if (message?.type === 'subscribe' && message.game === 'cricket') {
+          (ws as AliveWebSocket & { subscribedGame?: string }).subscribedGame = 'cricket';
+          if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'cricket:subscribed', serverTime: Date.now() }));
+        } else if (message?.type === 'subscribe' && ['aviator', 'roulette', 'dice', 'dragon_tiger', 'andar_bahar'].includes(message.game)) {
           const game = message.game as RealtimeGame;
           (ws as AliveWebSocket & { subscribedGame?: RealtimeGame }).subscribedGame = game;
           if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(buildInitSnapshot(game)));
@@ -166,6 +205,7 @@ export function attachRealtimeWebSocketServer(
     close: () => {
       clearInterval(heartbeat);
       for (const unsub of unsubscribers) unsub();
+      if (activeRealtimeWss === wss) activeRealtimeWss = null;
       wss.close();
     },
   };
