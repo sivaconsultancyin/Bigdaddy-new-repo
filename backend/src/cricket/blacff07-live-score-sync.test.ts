@@ -95,3 +95,21 @@ test('recovers missing team array from a clear fixture title', () => {
   assert.equal(result.team_a, 'Himachal Pradesh');
   assert.equal(result.team_b, 'Chhattisgarh');
 });
+
+test('uses the active innings teams when provider top-level team fields are stale', () => {
+  const result = normalizeBlacff07LiveScore({
+    id: 100, status: 'Live', teams: ['India', 'Australia'], match_format: 'ODI',
+  }, { data: {
+    current_innings: 2,
+    batting_team: 'India',
+    bowling_team: 'Australia',
+    innings: [
+      { innings_number: 1, batting_team: 'India', runs: 188, wickets: 10, overs: '49.3', completed: true },
+      { innings_number: 2, batting_team: 'Australia', runs: 41, wickets: 1, overs: '6.2' },
+    ],
+  } });
+  assert.equal(result?.batting_team, 'Australia');
+  assert.equal(result?.bowling_team, 'India');
+  assert.equal(result?.innings_scores[0].bowling_team, 'Australia');
+  assert.equal(result?.innings_scores[1].bowling_team, 'India');
+});
