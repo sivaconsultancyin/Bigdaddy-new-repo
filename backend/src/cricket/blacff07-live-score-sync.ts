@@ -145,6 +145,51 @@ async function persistLiveScores(rows: Row[]): Promise<void> {
   }
 }
 
+async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
+  const config = parseSupabaseHttpsConfig();
+  if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
+  const { url, apiKey } = config.credentials;
+  const updates = rows.filter(row =>
+    row.runs !== null && row.wickets !== null &&
+    ['LIVE', 'COMPLETED', 'CANCELLED'].includes(String(row.status).toUpperCase())
+  );
+  await Promise.all(updates.map(async row => {
+    // Only update matches explicitly created from this provider feed. Admin-created
+    // manual matches keep their own scoring path and are never touched here.
+    const matchId = 'feed-blacff07-' + String(row.external_match_id);
+    const patch: Row = {
+      runs: row.runs,
+      wickets: row.wickets,
+      updated_at: new Date().toISOString(),
+    };
+    if (row.legal_balls !== null && row.legal_balls !== undefined) patch.legal_balls = row.legal_balls;
+    if (row.current_innings !== null && row.current_innings !== undefined) patch.current_innings = row.current_innings;
+    if (row.target !== null && row.target !== undefined) patch.target = row.target;
+    if (row.batting_team) patch.batting_team = row.batting_team;
+    if (row.bowling_team) patch.bowling_team = row.bowling_team;
+    patch.status = row.status;
+    const response = await fetch(
+      url + '/rest/v1/cricket_matches?id=eq.' + encodeURIComponent(matchId),
+      {
+        method: 'PATCH',
+        headers: {
+          apikey: apiKey,
+          Authorization: 'Bearer ' + apiKey,
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal',
+        },
+        body: JSON.stringify(patch),
+        signal: AbortSignal.timeout(12000),
+      },
+    );
+    if (!response.ok) {
+      const detail = (await response.text().catch(() => '')).slice(0, 1000);
+      throw new Error('CRICKET_PLAYER_MATCH_SCORE_SYNC_HTTP_' + response.status + (detail ? ':' + detail : ''));
+    }
+  }));
+  return updates.length;
+}
+
 export async function syncBlacff07LiveScores(): Promise<{ liveMatches: number; saved: number; skipped: number; scorecardsAvailable: number }> {
   if (!getBlacff07Config().enabled) throw new Error('CRICKET_BLACFF07_PROVIDER_DISABLED');
   const payload = await requestBlacff07('live-matches') as any;
@@ -191,7 +236,11 @@ export async function syncBlacff07LiveScores(): Promise<{ liveMatches: number; s
   const uniqueById = new Map<string, Row>();
   for (const row of normalized) uniqueById.set(row.external_match_id, row);
   const uniqueRows = [...uniqueById.values()];
-  if (uniqueRows.length) await persistLiveScores(uniqueRows);
+  if (uniqueRows.length) {
+    await persistLiveScores(uniqueRows);
+    const playerMatchesUpdated = await syncCreatedPlayerMatchScores(uniqueRows);
+    console.info('[cricket-provider] created player match score sync complete', { updated: playerMatchesUpdated });
+  }
   await markStaleLiveScores();
   const scoreValuesAvailable = uniqueRows.filter(row => row.runs !== null && row.wickets !== null).length;
   console.info('[cricket-provider] live score normalization summary', { fixtures: fixtures.length, normalized: uniqueRows.length, skipped: fixtures.length - uniqueRows.length, skipReasons, scoreValuesAvailable });
