@@ -40,6 +40,22 @@ test('calls only the documented upstream endpoint and returns JSON', async () =>
   assert.deepEqual(data, { success: true, matches: [] });
 });
 
+test('supports paginated upcoming fixtures without requiring a match ID', async () => {
+  let requested = '';
+  const fakeFetch: typeof fetch = async (input) => {
+    requested = String(input);
+    return new Response(JSON.stringify({ success: true, data: { matches: [] } }), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    });
+  };
+  const data = await requestBlacff07('upcoming-matches', undefined, {
+    config: { enabled: true, baseUrl: 'https://example.test' },
+    fetchImpl: fakeFetch, query: { page: '2', per_page: '20' },
+  });
+  assert.equal(requested, 'https://example.test/upcoming-matches?page=2&per_page=20');
+  assert.deepEqual(data, { success: true, data: { matches: [] } });
+});
+
 test('rejects non-JSON and unsuccessful upstream responses', async () => {
   const htmlFetch: typeof fetch = async () => new Response('<html/>', {
     status: 200, headers: { 'content-type': 'text/html' },
