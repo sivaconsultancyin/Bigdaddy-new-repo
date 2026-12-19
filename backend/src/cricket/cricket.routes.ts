@@ -63,6 +63,7 @@ function publicMatch(row: any) {
     teamAWicketkeeper: row.team_a_wicketkeeper, teamBWicketkeeper: row.team_b_wicketkeeper, status: row.status,
     currentInnings: row.current_innings, runs: row.runs, wickets: row.wickets,
     legalBalls: row.legal_balls, extras: row.extras, target: row.target,
+    inningsScores: Array.isArray(row.innings_scores) ? row.innings_scores : [],
     result: row.result, battingTeam: row.batting_team, bowlingTeam: row.bowling_team,
     tossWinner: row.toss_winner, tossDecision: row.toss_decision,
     striker: row.striker, nonStriker: row.non_striker, currentBowler: row.current_bowler,
@@ -254,6 +255,7 @@ cricketRouter.post('/matches/from-feed', authenticateJWT, requireRole(UserRole.O
       legal_balls:Number.isInteger(Number(live?.legal_balls))?Number(live.legal_balls):0,
       extras:0, target:live?.target!==null&&live?.target!==undefined&&Number.isInteger(Number(live.target))&&Number(live.target)>0?Number(live.target):null,
       batting_team:validBatting, bowling_team:validBowling,
+      innings_scores:Array.isArray(live?.innings_scores)?live.innings_scores:[],
       created_by:req.user!.id, updated_by:req.user!.id,
     };
     const saved = await supabaseRequest<any[]>('POST','cricket_matches?select=*',row,'return=representation');

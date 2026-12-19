@@ -16,6 +16,28 @@ test('normalizes an available live score without changing team identity', () => 
   assert.equal(result.run_rate, 8.25);
   assert.equal(result.status, 'LIVE');
 });
+test('preserves both innings and current batting and bowling teams from the provider scorecard', () => {
+  const result = normalizeBlacff07LiveScore({
+    id: 99, status: 'Live', teams: ['India', 'Australia'], match_format: 'ODI',
+  }, { data: {
+    status: 'Live',
+    current_innings: 2,
+    current_score: { team: 'Australia', runs: 41, wickets: 1, overs: 6.2 },
+    innings: [
+      { innings_number: 1, batting_team: 'India', bowling_team: 'Australia', runs: 188, wickets: 10, overs: '49.3', legal_balls: 297, completed: true },
+      { innings_number: 2, batting_team: 'Australia', bowling_team: 'India', runs: 41, wickets: 1, overs: '6.2', legal_balls: 38, target: 189, completed: false },
+    ],
+  } });
+  assert.ok(result);
+  assert.equal(result.current_innings, 2);
+  assert.equal(result.batting_team, 'Australia');
+  assert.equal(result.bowling_team, 'India');
+  assert.equal(result.innings_scores.length, 2);
+  assert.equal(result.innings_scores[0].completed, true);
+  assert.equal(result.innings_scores[1].runs, 41);
+  assert.equal(result.innings_scores[1].target, 189);
+});
+
 
 test('keeps a live match when source scorecard is not yet available', () => {
   const result = normalizeBlacff07LiveScore({
