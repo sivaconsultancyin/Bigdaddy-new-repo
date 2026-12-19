@@ -6,6 +6,7 @@ import { publishProviderLiveScores } from './live-score-cache';
 type Row = Record<string, any>;
 const SOURCE_NAME = 'blacff07/cricket-api';
 const SOURCE_URL = 'https://github.com/blacff07/cricket-api';
+let scorePersistenceRunning = false;
 
 function rowsOf(payload: any): Row[] {
   const candidates = [payload?.data?.matches, payload?.matches, payload?.data?.data?.matches];
@@ -191,7 +192,7 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
   return updates.length;
 }
 
-export async function syncBlacff07LiveScores(): Promise<{ liveMatches: number; saved: number; skipped: number; scorecardsAvailable: number }> {
+export async function syncBlacff07LiveScores(): Promise<{ liveMatches: number; published: number; skipped: number; scorecardsAvailable: number }> {
   if (!getBlacff07Config().enabled) throw new Error('CRICKET_BLACFF07_PROVIDER_DISABLED');
   const payload = await requestBlacff07('live-matches') as any;
   if (payload?.success === false || (payload?.code !== undefined && Number(payload.code) !== 200)) throw new Error('CRICKET_BLACFF07_LIVE_MATCHES_UPSTREAM_ERROR');
@@ -243,14 +244,23 @@ export async function syncBlacff07LiveScores(): Promise<{ liveMatches: number; s
     publishProviderLiveScores(uniqueRows);
     // Persistence is deliberately detached from the UI delivery path. Supabase
     // remains the durable history/recovery store, not the Player live-score source.
-    void (async () => {
-      await persistLiveScores(uniqueRows);
-      const playerMatchesUpdated = await syncCreatedPlayerMatchScores(uniqueRows);
-      console.info('[cricket-provider] created player match score sync complete', { updated: playerMatchesUpdated });
-      await markStaleLiveScores();
-    })().catch(error => {
-      console.error('[cricket-provider] asynchronous score persistence failed', error instanceof Error ? error.message : String(error));
-    });
+    if (scorePersistenceRunning) {
+      console.warn('[cricket-provider] score persistence still running; latest UI cache was refreshed and DB retry will occur on next poll');
+    } else {
+      scorePersistenceRunning = true;
+      void (async () => {
+        try {
+          await persistLiveScores(uniqueRows);
+          const playerMatchesUpdated = await syncCreatedPlayerMatchScores(uniqueRows);
+          console.info('[cricket-provider] created player match score sync complete', { updated: playerMatchesUpdated });
+          await markStaleLiveScores();
+        } catch (error) {
+          console.error('[cricket-provider] asynchronous score persistence failed', error instanceof Error ? error.message : String(error));
+        } finally {
+          scorePersistenceRunning = false;
+        }
+      })();
+    }
   } else {
     void markStaleLiveScores().catch(error => {
       console.warn('[cricket-provider] stale score cleanup failed', error instanceof Error ? error.message : String(error));
@@ -259,7 +269,7 @@ export async function syncBlacff07LiveScores(): Promise<{ liveMatches: number; s
   const scoreValuesAvailable = uniqueRows.filter(row => row.runs !== null && row.wickets !== null).length;
   console.info('[cricket-provider] live score normalization summary', { fixtures: fixtures.length, normalized: uniqueRows.length, skipped: fixtures.length - uniqueRows.length, skipReasons, scoreValuesAvailable });
   return {
-    liveMatches: fixtures.length, saved: uniqueRows.length,
+    liveMatches: fixtures.length, published: uniqueRows.length,
     skipped: fixtures.length - uniqueRows.length,
     scorecardsAvailable: scoreValuesAvailable,
   };
