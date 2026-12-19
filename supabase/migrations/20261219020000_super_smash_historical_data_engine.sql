@@ -434,3 +434,10 @@ GRANT EXECUTE ON FUNCTION public.cricket_import_historical_match(UUID,JSONB) TO 
 REVOKE ALL ON FUNCTION public.cricket_archive_live_match() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.cricket_archive_live_delivery() FROM PUBLIC,anon,authenticated;
 NOTIFY pgrst,'reload schema';
+
+
+-- External limited-overs fixtures can be stored in the same player-facing schedule table.
+-- Keep Test matches excluded by the sync adapter; LEAGUE is a distinct source format.
+ALTER TABLE public.cricket_fixtures DROP CONSTRAINT IF EXISTS cricket_fixtures_format_check;
+ALTER TABLE public.cricket_fixtures ADD CONSTRAINT cricket_fixtures_format_check
+  CHECK (format IN ('TEST','ODI','T20I','T20','FIRST_CLASS','LIST_A','LEAGUE'));
