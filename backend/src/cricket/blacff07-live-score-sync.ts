@@ -162,11 +162,14 @@ export async function syncBlacff07LiveScores(): Promise<{ liveMatches: number; s
     const row = normalizeBlacff07LiveScore(fixture, scorePayload);
     if (row) normalized.push(row);
   }
-  if (normalized.length) await persistLiveScores(normalized);
+  const uniqueById = new Map<string, Row>();
+  for (const row of normalized) uniqueById.set(row.external_match_id, row);
+  const uniqueRows = [...uniqueById.values()];
+  if (uniqueRows.length) await persistLiveScores(uniqueRows);
   await markStaleLiveScores();
   return {
-    liveMatches: fixtures.length, saved: normalized.length,
-    skipped: fixtures.length - normalized.length,
-    scorecardsAvailable: normalized.filter(row => row.scorecard_available).length,
+    liveMatches: fixtures.length, saved: uniqueRows.length,
+    skipped: fixtures.length - uniqueRows.length,
+    scorecardsAvailable: uniqueRows.filter(row => row.scorecard_available).length,
   };
 }
