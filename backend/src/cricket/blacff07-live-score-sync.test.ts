@@ -40,6 +40,11 @@ test('excludes Test matches from the player-facing limited-overs live feed', () 
   }, { data: { current_score: '88/2' } }), null);
 });
 
+test('falls back to fixture live status when the scorecard status is Unknown', () => {
+  const result = normalizeBlacff07LiveScore({ id: 4, status: 'Live', teams: ['A', 'B'] }, { data: { status: 'Unknown', scorecard_available: false } });
+  assert.equal(result?.status, 'LIVE');
+});
+
 test('does not infer a score from status text or missing source score fields', () => {
   const result = normalizeBlacff07LiveScore({ id: 3, status: 'Live', teams: ['A', 'B'] }, { data: { status: 'Live' } });
   assert.ok(result);
