@@ -56,10 +56,15 @@ test('rejects TBC and incomplete live fixtures rather than fabricating teams', (
   assert.equal(normalizeBlacff07LiveScore({ id: 2, teams: ['India'] }, {}), null);
 });
 
-test('excludes Test matches from the player-facing limited-overs live feed', () => {
-  assert.equal(normalizeBlacff07LiveScore({
-    id: 148030, status: 'Live', match_format: 'Test', teams: ['England', 'South Africa'],
-  }, { data: { current_score: '88/2' } }), null);
+test('accepts Test and other cricket formats in the live provider feed', () => {
+  const formats = ['Test', 'Test Match', 'Unofficial Test', 'First-Class', 'Four-Day', 'ODI', 'T20I', 'T20', 'T10', 'List A', 'League-Domestic'];
+  for (const [index, format] of formats.entries()) {
+    const result = normalizeBlacff07LiveScore({
+      id: `format-${index}`, status: 'Live', match_format: format, teams: ['England', 'South Africa'],
+    }, { data: { current_score: '88/2' } });
+    assert.ok(result, `expected ${format} fixture to be retained`);
+    assert.equal(result.format, format.toUpperCase().replaceAll(' ', '_'));
+  }
 });
 
 test('falls back to fixture live status when the scorecard status is Unknown', () => {

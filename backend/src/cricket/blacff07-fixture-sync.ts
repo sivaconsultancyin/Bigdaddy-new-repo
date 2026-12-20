@@ -39,14 +39,11 @@ export function normalizeBlacff07Fixture(row: AnyRecord): AnyRecord | null {
   const matchDate = toDate(row.match_date ?? row.date);
   const rawFormat = String(row.match_format ?? row.format ?? '').trim().toUpperCase().replace(/\s+/g,'_');
   if (!id || !matchDate || !teamA || !teamB || teamA.toUpperCase()==='TBC' || teamB.toUpperCase()==='TBC') return null;
-  if (rawFormat === 'TEST' || rawFormat.includes('TEST_MATCH')) return null;
-  const format = rawFormat === 'ODI' ? 'ODI'
-    : rawFormat === 'T20I' ? 'T20I'
-    : rawFormat === 'T20' ? 'T20'
-    : rawFormat === 'FIRST_CLASS' ? 'FIRST_CLASS'
-    : rawFormat === 'LIST_A' ? 'LIST_A'
-    : rawFormat.includes('LEAGUE') || rawFormat.includes('DOMESTIC') ? 'LEAGUE' : null;
-  if (!format) return null;
+  // Preserve provider-supplied formats instead of maintaining a limited-overs allowlist.
+  // This includes Tests, First-Class/Four-Day, List A, T10, franchise leagues and future formats.
+  if (!rawFormat) return null;
+  const format = rawFormat.includes('LEAGUE') || rawFormat.includes('DOMESTIC') ? 'LEAGUE'
+    : rawFormat.replace(/[^A-Z0-9_]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
   const statusRaw = String(row.status ?? '').toUpperCase();
   const status = statusRaw.includes('LIVE') || statusRaw.includes('IN PROGRESS') ? 'LIVE'
     : statusRaw.includes('COMPLETED') || statusRaw.includes('RESULT') || statusRaw.includes('FINISHED') ? 'COMPLETED'
@@ -95,9 +92,7 @@ function fixtureSkipReason(row: AnyRecord): string {
   if (/^tbc$/i.test(teamA) || /^tbc$/i.test(teamB)) return 'unresolved_teams';
   if (!toDate(row.match_date ?? row.date)) return 'invalid_or_missing_match_date';
   const rawFormat = String(row.match_format ?? row.format ?? '').trim().toUpperCase().replace(/\s+/g, '_');
-  if (rawFormat === 'TEST' || rawFormat.includes('TEST_MATCH') || rawFormat === 'FIRST_CLASS') return 'excluded_multi_day_format';
-  const supported = ['ODI', 'T20I', 'T20', 'LIST_A'].includes(rawFormat) || rawFormat.includes('LEAGUE') || rawFormat.includes('DOMESTIC');
-  if (!supported) return rawFormat ? 'unsupported_format:' + rawFormat.slice(0, 40) : 'missing_format';
+  if (!rawFormat) return 'missing_format';
   return 'normalization_rejected';
 }
 
@@ -113,7 +108,7 @@ export async function syncBlacff07Fixtures(): Promise<{ fetched: number; saved: 
   }
   const today = indiaDateKey();
   const normalized = all.map(normalizeBlacff07Fixture).filter((x): x is AnyRecord => Boolean(x))
-    .filter((fixture) => fixture.match_date >= today && String(fixture.format).toUpperCase() !== 'TEST');
+    .filter((fixture) => fixture.match_date >= today);
   const skipReasons: Record<string, number> = {};
   const skipSamples: Array<Record<string, unknown>> = [];
   for (const row of all) {
