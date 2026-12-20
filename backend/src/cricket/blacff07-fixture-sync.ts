@@ -31,6 +31,7 @@ function indiaDateKey(now = new Date()): string {
 
 export function normalizeBlacff07Fixture(row: AnyRecord): AnyRecord | null {
   const id = String(row.id ?? row.match_id ?? '').trim();
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) return null;
   const teams = Array.isArray(row.teams) ? row.teams : [];
   const title = String(row.title ?? row.name ?? '');
   const titleTeams = title.split(/\s+(?:vs\.?|v)\s+/i).map((part: string) => part.split(',')[0].trim()).filter(Boolean);
@@ -83,6 +84,7 @@ async function saveFixtures(rows: AnyRecord[]): Promise<void> {
 function fixtureSkipReason(row: AnyRecord): string {
   const id = String(row.id ?? row.match_id ?? '').trim();
   if (!id) return 'missing_match_id';
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) return 'invalid_match_id';
   const teams = Array.isArray(row.teams) ? row.teams : [];
   const title = String(row.title ?? row.name ?? '');
   const titleTeams = title.split(/\s+(?:vs\.?|v)\s+/i).map((part: string) => part.split(',')[0].trim()).filter(Boolean);
@@ -96,16 +98,54 @@ function fixtureSkipReason(row: AnyRecord): string {
   return 'normalization_rejected';
 }
 
+export function staleBlacff07FixtureKeys(existingKeys: string[], activeKeys: string[]): string[] {
+  const active = new Set(activeKeys);
+  return existingKeys.filter((key) => key.startsWith('blacff07-') && !active.has(key));
+}
+
+async function reconcileProviderFixtures(activeKeys: string[]): Promise<number> {
+  const config = parseSupabaseHttpsConfig();
+  if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
+  const { url, apiKey } = config.credentials;
+  const headers = { apikey: apiKey, Authorization: 'Bearer ' + apiKey, Accept: 'application/json' };
+  const existingResponse = await fetch(url + '/rest/v1/cricket_fixtures?select=fixture_key&source_name=eq.blacff07%2Fcricket-api&limit=2000', {
+    method: 'GET', headers, signal: AbortSignal.timeout(15000),
+  });
+  if (!existingResponse.ok) throw new Error('CRICKET_FIXTURE_RECONCILE_READ_HTTP_' + existingResponse.status);
+  const existingRows = await existingResponse.json() as Array<{fixture_key?: string}>;
+  const stale = staleBlacff07FixtureKeys((existingRows || []).map(row => String(row.fixture_key || '')), activeKeys);
+  for (let i = 0; i < stale.length; i += 100) {
+    const params = new URLSearchParams();
+    params.set('source_name', 'eq.blacff07/cricket-api');
+    params.set('fixture_key', 'in.(' + stale.slice(i, i + 100).join(',') + ')');
+    const response = await fetch(url + '/rest/v1/cricket_fixtures?' + params.toString(), {
+      method: 'DELETE', headers, signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) {
+      const detail = (await response.text().catch(() => '')).slice(0, 800);
+      throw new Error('CRICKET_FIXTURE_RECONCILE_DELETE_HTTP_' + response.status + (detail ? ':' + detail : ''));
+    }
+  }
+  return stale.length;
+}
+
 export async function syncBlacff07Fixtures(): Promise<{ fetched: number; saved: number; skipped: number; pages: number; skipReasons: Record<string, number>; skipSamples: Array<Record<string, unknown>> }> {
   if (!getBlacff07Config().enabled) throw new Error('CRICKET_BLACFF07_PROVIDER_DISABLED');
   const first = await requestBlacff07('upcoming-matches', undefined, { query: { page: '1', per_page: '50' } }) as AnyRecord;
+  const pagination = first?.data?.pagination ?? first?.pagination;
+  if (first?.success !== true || Number(first?.code) !== 200 || !pagination || !Number.isFinite(Number(pagination.total))) {
+    throw new Error('CRICKET_FIXTURE_SYNC_INVALID_PROVIDER_SNAPSHOT');
+  }
   const firstRows = getRows(first);
-  const pages = Math.min(20, Math.max(1, Number(first?.data?.pagination?.total_pages ?? first?.pagination?.total_pages ?? 1) || 1));
+  const requestedPages = Math.max(1, Number(pagination.total_pages ?? 1) || 1);
+  if (requestedPages > 20) throw new Error('CRICKET_FIXTURE_SYNC_PAGE_LIMIT_EXCEEDED');
+  const pages = requestedPages;
   const all = [...firstRows];
   for (let page = 2; page <= pages; page++) {
     const payload = await requestBlacff07('upcoming-matches', undefined, { query: { page: String(page), per_page: '50' } });
     all.push(...getRows(payload));
   }
+  if (all.length < Number(pagination.total)) throw new Error('CRICKET_FIXTURE_SYNC_INCOMPLETE_PROVIDER_SNAPSHOT');
   const today = indiaDateKey();
   const normalized = all.map(normalizeBlacff07Fixture).filter((x): x is AnyRecord => Boolean(x))
     .filter((fixture) => fixture.match_date >= today);
@@ -131,5 +171,6 @@ export async function syncBlacff07Fixtures(): Promise<{ fetched: number; saved: 
     }
   }
   for (let i = 0; i < normalized.length; i += 100) await saveFixtures(normalized.slice(i, i + 100));
-  return { fetched: all.length, saved: normalized.length, skipped: all.length - normalized.length, pages, skipReasons, skipSamples };
+  const removed = await reconcileProviderFixtures(normalized.map(row => String(row.fixture_key)));
+  return { fetched: all.length, saved: normalized.length, skipped: all.length - normalized.length, pages, removed, skipReasons, skipSamples } as any;
 }
