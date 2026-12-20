@@ -19,9 +19,9 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        # Use the AWS Public ECR mirror to avoid Docker Hub token throttling
-        # that can prevent the job from starting before any checks execute.
-        image: public.ecr.aws/docker/library/postgres:16
+        # Use the official Docker Hub image; the AWS Public ECR mirror currently
+        # returns `Data limit exceeded` before the validation job can start.
+        image: postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
