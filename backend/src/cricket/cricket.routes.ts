@@ -192,8 +192,8 @@ cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, Us
       output.set(key, {
         fixtureKey:key, tournament:fixture.tournament, format, matchCategory:['DOMESTIC','LEAGUE'].includes(String(fixture.category || '').toUpperCase())?'DOMESTIC':'INTERNATIONAL',
         teamA:fixture.team_a, teamB:fixture.team_b, venue:fixture.venue, matchDate:fixture.match_date,
-        startTime:fixture.start_time, updatedAt:null, status:live?'LIVE':'UPCOMING', scoreText:null,
-        overs:null, battingTeam:null, created:createdIds.has(id), matchId:createdIds.has(id)?id:null,
+        startTime:fixture.start_time, status:live?'LIVE':'UPCOMING', scoreText:live?.score_text || null,
+        overs:live?.overs || null, battingTeam:live?.batting_team || null, updatedAt:live?.last_synced_at || null, created:createdIds.has(id), matchId:createdIds.has(id)?id:null,
         oversLimit:format==='ODI'?50:/^(T20|LEAGUE)$/.test(format)?20:null,
       });
     }
@@ -206,8 +206,8 @@ cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, Us
       output.set(key, {
         fixtureKey:key, tournament:live.tournament || 'Cricket', format, matchCategory:'INTERNATIONAL',
         teamA:live.team_a, teamB:live.team_b, venue:live.venue || 'To be confirmed',
-        matchDate:live.match_date || today, startTime:null, updatedAt:null, status:'LIVE', scoreText:null,
-        overs:null, battingTeam:null, created:createdIds.has(id), matchId:createdIds.has(id)?id:null,
+        matchDate:live.match_date || '', startTime:null, updatedAt:live.last_synced_at || null, status:'LIVE', scoreText:live.score_text || null,
+        overs:live.overs || null, battingTeam:live.batting_team || null, created:createdIds.has(id), matchId:createdIds.has(id)?id:null,
         oversLimit:format==='ODI'?50:/^(T20|LEAGUE)$/.test(format)?20:null,
       });
     }
