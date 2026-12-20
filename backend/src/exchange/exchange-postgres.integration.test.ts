@@ -103,15 +103,15 @@ test('hybrid exchange PostgreSQL migration: matching, paise escrow, price improv
 
     // Unmatched cancellation refunds only the remaining reserve to the order owner.
     await createMarket('market-three');
+    const beforeUnmatchedOrder = await balance('wallet-a');
     const unmatched = await place('market-three','player-a','BACK',1.80,10,'back-unmatched-001');
-    const beforeCancel = await balance('wallet-a');
     const cancelled = await pool.query(
       'SELECT public.exchange_cancel_order($1,$2,$3) AS result',
       [unmatched.order.id,'player-a','cancel-unmatched-001'],
     );
     assert.equal(cancelled.rows[0].result.order.status,'CANCELLED');
     assert.equal(Number(cancelled.rows[0].result.releasedAmount),1000);
-    assert.equal(await balance('wallet-a'),beforeCancel);
+    assert.equal(await balance('wallet-a'),beforeUnmatchedOrder);
 
     // Provider limits are integer paise; no-match exposure is still checked correctly.
     await createMarket('market-four');
