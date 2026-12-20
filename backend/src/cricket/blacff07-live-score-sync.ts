@@ -108,7 +108,6 @@ export function normalizeBlacff07LiveScore(fixture: Row, scorePayload: any): Row
     : /CANCEL|ABANDON/.test(fixtureStatus) ? 'CANCELLED'
     : /LIVE|IN PROGRESS|INNINGS BREAK/.test(fixtureStatus) ? 'LIVE' : 'UNKNOWN';
   const format = textValue(fixture?.match_format, fixture?.format).toUpperCase().replace(/\s+/g, '_') || 'UNKNOWN';
-  if (format === 'TEST' || format.includes('TEST_MATCH')) return null;
   // The provider's top-level batting/bowling fields can lag behind the innings
   // array at an innings transition. Prefer the innings matching current_innings,
   // then derive the bowling side from the two fixture teams to prevent same-team UI.
@@ -284,7 +283,7 @@ export async function syncBlacff07LiveScores(): Promise<{ liveMatches: number; p
   const payload = await requestBlacff07('live-matches') as any;
   if (payload?.success === false || (payload?.code !== undefined && Number(payload.code) !== 200)) throw new Error('CRICKET_BLACFF07_LIVE_MATCHES_UPSTREAM_ERROR');
   if (!Array.isArray(payload?.data?.matches) && !Array.isArray(payload?.matches) && !Array.isArray(payload?.data?.data?.matches)) throw new Error('CRICKET_BLACFF07_INVALID_LIVE_MATCHES_PAYLOAD');
-  const fixtures = rowsOf(payload).slice(0, 20);
+  const fixtures = rowsOf(payload);
   const normalized: Row[] = [];
   const skipReasons: Record<string, number> = {};
   for (const fixture of fixtures) {
