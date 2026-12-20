@@ -6,6 +6,9 @@ import { test } from 'node:test';
 const migration = await readFile(resolve(process.cwd(), 'supabase/migrations/20261220150000_cricket_provider_only_fixtures.sql'), 'utf8');
 const routes = await readFile(resolve(process.cwd(), 'backend/src/cricket/cricket.routes.ts'), 'utf8');
 const liveSync = await readFile(resolve(process.cwd(), 'backend/src/cricket/blacff07-live-score-sync.ts'), 'utf8');
+const realtime = await readFile(resolve(process.cwd(), 'backend/src/services/realtime-ws.service.ts'), 'utf8');
+const playerUi = await readFile(resolve(process.cwd(), 'frontend/src/components/player/CricketLiveScores.tsx'), 'utf8');
+const adminUi = await readFile(resolve(process.cwd(), 'frontend/src/components/owner/CricketAdminPanel.tsx'), 'utf8');
 
 test('cleanup removes seeded/manual fixtures and preserves API provider fixtures', () => {
   assert.ok(migration.includes('DROP CONSTRAINT IF EXISTS cricket_fixtures_format_check'));
@@ -35,4 +38,14 @@ test('provider match ID is reused as BigDaddy match ID for every API-fed match',
   assert.ok(!routes.includes('feed-' + 'blacff07-'));
   assert.ok(liveSync.includes('const matchId = String(row.external_match_id)'));
   assert.ok(!liveSync.includes("'feed-blacff07-' + String(row.external_match_id)"));
+});
+
+
+test('live score delivery goes from backend directly to player and admin UI using the exact API ID', () => {
+  assert.ok(realtime.includes('matchId: String(row.external_match_id)'));
+  assert.ok(!realtime.includes("'feed-blacff07-' + String(row.external_match_id)"));
+  assert.ok(playerUi.includes('match.id !== String(score.matchId)'));
+  assert.ok(!playerUi.includes('useVisiblePolling(loadMatches'));
+  assert.ok(adminUi.includes("type:'subscribe',game:'cricket'"));
+  assert.ok(adminUi.includes("String(s.matchId)===String(match.id)"));
 });
