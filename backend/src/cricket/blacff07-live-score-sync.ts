@@ -132,8 +132,8 @@ export function normalizeBlacff07LiveScore(fixture: Row, scorePayload: any): Row
   const title = textValue(fixture?.title, fixture?.name);
   const titleTeams = title.split(/\s+(?:vs\.?|v)\s+/i).map((part: string) => part.split(',')[0].trim()).filter(Boolean);
   const compactTitleTeams = titleTeamAliases(title);
-  const teamA = resolveTeamAlias(textValue(fixture?.team_a, fixture?.teamA, teams[0], titleTeams[0], compactTitleTeams[0]));
-  const teamB = resolveTeamAlias(textValue(fixture?.team_b, fixture?.teamB, teams[1], titleTeams[1], compactTitleTeams[1]));
+  const teamA = resolveTeamAlias(textValue(fixture?.team_a, fixture?.teamA, teams[0], compactTitleTeams[0], titleTeams[0]));
+  const teamB = resolveTeamAlias(textValue(fixture?.team_b, fixture?.teamB, teams[1], compactTitleTeams[1], titleTeams[1]));
   if (!id || !/^[A-Za-z0-9_-]{1,80}$/.test(id) || !teamA || !teamB || /^tbc$/i.test(teamA) || /^tbc$/i.test(teamB)) return null;
   const score = scoreFields(scorePayload);
   const scoreData = unwrap(scorePayload);
