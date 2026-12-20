@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ApiClient } from '../../api/client';
 import { CricketVirtualTokenBetting } from './CricketVirtualTokenBetting';
-import { useVisiblePolling } from '../../hooks/useVisiblePolling';
 
 type InningsScore = { innings_number:number; batting_team:string; bowling_team?:string|null; runs:number; wickets:number; overs?:string|number|null; legal_balls?:number|null; target?:number|null; completed?:boolean };
 type Match = {
@@ -12,8 +11,7 @@ type Match = {
   battingTeam?:string|null; bowlingTeam?:string|null; target?:number|null; inningsScores?:InningsScore[]; updatedAt?:string;
 };
 
-// Only Admin-selected matches are player-visible. Match status and innings history
-// are read from Supabase; WebSocket messages are transient score updates only.
+// Admin-selected match metadata is loaded once; live scores arrive directly from Backend WebSocket fan-out.
 export const CricketLiveScores:React.FC = () => {
   const [matches,setMatches] = useState<Match[]>([]);
   const loadMatches = async () => {
@@ -25,8 +23,6 @@ export const CricketLiveScores:React.FC = () => {
     }
   };
   useEffect(() => { void loadMatches(); }, []);
-  // Refresh the DB-backed match list so newly selected/live matches appear without relogin.
-  useVisiblePolling(loadMatches, 5000, true);
   useEffect(() => {
     let socket: WebSocket | null = null;
     let retryTimer: number | undefined;
@@ -46,7 +42,7 @@ export const CricketLiveScores:React.FC = () => {
         const byMatchId = new Map<string, any>(message.scores.map((score: any) => [String(score.matchId), score]));
         setMatches(current => current.map(match => {
           const score = byMatchId.get(match.id);
-          if (!score || !match.id.startsWith('feed-blacff07-')) return match;
+          if (!score || match.id !== String(score.matchId)) return match;
           return {
             ...match,
             status: score.status === 'LIVE' ? 'LIVE' : score.status === 'COMPLETED' ? 'COMPLETED' : score.status === 'CANCELLED' ? 'ABANDONED' : match.status,
