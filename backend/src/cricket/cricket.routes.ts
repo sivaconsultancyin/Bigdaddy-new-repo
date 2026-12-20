@@ -188,7 +188,7 @@ cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, Us
       const live:any = liveByKey.get(key);
       const format = cricketFeedFormat(fixture.format, fixture.tournament);
       if (!key || !format) continue;
-      const id = `feed-${key}`;
+      const id = key.slice('blacff07-'.length);
       output.set(key, {
         fixtureKey:key, tournament:fixture.tournament, format, matchCategory:['DOMESTIC','LEAGUE'].includes(String(fixture.category || '').toUpperCase())?'DOMESTIC':'INTERNATIONAL',
         teamA:fixture.team_a, teamB:fixture.team_b, venue:fixture.venue, matchDate:fixture.match_date,
@@ -220,7 +220,7 @@ cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, Us
 cricketRouter.post('/matches/from-feed', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (req:AuthenticatedRequest, res) => {
   const fixtureKey = String(req.body?.fixtureKey || '').trim();
   if (!/^blacff07-[A-Za-z0-9_-]{1,80}$/.test(fixtureKey)) return res.status(400).json({error:'INVALID_CRICKET_FEED_FIXTURE'});
-  const id = `feed-${fixtureKey}`;
+  const id = fixtureKey.slice('blacff07-'.length);
   try {
     const existing = await supabaseRequest<any[]>('GET', `cricket_matches?select=*&id=eq.${encodeURIComponent(id)}&limit=1`);
     if (existing?.[0]) return res.json({match:publicMatch(existing[0]), alreadyCreated:true});
@@ -245,7 +245,7 @@ cricketRouter.post('/matches/from-feed', authenticateJWT, requireRole(UserRole.O
     const validBatting = [teamA,teamB].includes(batting) ? batting : (isLive ? teamA : null);
     const validBowling = [teamA,teamB].includes(bowling) && bowling!==validBatting ? bowling : (isLive ? (validBatting===teamA?teamB:teamA) : null);
     const row = {
-      id, tournament, format, match_category:['DOMESTIC','LEAGUE'].includes(String(fixture?.category || '').toUpperCase())?'DOMESTIC':'INTERNATIONAL',
+      id, source_name:'blacff07/cricket-api', external_match_id:externalId, tournament, format, match_category:['DOMESTIC','LEAGUE'].includes(String(fixture?.category || '').toUpperCase())?'DOMESTIC':'INTERNATIONAL',
       team_a:teamA, team_b:teamB, venue:String(fixture?.venue || live?.venue || 'To be confirmed').slice(0,160),
       match_date:matchDate, start_time:fixture?.start_time || null, overs_limit:format==='ODI'?50:20,
       team_a_squad:[], team_b_squad:[], team_a_players:[], team_b_players:[],
