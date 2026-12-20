@@ -34,6 +34,7 @@ test('hybrid exchange PostgreSQL migration: matching, paise escrow, price improv
         direction TEXT NOT NULL,amount NUMERIC(30,0) NOT NULL,balance_after NUMERIC(30,0) NOT NULL,
         description TEXT NOT NULL,timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+      CREATE TABLE public.cricket_matches(id TEXT PRIMARY KEY,status TEXT NOT NULL DEFAULT 'SCHEDULED');
     `);
     const walletMigration = await readFile(resolve(process.cwd(),'supabase/migrations/202611270001_atomic_wallet_transfers.sql'),'utf8');
     const exchangeMigration = await readFile(resolve(process.cwd(),'supabase/migrations/20261221090000_hybrid_exchange_engine.sql'),'utf8');
