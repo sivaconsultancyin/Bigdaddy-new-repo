@@ -11,10 +11,6 @@ export type ProviderScoreStatusRow = {
 const ACTIVE_STATUSES = new Set(['LIVE', 'IN_PROGRESS', 'INNINGS_BREAK']);
 const TERMINAL_STATUSES = new Set(['COMPLETED', 'CANCELLED', 'ABANDONED', 'NO_RESULT']);
 
-/**
- * Treat explicit provider live states as live. For UNKNOWN states, require
- * both a recent provider sync and score evidence to avoid surfacing stale rows.
- */
 export function isProviderScoreLive(
   row: ProviderScoreStatusRow,
   now = Date.now(),
