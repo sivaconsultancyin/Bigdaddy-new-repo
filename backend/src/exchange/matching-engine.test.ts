@@ -20,8 +20,17 @@ test('best resting price and FIFO sequence are applied',()=>{
  const early=order({id:'l2',userId:'s2',side:'LAY',oddsCents:210,sequence:2});
  const fifo=order({id:'l1',userId:'s1',side:'LAY',oddsCents:210,sequence:1});
  const result=matchExchangeOrder(incoming,[late,early,fifo],1);
- assert.deepEqual(result.matches.map(x=>x.layOrderId),['l1','l2','l3']);
- assert.deepEqual(result.matches.map(x=>x.oddsCents),[210,210,220]);
+ assert.deepEqual(result.matches.map(x=>x.layOrderId),['l3','l1']);
+ assert.deepEqual(result.matches.map(x=>x.oddsCents),[220,210]);
+});
+test('incoming Lay consumes the lowest Back odds first, then FIFO',()=>{
+ const incoming=order({id:'lay',userId:'layer',side:'LAY',oddsCents:230,stakePaise:15000,remainingPaise:15000,remainingReservePaise:19500});
+ const high=order({id:'back-high',userId:'b2',oddsCents:210,sequence:2});
+ const lowLate=order({id:'back-low-late',userId:'b3',oddsCents:200,sequence:8});
+ const lowEarly=order({id:'back-low-early',userId:'b1',oddsCents:200,sequence:1});
+ const result=matchExchangeOrder(incoming,[high,lowLate,lowEarly],1);
+ assert.deepEqual(result.matches.map(x=>x.backOrderId),['back-low-early','back-low-late']);
+ assert.deepEqual(result.matches.map(x=>x.oddsCents),[200,200]);
 });
 test('partial fills reduce unmatched stake and reserve',()=>{
  const incoming=order({id:'b',userId:'buyer',stakePaise:15000,remainingPaise:15000,remainingReservePaise:15000});
@@ -45,8 +54,8 @@ test('tiny partial Lay fills never consume reserve required by unmatched remaind
  const full=matchExchangeOrder(order({id:'b2',userId:'buyer',oddsCents:140,stakePaise:2,remainingPaise:2,remainingReservePaise:2}),[lay],2);
  assert.equal(full.matches.length,1);assert.equal(full.matches[0].layLiabilityPaise,1);assert.equal(full.orders[0].remainingReservePaise,0);
 });
-test('liability uses integer paise and half-up rounding',()=>{
- assert.equal(layLiabilityPaise(1234,220),1481);assert.equal(layLiabilityPaise(50,201),1);
+test('Lay liability rounds up to a funded whole paise',()=>{
+ assert.equal(layLiabilityPaise(1234,220),1481);assert.equal(layLiabilityPaise(50,201),1);assert.equal(layLiabilityPaise(1,150),1);
 });
 test('settlement pays only matched counterparty funds and VOID refunds both sides',()=>{
  const match={id:'m1',marketId:'market',selection:'A',backOrderId:'b',layOrderId:'l',backUserId:'back',layUserId:'lay',
@@ -68,9 +77,9 @@ test('cancellation is owner-scoped and releases only remaining reserve',()=>{
  assert.throws(()=>cancelExchangeOrder(partial,'other'),/NOT_OWNED/);
 });
 test('order book reports best Back and Lay levels',()=>{
- const back=order({id:'b',oddsCents:240});const lay=order({id:'l',userId:'u2',side:'LAY',oddsCents:250});
+ const back=order({id:'b',oddsCents:260});const lay=order({id:'l',userId:'u2',side:'LAY',oddsCents:250});
  const book=buildOrderBookSnapshot('m1','A',[back,lay],5000,7);
- assert.equal(book.bestBackOddsCents,240);assert.equal(book.bestLayOddsCents,250);assert.equal(book.spreadOddsCents,10);
+ assert.equal(book.bestBackOddsCents,250);assert.equal(book.bestLayOddsCents,260);assert.equal(book.spreadOddsCents,10);
  assert.equal(book.matchedVolumePaise,5000);
 });
 test('invalid prices, unsafe values and malformed stakes are rejected',()=>{

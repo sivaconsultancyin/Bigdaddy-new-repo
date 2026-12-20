@@ -47,9 +47,10 @@ function decimalInput(value: unknown, max: string, min: string): string | null {
   if (cents < BigInt(min) || cents > BigInt(max)) return null;
   return `${whole}.${fraction.padEnd(2, '0')}`;
 }
-function toPaise(value: string): bigint {
-  const [whole, fraction = ''] = value.split('.');
-  return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'));
+function toPaise(value: string): bigint { return BigInt(value); }
+function rupeesToPaise(value: string): string {
+  const [whole,fraction='']=value.split('.');
+  return (BigInt(whole)*100n+BigInt(fraction.padEnd(2,'0'))).toString();
 }
 function toOddsCents(value: string): bigint {
   const [whole, fraction = ''] = value.split('.');
@@ -68,7 +69,7 @@ function publicError(error: any, fallback: string) {
 exchangeRouter.get('/markets', authenticateJWT, async (req, res) => {
   try {
     const filters = [
-      'select=id,sport,event_id,market_type,selection_a,selection_b,status,enabled,event_status,sequence,max_order_stake,fair_probability_a,fair_odds_a,fair_odds_b,fair_odds_updated_at,last_score_at,updated_at',
+      'select=id,sport,event_id,market_type,selection_a,selection_b,status,enabled,event_status,sequence,max_order_stake,max_market_liability,fair_probability_a,fair_odds_a,fair_odds_b,fair_odds_updated_at,last_score_at,updated_at',
       'order=updated_at.desc', 'limit=200',
     ];
     const sport = String(req.query.sport || '').trim().toUpperCase();
@@ -79,7 +80,10 @@ exchangeRouter.get('/markets', authenticateJWT, async (req, res) => {
     }
     if (eventId) filters.push('event_id=eq.' + encodeURIComponent(eventId));
     const markets = await supabaseRequest<any[]>('GET', 'exchange_markets?' + filters.join('&'));
-    return res.json({ markets: markets || [] });
+    return res.json({ markets: (markets || []).map((m:any)=>({...m,
+      max_order_stake:fromPaise(toPaise(String(m.max_order_stake))),
+      max_market_liability:fromPaise(toPaise(String(m.max_market_liability))),
+    })) });
   } catch (error: any) {
     const mapped = publicError(error, 'EXCHANGE_MARKETS_UNAVAILABLE');
     return res.status(mapped.status).json(mapped.body);
@@ -105,7 +109,7 @@ exchangeRouter.post('/markets', authenticateJWT, requireRole(UserRole.OWNER, Use
     const row = {
       ...(current ? {} : { id: randomUUID() }),
       sport, event_id: eventId, market_type: marketType, selection_a: selectionA, selection_b: selectionB,
-      max_order_stake: maxOrderStake, created_by: req.user!.id,
+      max_order_stake: rupeesToPaise(maxOrderStake), max_market_liability: rupeesToPaise(maxMarketLiability), created_by: req.user!.id,
       ...(current ? {} : { status: 'SUSPENDED' }),
       updated_at: new Date().toISOString(),
     };
@@ -146,12 +150,12 @@ exchangeRouter.get('/markets/:marketId/book', authenticateJWT, async (req, res) 
         grouped.set(key, item);
       }
       const back = [...grouped.values()].filter(x => x.side === 'BACK')
-        .sort((a,b) => Number(b.odds)-Number(a.odds))
-        .map(x => ({ odds: x.odds, available: fromPaise(x.stakePaise), orders: x.count }));
-      const lay = [...grouped.values()].filter(x => x.side === 'LAY')
         .sort((a,b) => Number(a.odds)-Number(b.odds))
         .map(x => ({ odds: x.odds, available: fromPaise(x.stakePaise), orders: x.count }));
-      return { selection, bestBack: back[0] || null, bestLay: lay[0] || null, back, lay };
+      const lay = [...grouped.values()].filter(x => x.side === 'LAY')
+        .sort((a,b) => Number(b.odds)-Number(a.odds))
+        .map(x => ({ odds: x.odds, available: fromPaise(x.stakePaise), orders: x.count }));
+      return { selection, bestBack: lay[0] || null, bestLay: back[0] || null, back, lay };
     });
     const matchedVolume = (matches || []).reduce((sum: bigint, row: any) => sum + toPaise(String(row.stake)), 0n);
     return res.json({ market, books, matchedVolume: fromPaise(matchedVolume), serverTime: new Date().toISOString() });
@@ -178,12 +182,14 @@ exchangeRouter.get('/markets/:marketId/events', authenticateJWT, async (req, res
 exchangeRouter.get('/markets/:marketId/orders', authenticateJWT, async (req: AuthenticatedRequest, res) => {
   try {
     const marketId = encodeURIComponent(String(req.params.marketId));
-    const [rows,matches] = await Promise.all([
+    const [marketRows,rows,matches] = await Promise.all([
+      supabaseRequest<any[]>('GET',`exchange_markets?select=status,outcome&id=eq.${marketId}&limit=1`),
       supabaseRequest<any[]>('GET',
         `exchange_orders?select=id,market_id,selection,side,odds,stake,matched_stake,remaining_stake,remaining_reserve,status,liquidity_source,sequence,created_at,updated_at&market_id=eq.${marketId}&user_id=eq.${encodeURIComponent(req.user!.id)}&order=created_at.desc&limit=200`),
       supabaseRequest<any[]>('GET',
         `exchange_matches?select=back_order_id,lay_order_id,back_user_id,lay_user_id,odds,stake,lay_liability&market_id=eq.${marketId}&or=(back_user_id.eq.${encodeURIComponent(req.user!.id)},lay_user_id.eq.${encodeURIComponent(req.user!.id)})&limit=2000`),
     ]);
+    const marketStatus=String(marketRows?.[0]?.status||'');
     const stats = new Map<string,{stake:bigint;weightedOdds:bigint;layLiability:bigint}>();
     for(const match of matches||[]){
       const orderId=match.back_user_id===req.user!.id?String(match.back_order_id):String(match.lay_order_id);
@@ -195,10 +201,13 @@ exchangeRouter.get('/markets/:marketId/orders', authenticateJWT, async (req: Aut
     const enriched=(rows||[]).map(order=>{
       const item=stats.get(String(order.id));
       const averageOdds=item&&item.stake>0n?(item.weightedOdds+item.stake/2n)/item.stake:toOddsCents(String(order.odds));
-      return {...order,matched_odds:`${averageOdds/100n}.${(averageOdds%100n).toString().padStart(2,'0')}`,
+      return {...order,status:marketStatus==='SETTLED'?'SETTLED':order.status,
+        stake:fromPaise(toPaise(String(order.stake))),matched_stake:fromPaise(toPaise(String(order.matched_stake))),
+        remaining_stake:fromPaise(toPaise(String(order.remaining_stake))),remaining_reserve:fromPaise(toPaise(String(order.remaining_reserve))),
+        matched_odds:`${averageOdds/100n}.${(averageOdds%100n).toString().padStart(2,'0')}`,
         matched_lay_liability:fromPaise(item?.layLiability||0n)};
     });
-    return res.json({ orders: enriched });
+    return res.json({ orders: enriched, marketStatus });
   } catch (error: any) {
     const mapped = publicError(error, 'EXCHANGE_ORDER_HISTORY_UNAVAILABLE');
     return res.status(mapped.status).json(mapped.body);
@@ -301,7 +310,10 @@ exchangeRouter.get('/providers', authenticateJWT, requireRole(UserRole.OWNER), a
   try {
     const rows = await supabaseRequest<any[]>('GET',
       'exchange_liquidity_providers?select=*&order=created_at.desc&limit=500');
-    return res.json({ providers: rows || [] });
+    return res.json({ providers: (rows || []).map((p:any)=>({...p,
+      max_order_stake:fromPaise(toPaise(String(p.max_order_stake))),
+      max_market_liability:fromPaise(toPaise(String(p.max_market_liability))),
+    })) });
   } catch (error: any) {
     const mapped = publicError(error, 'EXCHANGE_PROVIDERS_UNAVAILABLE');
     return res.status(mapped.status).json(mapped.body);
@@ -318,8 +330,8 @@ exchangeRouter.post('/providers', authenticateJWT, requireRole(UserRole.OWNER), 
       !maxOrderStake || !maxMarketLiability) return res.status(400).json({ error: 'INVALID_EXCHANGE_PROVIDER' });
   try {
     const provider = await supabaseRequest<any>('POST','rpc/exchange_upsert_provider',{
-      p_user_id:userId,p_display_name:displayName,p_status:status,p_max_order_stake:maxOrderStake,
-      p_max_market_liability:maxMarketLiability,p_actor_id:req.user!.id,
+      p_user_id:userId,p_display_name:displayName,p_status:status,p_max_order_stake:rupeesToPaise(maxOrderStake),
+      p_max_market_liability:rupeesToPaise(maxMarketLiability),p_actor_id:req.user!.id,
     });
     return res.status(200).json({ provider });
   } catch (error: any) {
@@ -335,8 +347,8 @@ exchangeRouter.put('/providers/:userId/markets/:marketId', authenticateJWT, requ
   try {
     const limit = await supabaseRequest<any>('POST','rpc/exchange_upsert_provider_limit',{
       p_provider_user_id:String(req.params.userId),p_market_id:String(req.params.marketId),
-      p_enabled:req.body?.enabled!==false,p_max_order_stake:maxOrderStake,
-      p_max_market_liability:maxMarketLiability,p_actor_id:req.user!.id,
+      p_enabled:req.body?.enabled!==false,p_max_order_stake:rupeesToPaise(maxOrderStake),
+      p_max_market_liability:rupeesToPaise(maxMarketLiability),p_actor_id:req.user!.id,
     });
     return res.json({ limit });
   } catch (error: any) {

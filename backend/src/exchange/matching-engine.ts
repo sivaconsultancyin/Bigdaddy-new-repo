@@ -30,7 +30,7 @@ const validOdds = (value: number): boolean => Number.isSafeInteger(value) && val
 
 export function layLiabilityPaise(stakePaise: number, oddsCents: number): number {
   if (!Number.isSafeInteger(stakePaise) || stakePaise < 0 || !validOdds(oddsCents)) throw new Error('INVALID_EXCHANGE_LIABILITY_INPUT');
-  return asSafeNumber((BigInt(stakePaise) * BigInt(oddsCents - 100) + 50n) / 100n);
+  return asSafeNumber((BigInt(stakePaise) * BigInt(oddsCents - 100) + 99n) / 100n);
 }
 export function reserveForOrderPaise(side: ExchangeSide, stakePaise: number, oddsCents: number): number {
   if (side === 'BACK') {
@@ -54,8 +54,8 @@ function canCross(back: ExchangeOrder, lay: ExchangeOrder): boolean {
   return back.marketId===lay.marketId && back.selection===lay.selection && back.userId!==lay.userId &&
     back.oddsCents<=lay.oddsCents;
 }
-function byBackPriority(a: ExchangeOrder,b: ExchangeOrder): number { return b.oddsCents-a.oddsCents || a.sequence-b.sequence; }
-function byLayPriority(a: ExchangeOrder,b: ExchangeOrder): number { return a.oddsCents-b.oddsCents || a.sequence-b.sequence; }
+function byBackPriority(a: ExchangeOrder,b: ExchangeOrder): number { return a.oddsCents-b.oddsCents || a.sequence-b.sequence; }
+function byLayPriority(a: ExchangeOrder,b: ExchangeOrder): number { return b.oddsCents-a.oddsCents || a.sequence-b.sequence; }
 
 /** Deterministic price-time matching. The resting order sets the execution price. */
 export function matchExchangeOrder(
@@ -138,7 +138,7 @@ export function buildOrderBookSnapshot(
     (o.status==='OPEN'||o.status==='PARTIAL')&&o.remainingPaise>0);
   const backs=open.filter(o=>o.side==='BACK').sort(byBackPriority);
   const lays=open.filter(o=>o.side==='LAY').sort(byLayPriority);
-  const bestBack=backs[0]?.oddsCents??null,bestLay=lays[0]?.oddsCents??null;
+  const bestBack=lays[0]?.oddsCents??null,bestLay=backs[0]?.oddsCents??null;
   return {marketId,selection,bestBackOddsCents:bestBack,bestLayOddsCents:bestLay,
     spreadOddsCents:bestBack===null||bestLay===null?null:bestLay-bestBack,matchedVolumePaise,
     openBackVolumePaise:backs.reduce((sum,o)=>asSafeNumber(BigInt(sum)+BigInt(o.remainingPaise)),0),

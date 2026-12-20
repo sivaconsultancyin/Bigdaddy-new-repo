@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ApiClient } from '../../api/client';
-import { User, UserRole } from '../../../../shared/src/types';
+import { UserRole } from '../../../../shared/src/types';
+import type { User } from '../../../../shared/src/types';
 
 type ExchangeMarket = {
   id:string;sport:string;event_id:string;market_type:string;selection_a:string;selection_b:string;

@@ -12,8 +12,8 @@ CREATE TABLE IF NOT EXISTS public.exchange_markets (
   enabled boolean NOT NULL DEFAULT false,
   event_status text NOT NULL DEFAULT 'SCHEDULED',
   sequence bigint NOT NULL DEFAULT 0 CHECK (sequence >= 0),
-  max_order_stake numeric(30,2) NOT NULL DEFAULT 100000 CHECK (max_order_stake > 0),
-  max_market_liability numeric(30,2) NOT NULL DEFAULT 500000 CHECK (max_market_liability > 0),
+  max_order_stake numeric(30,0) NOT NULL DEFAULT 10000000 CHECK (max_order_stake > 0),
+  max_market_liability numeric(30,0) NOT NULL DEFAULT 50000000 CHECK (max_market_liability > 0),
   last_score_at timestamptz,
   fair_probability_a numeric(9,8) CHECK (fair_probability_a IS NULL OR fair_probability_a > 0 AND fair_probability_a < 1),
   fair_odds_a numeric(10,2),
@@ -32,8 +32,8 @@ CREATE TABLE IF NOT EXISTS public.exchange_liquidity_providers (
   user_id text PRIMARY KEY REFERENCES public.users(id) ON DELETE RESTRICT,
   display_name text NOT NULL,
   status text NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','APPROVED','SUSPENDED','REJECTED')),
-  max_order_stake numeric(30,2) NOT NULL DEFAULT 100000 CHECK (max_order_stake > 0),
-  max_market_liability numeric(30,2) NOT NULL DEFAULT 500000 CHECK (max_market_liability > 0),
+  max_order_stake numeric(30,0) NOT NULL DEFAULT 10000000 CHECK (max_order_stake > 0),
+  max_market_liability numeric(30,0) NOT NULL DEFAULT 50000000 CHECK (max_market_liability > 0),
   approved_by text REFERENCES public.users(id),
   approved_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -44,8 +44,8 @@ CREATE TABLE IF NOT EXISTS public.exchange_provider_limits (
   provider_user_id text NOT NULL REFERENCES public.exchange_liquidity_providers(user_id) ON DELETE CASCADE,
   market_id text NOT NULL REFERENCES public.exchange_markets(id) ON DELETE CASCADE,
   enabled boolean NOT NULL DEFAULT true,
-  max_order_stake numeric(30,2) NOT NULL CHECK (max_order_stake > 0),
-  max_market_liability numeric(30,2) NOT NULL CHECK (max_market_liability > 0),
+  max_order_stake numeric(30,0) NOT NULL CHECK (max_order_stake > 0),
+  max_market_liability numeric(30,0) NOT NULL CHECK (max_market_liability > 0),
   updated_by text REFERENCES public.users(id),
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (provider_user_id,market_id)
@@ -58,10 +58,10 @@ CREATE TABLE IF NOT EXISTS public.exchange_orders (
   selection text NOT NULL,
   side text NOT NULL CHECK (side IN ('BACK','LAY')),
   odds numeric(10,2) NOT NULL CHECK (odds >= 1.01 AND odds <= 1000 AND odds = round(odds,2)),
-  stake numeric(30,2) NOT NULL CHECK (stake > 0 AND stake = round(stake,2)),
-  matched_stake numeric(30,2) NOT NULL DEFAULT 0 CHECK (matched_stake >= 0 AND matched_stake <= stake),
-  remaining_stake numeric(30,2) NOT NULL CHECK (remaining_stake >= 0 AND remaining_stake <= stake),
-  remaining_reserve numeric(30,2) NOT NULL CHECK (remaining_reserve >= 0),
+  stake numeric(30,0) NOT NULL CHECK (stake > 0 AND stake = round(stake,2)),
+  matched_stake numeric(30,0) NOT NULL DEFAULT 0 CHECK (matched_stake >= 0 AND matched_stake <= stake),
+  remaining_stake numeric(30,0) NOT NULL CHECK (remaining_stake >= 0 AND remaining_stake <= stake),
+  remaining_reserve numeric(30,0) NOT NULL CHECK (remaining_reserve >= 0),
   status text NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN','PARTIAL','FILLED','CANCELLED','EXPIRED')),
   liquidity_source text NOT NULL CHECK (liquidity_source IN ('PLAYER','APPROVED_PROVIDER')),
   idempotency_key text NOT NULL,
@@ -89,8 +89,8 @@ CREATE TABLE IF NOT EXISTS public.exchange_matches (
   back_user_id text NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
   lay_user_id text NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
   odds numeric(10,2) NOT NULL CHECK (odds >= 1.01 AND odds <= 1000),
-  stake numeric(30,2) NOT NULL CHECK (stake > 0 AND stake = round(stake,2)),
-  lay_liability numeric(30,2) NOT NULL CHECK (lay_liability >= 0 AND lay_liability = round(lay_liability,2)),
+  stake numeric(30,0) NOT NULL CHECK (stake > 0 AND stake = round(stake,2)),
+  lay_liability numeric(30,0) NOT NULL CHECK (lay_liability >= 0 AND lay_liability = round(lay_liability,2)),
   sequence bigint NOT NULL,
   status text NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN','SETTLED','VOID')),
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -173,23 +173,24 @@ DECLARE
   v_player public.wallets%ROWTYPE;
   v_escrow public.wallets%ROWTYPE;
   v_source text:='PLAYER';
-  v_reserve numeric(30,2);
-  v_remaining numeric(30,2);
-  v_remaining_reserve numeric(30,2);
-  v_fill numeric(30,2);
+  v_stake_paise numeric(30,0);
+  v_reserve numeric(30,0);
+  v_remaining numeric(30,0);
+  v_remaining_reserve numeric(30,0);
+  v_fill numeric(30,0);
   v_execution_odds numeric(10,2);
   v_lay_limit numeric(10,2);
-  v_lay_liability numeric(30,2);
-  v_lay_limit_liability numeric(30,2);
-  v_release numeric(30,2);
+  v_lay_liability numeric(30,0);
+  v_lay_limit_liability numeric(30,0);
+  v_release numeric(30,0);
   v_sequence bigint;
   v_matches jsonb:='[]'::jsonb;
   v_match_id uuid;
   v_now timestamptz:=now();
-  v_provider_exposure numeric(30,2);
-  v_market_exposure numeric(30,2);
-  v_limit_order numeric(30,2);
-  v_limit_liability numeric(30,2);
+  v_provider_exposure numeric(30,0);
+  v_market_exposure numeric(30,0);
+  v_limit_order numeric(30,0);
+  v_limit_liability numeric(30,0);
   v_transfer jsonb;
 BEGIN
   IF COALESCE(btrim(p_user_id),'')='' OR COALESCE(btrim(p_market_id),'')='' OR
@@ -206,7 +207,7 @@ BEGIN
   IF FOUND THEN
     IF v_existing.market_id IS DISTINCT FROM p_market_id OR v_existing.selection IS DISTINCT FROM p_selection OR
        v_existing.side IS DISTINCT FROM p_side OR v_existing.odds IS DISTINCT FROM p_odds OR
-       v_existing.stake IS DISTINCT FROM p_stake THEN
+       v_existing.stake IS DISTINCT FROM round(p_stake*100,0) THEN
       RAISE EXCEPTION 'EXCHANGE_IDEMPOTENCY_KEY_REUSED';
     END IF;
     SELECT COALESCE(jsonb_agg(to_jsonb(m) ORDER BY m.sequence),'[]'::jsonb) INTO v_existing_matches
@@ -241,7 +242,9 @@ BEGIN
     RETURN jsonb_build_object('error','EXCHANGE_SCORE_FEED_STALE','marketSequence',v_market.sequence);
   END IF;
   IF p_selection NOT IN (v_market.selection_a,v_market.selection_b) THEN RAISE EXCEPTION 'INVALID_EXCHANGE_SELECTION'; END IF;
-  IF p_stake>v_market.max_order_stake THEN RAISE EXCEPTION 'EXCHANGE_ORDER_LIMIT_EXCEEDED'; END IF;
+  v_stake_paise:=round(p_stake*100,0);
+  IF v_stake_paise<=0 THEN RAISE EXCEPTION 'INVALID_EXCHANGE_STAKE'; END IF;
+  IF v_stake_paise>v_market.max_order_stake THEN RAISE EXCEPTION 'EXCHANGE_ORDER_LIMIT_EXCEEDED'; END IF;
 
   SELECT * INTO v_provider FROM public.exchange_liquidity_providers WHERE user_id=p_user_id FOR UPDATE;
   IF FOUND AND v_provider.status='APPROVED' THEN
@@ -262,8 +265,9 @@ BEGIN
     IF v_provider_exposure>v_limit_liability THEN RAISE EXCEPTION 'EXCHANGE_PROVIDER_LIABILITY_LIMIT_EXCEEDED'; END IF;
   END IF;
 
-  v_reserve:=CASE WHEN p_side='BACK' THEN p_stake ELSE round(p_stake*(p_odds-1),2) END;
-  v_remaining:=p_stake;
+  v_reserve:=CASE WHEN p_side='BACK' THEN v_stake_paise ELSE ceil(v_stake_paise*(p_odds-1)) END;
+  IF v_reserve<=0 THEN RAISE EXCEPTION 'EXCHANGE_STAKE_TOO_SMALL_FOR_LAY_ODDS'; END IF;
+  v_remaining:=v_stake_paise;
   v_remaining_reserve:=v_reserve;
   SELECT * INTO v_player FROM public.wallets WHERE user_id=p_user_id AND wallet_type='PLAYER';
   IF NOT FOUND THEN RAISE EXCEPTION 'EXCHANGE_MAIN_WALLET_NOT_FOUND'; END IF;
@@ -276,7 +280,7 @@ BEGIN
     market_id,user_id,selection,side,odds,stake,remaining_stake,remaining_reserve,
     status,liquidity_source,idempotency_key,sequence,created_at,updated_at
   ) VALUES (
-    p_market_id,p_user_id,p_selection,p_side,p_odds,p_stake,p_stake,v_reserve,
+    p_market_id,p_user_id,p_selection,p_side,p_odds,v_stake_paise,v_stake_paise,v_reserve,
     'OPEN',v_source,p_idempotency_key,v_market.sequence,v_now,v_now
   ) RETURNING * INTO v_incoming;
 
@@ -293,8 +297,8 @@ BEGIN
      WHERE market_id=p_market_id AND selection=p_selection AND side<>p_side
        AND status IN ('OPEN','PARTIAL') AND remaining_stake>0 AND id<>v_incoming.id AND user_id<>p_user_id
      ORDER BY
-       CASE WHEN p_side='BACK' THEN odds END ASC,
-       CASE WHEN p_side='LAY' THEN odds END DESC,
+       CASE WHEN p_side='BACK' THEN odds END DESC,
+       CASE WHEN p_side='LAY' THEN odds END ASC,
        sequence ASC
      FOR UPDATE
   LOOP
@@ -311,11 +315,11 @@ BEGIN
     END IF;
     v_fill:=LEAST(v_remaining,v_resting.remaining_stake);
     IF v_fill<=0 THEN CONTINUE; END IF;
-    v_lay_liability:=round(v_fill*(v_execution_odds-1),2);
+    v_lay_liability:=ceil(v_fill*(v_execution_odds-1));
     IF p_side='BACK' THEN
-      v_lay_limit_liability:=v_resting.remaining_reserve-round((v_resting.remaining_stake-v_fill)*(v_lay_limit-1),2);
+      v_lay_limit_liability:=v_resting.remaining_reserve-ceil((v_resting.remaining_stake-v_fill)*(v_lay_limit-1));
     ELSE
-      v_lay_limit_liability:=v_remaining_reserve-round((v_remaining-v_fill)*(v_lay_limit-1),2);
+      v_lay_limit_liability:=v_remaining_reserve-ceil((v_remaining-v_fill)*(v_lay_limit-1));
     END IF;
     -- Do not split a tiny Lay order if paise rounding would leave its remainder under-reserved.
     IF v_lay_limit_liability<v_lay_liability THEN CONTINUE; END IF;
@@ -375,9 +379,9 @@ BEGIN
   END LOOP;
 
   UPDATE public.exchange_orders SET
-    matched_stake=matched_stake+(p_stake-v_remaining),
+    matched_stake=matched_stake+(v_stake_paise-v_remaining),
     remaining_stake=v_remaining,remaining_reserve=v_remaining_reserve,
-    status=CASE WHEN v_remaining=0 THEN 'FILLED' WHEN v_remaining<p_stake THEN 'PARTIAL' ELSE 'OPEN' END,
+    status=CASE WHEN v_remaining=0 THEN 'FILLED' WHEN v_remaining<v_stake_paise THEN 'PARTIAL' ELSE 'OPEN' END,
     updated_at=v_now
    WHERE id=v_incoming.id RETURNING * INTO v_incoming;
 
@@ -420,7 +424,7 @@ DECLARE
   v_escrow public.wallets%ROWTYPE;
   v_transfer jsonb;
   v_sequence bigint;
-  v_released numeric(30,2);
+  v_released numeric(30,0);
   v_now timestamptz:=now();
 BEGIN
   IF COALESCE(length(btrim(p_idempotency_key)),0)<8 THEN RAISE EXCEPTION 'INVALID_EXCHANGE_IDEMPOTENCY_KEY'; END IF;
@@ -554,8 +558,8 @@ DECLARE v_provider public.exchange_liquidity_providers%ROWTYPE; v_now timestampt
 BEGIN
   IF COALESCE(btrim(p_user_id),'')='' OR COALESCE(btrim(p_display_name),'')='' OR length(p_display_name)>120 OR
      p_status NOT IN ('PENDING','APPROVED','SUSPENDED','REJECTED') OR
-     p_max_order_stake IS NULL OR p_max_order_stake<=0 OR p_max_order_stake<>round(p_max_order_stake,2) OR
-     p_max_market_liability IS NULL OR p_max_market_liability<=0 OR p_max_market_liability<>round(p_max_market_liability,2) THEN
+     p_max_order_stake IS NULL OR p_max_order_stake<=0 OR p_max_order_stake<>trunc(p_max_order_stake) OR
+     p_max_market_liability IS NULL OR p_max_market_liability<=0 OR p_max_market_liability<>trunc(p_max_market_liability) THEN
     RAISE EXCEPTION 'INVALID_EXCHANGE_PROVIDER';
   END IF;
   IF NOT EXISTS(SELECT 1 FROM public.wallets WHERE user_id=p_user_id AND wallet_type='PLAYER') THEN
@@ -583,8 +587,8 @@ CREATE OR REPLACE FUNCTION public.exchange_upsert_provider_limit(
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$
 DECLARE v_limit public.exchange_provider_limits%ROWTYPE; v_now timestamptz:=now();
 BEGIN
-  IF p_max_order_stake IS NULL OR p_max_order_stake<=0 OR p_max_order_stake<>round(p_max_order_stake,2) OR
-     p_max_market_liability IS NULL OR p_max_market_liability<=0 OR p_max_market_liability<>round(p_max_market_liability,2) THEN
+  IF p_max_order_stake IS NULL OR p_max_order_stake<=0 OR p_max_order_stake<>trunc(p_max_order_stake) OR
+     p_max_market_liability IS NULL OR p_max_market_liability<=0 OR p_max_market_liability<>trunc(p_max_market_liability) THEN
     RAISE EXCEPTION 'INVALID_EXCHANGE_PROVIDER_MARKET_LIMIT';
   END IF;
   INSERT INTO public.exchange_provider_limits(provider_user_id,market_id,enabled,max_order_stake,max_market_liability,updated_by,updated_at)
@@ -613,7 +617,7 @@ DECLARE
   v_lay_wallet public.wallets%ROWTYPE;
   v_escrow public.wallets%ROWTYPE;
   v_transfer jsonb;
-  v_amount numeric(30,2);
+  v_amount numeric(30,0);
   v_matched integer:=0;
   v_refunded integer:=0;
   v_settlement_id uuid:=gen_random_uuid();
