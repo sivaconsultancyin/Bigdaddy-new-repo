@@ -7,6 +7,7 @@ const migration = await readFile(resolve(process.cwd(), 'supabase/migrations/202
 const routes = await readFile(resolve(process.cwd(), 'backend/src/cricket/cricket.routes.ts'), 'utf8');
 
 test('cleanup removes seeded/manual fixtures and preserves API provider fixtures', () => {
+  assert.ok(migration.includes('DROP CONSTRAINT IF EXISTS cricket_fixtures_format_check'));
   assert.match(migration, /DELETE FROM public\.cricket_fixtures[\s\S]*source_name IS DISTINCT FROM 'blacff07\/cricket-api'/);
 });
 
