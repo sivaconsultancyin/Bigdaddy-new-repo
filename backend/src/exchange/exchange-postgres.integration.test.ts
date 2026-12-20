@@ -141,13 +141,14 @@ test('hybrid exchange PostgreSQL migration: matching, paise escrow, price improv
     assert.equal(market.rows[0].enabled,false);
 
     // Concurrent duplicate requests must reserve once and return the same durable order.
+    const escrowBeforeConcurrent = BigInt(await balance('wallet-system-escrow'));
     await createMarket('market-six');
     const duplicateResults = await Promise.all([
       place('market-six','player-a','BACK',2.00,25,'concurrent-idempotency-0001'),
       place('market-six','player-a','BACK',2.00,25,'concurrent-idempotency-0001'),
     ]);
     assert.equal(duplicateResults[0].order.id,duplicateResults[1].order.id);
-    assert.equal(await balance('wallet-system-escrow'),'2500');
+    assert.equal(BigInt(await balance('wallet-system-escrow')),escrowBeforeConcurrent+2500n);
     assert.equal((await pool.query(
       "SELECT count(*)::int AS count FROM public.exchange_orders WHERE market_id='market-six'",
     )).rows[0].count,1);
@@ -200,7 +201,7 @@ test('hybrid exchange PostgreSQL migration: matching, paise escrow, price improv
       ['market-eight','VOID','owner','settle-void-0001'],
     );
     assert.equal(voidSettlement.rows[0].result.matched,1);
-    assert.equal(await balance('wallet-system-escrow'),'2500');
+    assert.equal(BigInt(await balance('wallet-system-escrow')),escrowBeforeConcurrent+2500n);
     assert.equal((await pool.query(
       "SELECT status FROM public.exchange_matches WHERE market_id='market-eight'",
     )).rows[0].status,'VOID');
