@@ -45,6 +45,23 @@ export function broadcastCricketLiveScores(rows: Array<Record<string, any>>): nu
 
 interface AliveWebSocket extends WebSocket {
   isAlive?: boolean;
+  subscribedMarketId?: string;
+}
+
+/** Broadcast sequenced exchange events to clients subscribed to this market. */
+export function broadcastExchangeEvent(marketId: string, payload: Record<string, unknown>): number {
+  const wss = activeRealtimeWss;
+  if (!wss || wss.clients.size === 0 || !marketId) return 0;
+  const message = JSON.stringify({ ...payload, marketId });
+  let delivered = 0;
+  for (const client of wss.clients) {
+    const socket = client as AliveWebSocket;
+    if (socket.subscribedMarketId === marketId && socket.readyState === WebSocket.OPEN) {
+      socket.send(message);
+      delivered += 1;
+    }
+  }
+  return delivered;
 }
 
 export function attachRealtimeWebSocketServer(
@@ -107,7 +124,12 @@ export function attachRealtimeWebSocketServer(
       }
       try {
         const message = JSON.parse(text);
-        if (message?.type === 'subscribe' && message.game === 'cricket') {
+        if (message?.type === 'exchange:subscribe' && typeof message.marketId === 'string' && message.marketId.length > 0 && message.marketId.length <= 200) {
+          ws.subscribedMarketId = message.marketId;
+          if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'exchange:subscribed', marketId: message.marketId, serverTime: Date.now() }));
+        } else if (message?.type === 'exchange:unsubscribe') {
+          ws.subscribedMarketId = undefined;
+        } else if (message?.type === 'subscribe' && message.game === 'cricket') {
           (ws as AliveWebSocket & { subscribedGame?: string }).subscribedGame = 'cricket';
           if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'cricket:subscribed', serverTime: Date.now() }));
         } else if (message?.type === 'subscribe' && ['aviator', 'roulette', 'dice', 'dragon_tiger', 'andar_bahar'].includes(message.game)) {
