@@ -289,7 +289,7 @@ async function autoPublishPlayerWindowFixtures(): Promise<void> {
     if (!teamA || !teamB || teamA.toLowerCase() === teamB.toLowerCase()) continue;
     const date = String(fixture.match_date || '');
     const rawTime = String(fixture.start_time || '').trim();
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || !rawTime) continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !rawTime) continue;
     const startsAt = /T/.test(rawTime)
       ? Date.parse(rawTime)
       : Date.parse(`${date}T${rawTime.slice(0,8)}+05:30`);
@@ -305,6 +305,7 @@ async function autoPublishPlayerWindowFixtures(): Promise<void> {
       team_a_squad: [], team_b_squad: [], team_a_players: [], team_b_players: [],
       status: 'SCHEDULED', current_innings: 1, runs: 0, wickets: 0, legal_balls: 0,
       extras: 0, target: null, batting_team: null, bowling_team: null, innings_scores: [],
+      created_by: 'system:cricket-api', updated_by: 'system:cricket-api',
     };
     rows.push(row);
   }
