@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { test } from 'node:test';
+
+const migration = await readFile(resolve(process.cwd(), 'supabase/migrations/20261220150000_cricket_provider_only_fixtures.sql'), 'utf8');
+const routes = await readFile(resolve(process.cwd(), 'backend/src/cricket/cricket.routes.ts'), 'utf8');
+
+test('cleanup removes seeded/manual fixtures and preserves API provider fixtures', () => {
+  assert.match(migration, /DELETE FROM public\.cricket_fixtures[\s\S]*source_name IS DISTINCT FROM 'blacff07\/cricket-api'/);
+});
+
+test('admin fixture endpoints only read API-imported scheduled fixtures', () => {
+  assert.ok(routes.includes('source_name=eq.blacff07%2Fcricket-api'));
+  assert.ok(!routes.includes('format=neq.TEST'));
+  assert.ok(!routes.includes("String(row.format || '').toUpperCase() !== 'TEST'"));
+});
+
+test('admin feed preserves Test and unfamiliar provider formats for display', () => {
+  assert.ok(routes.includes("return 'TEST'"));
+  assert.ok(routes.includes('return raw || null'));
+  assert.ok(!routes.includes('format || /\\bTEST\\b/i'));
+});
