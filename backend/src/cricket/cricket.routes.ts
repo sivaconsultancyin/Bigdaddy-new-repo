@@ -336,7 +336,7 @@ async function autoPublishPlayerWindowFixtures(): Promise<void> {
   const rows: any[] = [];
   for (const fixture of fixtures || []) {
     const format = cricketFeedFormat(fixture.format, fixture.tournament);
-    if (!['T20','ODI','LEAGUE'].includes(String(format))) continue;
+    if (!format) continue;
     const teamA = String(fixture.team_a || '').trim();
     const teamB = String(fixture.team_b || '').trim();
     if (!teamA || !teamB || teamA.toLowerCase() === teamB.toLowerCase()) continue;
@@ -354,7 +354,8 @@ async function autoPublishPlayerWindowFixtures(): Promise<void> {
       tournament: String(fixture.tournament || 'Cricket').slice(0,120), format,
       match_category: ['DOMESTIC','LEAGUE'].includes(String(fixture.category || '').toUpperCase()) ? 'DOMESTIC' : 'INTERNATIONAL',
       team_a: teamA, team_b: teamB, venue: String(fixture.venue || 'To be confirmed').slice(0,160),
-      match_date: date, start_time: rawTime, overs_limit: format === 'ODI' ? 50 : 20,
+      match_date: date, start_time: rawTime,
+      overs_limit: format === 'ODI' ? 50 : format === 'T20' ? 20 : format === 'LEAGUE' ? 20 : 0,
       team_a_squad: [], team_b_squad: [], team_a_players: [], team_b_players: [],
       status: 'SCHEDULED', current_innings: 1, runs: 0, wickets: 0, legal_balls: 0,
       extras: 0, target: null, batting_team: null, bowling_team: null, innings_scores: [],
