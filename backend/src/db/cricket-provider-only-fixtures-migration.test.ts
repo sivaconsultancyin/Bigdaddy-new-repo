@@ -62,3 +62,11 @@ test('player feed is auto-published only within the next 24 hours while admin se
   assert.ok(!adminUi.includes('Create Selected Match'));
   assert.ok(!adminUi.includes('createCricketMatchFromFeed'));
 });
+
+
+test('Cricket Admin no longer requires manual fixture selection and refreshes its full API feed', () => {
+  assert.ok(!adminUi.includes('createCricketMatchFromFeed'));
+  assert.ok(!adminUi.includes('selectedFeedKey'));
+  assert.ok(adminUi.includes('All API Upcoming Matches'));
+  assert.ok(adminUi.includes('window.setInterval(()=>{void refresh()'));
+});
