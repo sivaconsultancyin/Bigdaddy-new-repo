@@ -39,6 +39,16 @@ async function supabaseRequest<T>(method: 'GET'|'POST'|'PATCH', path: string, bo
   return data as T;
 }
 
+async function supabaseRequestAll<T>(path: string, pageSize = 1000, maxRows = 100000): Promise<T[]> {
+  const rows: T[] = [];
+  for (let offset = 0; offset < maxRows; offset += pageSize) {
+    const page = await supabaseRequest<T[]>('GET', `${path}&limit=${pageSize}&offset=${offset}`);
+    rows.push(...(page || []));
+    if (!page || page.length < pageSize) return rows;
+  }
+  throw new Error('EXCHANGE_ORDER_BOOK_RESULT_LIMIT_EXCEEDED');
+}
+
 function decimalInput(value: unknown, max: string, min: string): string | null {
   const raw = String(value ?? '').trim();
   if (!/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(raw)) return null;
@@ -141,8 +151,8 @@ exchangeRouter.get('/markets/:marketId/book', authenticateJWT, async (req, res) 
     const marketId = encodeURIComponent(String(req.params.marketId));
     const [marketRows, orders, matches] = await Promise.all([
       supabaseRequest<any[]>('GET', `exchange_markets?select=id,sport,event_id,market_type,selection_a,selection_b,status,enabled,event_status,sequence,fair_probability_a,fair_odds_a,fair_odds_b,fair_odds_updated_at,score_snapshot&id=eq.${marketId}&limit=1`),
-      supabaseRequest<any[]>('GET', `exchange_orders?select=id,selection,side,odds,remaining_stake,sequence,status,liquidity_source&market_id=eq.${marketId}&status=in.(OPEN,PARTIAL)&order=sequence.asc&limit=2000`),
-      supabaseRequest<any[]>('GET', `exchange_matches?select=stake&market_id=eq.${marketId}&limit=5000`),
+      supabaseRequestAll<any>(`exchange_orders?select=id,selection,side,odds,remaining_stake,sequence,status,liquidity_source&market_id=eq.${marketId}&status=in.(OPEN,PARTIAL)&order=sequence.asc`),
+      supabaseRequestAll<any>(`exchange_matches?select=stake&market_id=eq.${marketId}&order=sequence.asc`),
     ]);
     const market = marketRows?.[0];
     if (!market) return res.status(404).json({ error: 'EXCHANGE_MARKET_NOT_FOUND' });
