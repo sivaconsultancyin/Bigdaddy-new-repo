@@ -14,6 +14,7 @@ test('cleanup removes seeded/manual fixtures and preserves API provider fixtures
 test('admin fixture endpoints only read API-imported scheduled fixtures', () => {
   assert.ok(routes.includes('source_name=eq.blacff07%2Fcricket-api'));
   assert.ok(!routes.includes('format=neq.TEST'));
+  assert.ok(routes.includes("!['T20','ODI','LEAGUE'].includes(format)"));
   assert.ok(!routes.includes("String(row.format || '').toUpperCase() !== 'TEST'"));
 });
 
