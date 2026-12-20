@@ -7,6 +7,7 @@ import { UserRole } from '../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../shared/src/constants';
 import { backendWalletService } from '../services/wallet.service';
 import { DEFAULT_MARKET_MARGIN_BPS, calculateScoreDrivenWinProbability, priceFancyMarket, priceStandardMarket, scoreDrivenFairOdds } from './odds-engine';
+import { isProviderScoreLive } from './provider-live-status';
 
 export const cricketRouter = Router();
 
@@ -177,11 +178,14 @@ cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, Us
     const today = indiaDateKey();
     const [fixtures, liveRows, existingRows] = await Promise.all([
       supabaseRequest<any[]>('GET', `cricket_fixtures?select=fixture_key,tournament,category,format,team_a,team_b,match_date,start_time,venue,status&source_name=eq.blacff07%2Fcricket-api&match_date=gte.${today}&status=eq.SCHEDULED&order=match_date.asc,start_time.asc&limit=1000`),
-      supabaseRequest<any[]>('GET', 'cricket_provider_live_scores?select=external_match_id,tournament,format,team_a,team_b,match_date,venue,status,score_text,overs,batting_team,bowling_team,runs,wickets,legal_balls,current_innings,target,last_synced_at&status=eq.LIVE&order=last_synced_at.desc&limit=100'),
+      supabaseRequest<any[]>('GET', 'cricket_provider_live_scores?select=external_match_id,tournament,format,team_a,team_b,match_date,venue,status,score_text,overs,batting_team,bowling_team,runs,wickets,legal_balls,current_innings,target,last_synced_at&status=in.(LIVE,IN_PROGRESS,INNINGS_BREAK,UNKNOWN)&order=last_synced_at.desc&limit=200'),
       supabaseRequest<any[]>('GET', 'cricket_matches?select=id&limit=1000'),
     ]);
     const createdIds = new Set((existingRows || []).map((row:any) => String(row.id)));
-    const liveByKey = new Map<string, any>((liveRows || []).map((row:any) => [`blacff07-${row.external_match_id}`, row] as const));
+    // Some provider feeds keep status UNKNOWN even while the score is actively advancing.
+    // Only promote those rows when there is score evidence and a fresh provider sync.
+    const activeLiveRows = (liveRows || []).filter((row:any) => isProviderScoreLive(row));
+    const liveByKey = new Map<string, any>(activeLiveRows.map((row:any) => [`blacff07-${row.external_match_id}`, { ...row, status:'LIVE' }] as const));
     const output = new Map<string, any>();
     for (const fixture of fixtures || []) {
       const key = String(fixture.fixture_key || '');
@@ -197,7 +201,7 @@ cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, Us
         oversLimit:format==='ODI'?50:/^(T20|LEAGUE)$/.test(format)?20:null,
       });
     }
-    for (const live of liveRows || []) {
+    for (const live of activeLiveRows) {
       const key = `blacff07-${live.external_match_id}`;
       if (output.has(key)) continue;
       const format = cricketFeedFormat(live.format, live.tournament);
