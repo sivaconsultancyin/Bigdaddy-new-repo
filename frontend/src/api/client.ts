@@ -669,6 +669,13 @@ export class ApiClient {
     return this.request('/cricket/admin/login', { method:'POST', body:JSON.stringify(credentials) });
   }
 
+  public static async getBlacff07MatchScore(matchId:string) {
+    return this.request('/cricket/providers/blacff07/matches/' + encodeURIComponent(matchId) + '/score', { cache:'no-store' });
+  }
+  public static async getBlacff07MatchLiveScore(matchId:string) {
+    return this.request('/cricket/providers/blacff07/matches/' + encodeURIComponent(matchId) + '/score/live', { cache:'no-store' });
+  }
+
   public static async getCricketProviderLiveScores() {
     return this.request<{ matches: any[] }>('/cricket/provider-live-scores');
   }
