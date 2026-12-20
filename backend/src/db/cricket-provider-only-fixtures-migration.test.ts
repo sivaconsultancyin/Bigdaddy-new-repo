@@ -5,6 +5,7 @@ import { test } from 'node:test';
 
 const migration = await readFile(resolve(process.cwd(), 'supabase/migrations/20261220150000_cricket_provider_only_fixtures.sql'), 'utf8');
 const routes = await readFile(resolve(process.cwd(), 'backend/src/cricket/cricket.routes.ts'), 'utf8');
+const liveSync = await readFile(resolve(process.cwd(), 'backend/src/cricket/blacff07-live-score-sync.ts'), 'utf8');
 
 test('cleanup removes seeded/manual fixtures and preserves API provider fixtures', () => {
   assert.ok(migration.includes('DROP CONSTRAINT IF EXISTS cricket_fixtures_format_check'));
@@ -32,4 +33,6 @@ test('provider match ID is reused as BigDaddy match ID for every API-fed match',
   assert.ok(routes.includes("id, source_name:'blacff07/cricket-api', external_match_id:externalId"));
   assert.ok(routes.includes("const id = String(live.external_match_id)"));
   assert.ok(!routes.includes('feed-' + 'blacff07-'));
+  assert.ok(liveSync.includes('const matchId = String(row.external_match_id)'));
+  assert.ok(!liveSync.includes("'feed-blacff07-' + String(row.external_match_id)"));
 });
