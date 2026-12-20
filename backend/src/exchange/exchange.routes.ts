@@ -97,9 +97,10 @@ exchangeRouter.post('/markets', authenticateJWT, requireRole(UserRole.OWNER, Use
   const selectionA = String(req.body?.selectionA || '').trim();
   const selectionB = String(req.body?.selectionB || '').trim();
   const maxOrderStake = decimalInput(req.body?.maxOrderStake ?? '100000', '1000000000', '1');
+  const maxMarketLiability = decimalInput(req.body?.maxMarketLiability ?? '500000', '10000000000', '1');
   if (!['CRICKET','FOOTBALL'].includes(sport) || !eventId || eventId.length > 160 ||
       !marketType || marketType.length > 80 || !selectionA || !selectionB || selectionA === selectionB ||
-      selectionA.length > 120 || selectionB.length > 120 || !maxOrderStake) {
+      selectionA.length > 120 || selectionB.length > 120 || !maxOrderStake || !maxMarketLiability) {
     return res.status(400).json({ error: 'INVALID_EXCHANGE_MARKET' });
   }
   try {
