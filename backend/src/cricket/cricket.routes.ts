@@ -237,7 +237,7 @@ cricketRouter.post('/matches/from-feed', authenticateJWT, requireRole(UserRole.O
     if (!teamA || !teamB || teamA.toLowerCase()===teamB.toLowerCase()) return res.status(400).json({error:'CRICKET_FEED_TEAMS_INVALID'});
     const tournament = String(fixture?.tournament || live?.tournament || 'Cricket').slice(0,120);
     const format = cricketFeedFormat(fixture?.format || live?.format, tournament);
-    if (!format) return res.status(400).json({error:'CRICKET_TEST_MATCH_NOT_SUPPORTED'});
+    if (!format || !['T20','ODI','LEAGUE'].includes(format)) return res.status(400).json({error:'CRICKET_FORMAT_NOT_SUPPORTED_FOR_PLAYER_SCORING'});
     const matchDate = fixture?.match_date || live?.match_date || indiaDateKey();
     const isLive = String(live?.status || '').toUpperCase()==='LIVE';
     const batting = String(live?.batting_team || '').trim();
