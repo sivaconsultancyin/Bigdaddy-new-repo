@@ -278,6 +278,42 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
   return updates.length;
 }
 
+export interface CricketLiveScoreFanoutSinks {
+  broadcast: (rows: Row[]) => number | Promise<number>;
+  persist: (rows: Row[]) => Promise<void>;
+  syncPlayerMatches: (rows: Row[]) => Promise<number>;
+}
+
+/** Send the same normalized provider rows to UI and DB concurrently. */
+export async function fanOutCricketLiveScores(
+  rows: Row[],
+  sinks: CricketLiveScoreFanoutSinks = {
+    broadcast: broadcastCricketLiveScores,
+    persist: persistLiveScores,
+    syncPlayerMatches: syncCreatedPlayerMatchScores,
+  },
+): Promise<{ uiClientsReached: number; playerMatchesUpdated: number; failures: string[] }> {
+  const labels = ['ui_broadcast', 'provider_score_persistence', 'player_match_persistence'];
+  const results = await Promise.allSettled([
+    Promise.resolve().then(() => sinks.broadcast(rows)),
+    Promise.resolve().then(() => sinks.persist(rows)),
+    Promise.resolve().then(() => sinks.syncPlayerMatches(rows)),
+  ]);
+  const failures: string[] = [];
+  results.forEach((result, index) => {
+    if (result.status === 'rejected') {
+      const detail = result.reason instanceof Error ? result.reason.message : String(result.reason);
+      failures.push(labels[index] + ':' + detail);
+      console.error('[cricket-provider] fan-out sink failed', labels[index], detail);
+    }
+  });
+  return {
+    uiClientsReached: results[0].status === 'fulfilled' ? Number(results[0].value) || 0 : 0,
+    playerMatchesUpdated: results[2].status === 'fulfilled' ? Number(results[2].value) || 0 : 0,
+    failures,
+  };
+}
+
 export async function syncBlacff07LiveScores(): Promise<{ liveMatches: number; published: number; skipped: number; scorecardsAvailable: number }> {
   if (!getBlacff07Config().enabled) throw new Error('CRICKET_BLACFF07_PROVIDER_DISABLED');
   const payload = await requestBlacff07('live-matches') as any;
@@ -325,29 +361,20 @@ export async function syncBlacff07LiveScores(): Promise<{ liveMatches: number; p
   for (const row of normalized) uniqueById.set(row.external_match_id, row);
   const uniqueRows = [...uniqueById.values()];
   if (uniqueRows.length) {
-    // Deliver the current provider payload directly to connected Player UIs.
-    // This is a transient WebSocket event, not a retained in-memory score cache.
-    const uiClientsReached = broadcastCricketLiveScores(uniqueRows);
-    // Persist the same payload to durable Supabase tables independently of UI delivery.
-    const writes = await Promise.allSettled([
-      persistLiveScores(uniqueRows),
-      syncCreatedPlayerMatchScores(uniqueRows),
-    ]);
-    const failures = writes.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
-    if (failures.length) {
-      for (const failure of failures) {
-        console.error('[cricket-provider] score database persistence failed', failure.reason instanceof Error ? failure.reason.message : String(failure.reason));
-      }
-    } else {
-      console.info('[cricket-provider] score database persistence complete', {
+    // Fan out the exact same normalized response to UI and DB at the same time.
+    // A failure in one destination does not block delivery to the other destination.
+    const fanout = await fanOutCricketLiveScores(uniqueRows);
+    if (!fanout.failures.length) {
+      console.info('[cricket-provider] score fan-out complete', {
         providerRows: uniqueRows.length,
-        playerMatchesUpdated: (writes[1] as PromiseFulfilledResult<number>).value,
+        uiClientsReached: fanout.uiClientsReached,
+        playerMatchesUpdated: fanout.playerMatchesUpdated,
       });
     }
     await markStaleLiveScores().catch(error => {
       console.warn('[cricket-provider] stale score cleanup failed', error instanceof Error ? error.message : String(error));
     });
-    console.info('[cricket-provider] live score event delivered', { providerRows: uniqueRows.length, uiClientsReached });
+    console.info('[cricket-provider] live score event delivered', { providerRows: uniqueRows.length, uiClientsReached: fanout.uiClientsReached, persistenceFailures: fanout.failures.length });
   } else {
     void markStaleLiveScores().catch(error => {
       console.warn('[cricket-provider] stale score cleanup failed', error instanceof Error ? error.message : String(error));
