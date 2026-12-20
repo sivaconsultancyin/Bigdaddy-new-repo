@@ -10,9 +10,11 @@ const realtime = await readFile(resolve(process.cwd(), 'backend/src/services/rea
 const playerUi = await readFile(resolve(process.cwd(), 'frontend/src/components/player/CricketLiveScores.tsx'), 'utf8');
 const adminUi = await readFile(resolve(process.cwd(), 'frontend/src/components/owner/CricketAdminPanel.tsx'), 'utf8');
 
-test('cleanup removes seeded/manual fixtures and preserves API provider fixtures', () => {
+test('provider-only fixture migration preserves unrelated and historical fixture rows', () => {
   assert.ok(migration.includes('DROP CONSTRAINT IF EXISTS cricket_fixtures_format_check'));
-  assert.match(migration, /DELETE FROM public\.cricket_fixtures[\s\S]*source_name IS DISTINCT FROM 'blacff07\/cricket-api'/);
+  assert.ok(migration.includes('ADD COLUMN IF NOT EXISTS external_match_id TEXT'));
+  assert.ok(!/\\bDELETE\\s+FROM\\s+public\\.cricket_fixtures\\b/i.test(migration));
+  assert.ok(!/\\bTRUNCATE\\s+TABLE\\s+public\\.cricket_fixtures\\b/i.test(migration));
 });
 
 test('admin fixture endpoints only read API-imported scheduled fixtures', () => {
@@ -25,9 +27,8 @@ test('admin fixture endpoints only read API-imported scheduled fixtures', () => 
 test('admin feed preserves Test and unfamiliar provider formats for display', () => {
   assert.ok(routes.includes("return 'TEST'"));
   assert.ok(routes.includes('return raw || null'));
-  assert.ok(!routes.includes('format || /\\bTEST\\b/i'));
+  assert.ok(!routes.includes('format || /\\\\bTEST\\\\b/i'));
 });
-
 
 test('provider match ID is reused as BigDaddy match ID for every API-fed match', () => {
   assert.ok(migration.includes('ADD COLUMN IF NOT EXISTS external_match_id TEXT'));
@@ -40,7 +41,6 @@ test('provider match ID is reused as BigDaddy match ID for every API-fed match',
   assert.ok(!liveSync.includes("'feed-blacff07-' + String(row.external_match_id)"));
 });
 
-
 test('live score delivery goes from backend directly to player and admin UI using the exact API ID', () => {
   assert.ok(realtime.includes('matchId: String(row.external_match_id)'));
   assert.ok(!realtime.includes("'feed-blacff07-' + String(row.external_match_id)"));
@@ -49,7 +49,6 @@ test('live score delivery goes from backend directly to player and admin UI usin
   assert.ok(adminUi.includes("type:'subscribe',game:'cricket'"));
   assert.ok(adminUi.includes("String(s.matchId)===String(match.id)"));
 });
-
 
 test('player feed is auto-published only within the next 24 hours while admin sees the full API upcoming feed', () => {
   assert.ok(routes.includes('async function autoPublishPlayerWindowFixtures'));
@@ -63,14 +62,12 @@ test('player feed is auto-published only within the next 24 hours while admin se
   assert.ok(!adminUi.includes('createCricketMatchFromFeed'));
 });
 
-
 test('Cricket Admin no longer requires manual fixture selection and refreshes its full API feed', () => {
   assert.ok(!adminUi.includes('createCricketMatchFromFeed'));
   assert.ok(!adminUi.includes('selectedFeedKey'));
   assert.ok(adminUi.includes('All API Upcoming Matches'));
   assert.ok(adminUi.includes('window.setInterval(()=>{void refresh()'));
 });
-
 
 test('Player refreshes the 24-hour match catalog while live score updates remain WebSocket-driven', () => {
   assert.ok(playerUi.includes('window.setInterval(() => { void loadMatches(); }, 60000)'));
