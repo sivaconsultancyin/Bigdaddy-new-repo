@@ -547,25 +547,25 @@ cricketRouter.post('/matches/:matchId/settle', authenticateJWT, requireRole(User
   const marketType=String(req.body?.marketType||'MATCH_ODDS').toUpperCase();
   if(!['A','B','VOID'].includes(outcome)||!['MATCH_ODDS','BOOKMAKER','TOSS','FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS'].includes(marketType))return res.status(400).json({error:'INVALID_CRICKET_BET_OUTCOME'});
   try{
-    let result:any;
+    // Settle pre-exchange legacy bets through the market-type adapter first.
+    // New Match Odds exchange orders are settled independently from their matched escrow.
+    const result=await supabaseRequest<any>('POST','rpc/cricket_settle_virtual_token_bets',{
+      p_match_id:String(req.params.matchId),p_market_type:marketType,p_outcome:outcome,p_actor_id:req.user!.id
+    });
     let exchangeSettlement=null;
     if(marketType==='MATCH_ODDS'){
       const exchangeMarkets=await supabaseRequest<any[]>('GET',
         `exchange_markets?select=id&sport=eq.CRICKET&event_id=eq.${encodeURIComponent(String(req.params.matchId))}&market_type=eq.MATCH_ODDS&limit=1`);
       const exchangeMarketId=exchangeMarkets?.[0]?.id;
-      if(!exchangeMarketId)return res.status(404).json({error:'EXCHANGE_MARKET_NOT_FOUND'});
-      exchangeSettlement=await supabaseRequest<any>('POST','rpc/exchange_settle_market',{
-        p_market_id:String(exchangeMarketId),p_outcome:outcome,p_actor_id:req.user!.id,
-        p_idempotency_key:`CRICKET_EXCHANGE_SETTLE_${String(req.params.matchId)}_${outcome}`
-      });
-      result=exchangeSettlement;
-      broadcastExchangeEvent(String(exchangeMarketId),{
-        type:'exchange:update',event:'MARKET_SETTLED',sequence:null,outcome,settlement:exchangeSettlement,serverTime:Date.now()
-      });
-    }else{
-      result=await supabaseRequest<any>('POST','rpc/cricket_settle_virtual_token_bets',{
-        p_match_id:String(req.params.matchId),p_market_type:marketType,p_outcome:outcome,p_actor_id:req.user!.id
-      });
+      if(exchangeMarketId){
+        exchangeSettlement=await supabaseRequest<any>('POST','rpc/exchange_settle_market',{
+          p_market_id:String(exchangeMarketId),p_outcome:outcome,p_actor_id:req.user!.id,
+          p_idempotency_key:`CRICKET_EXCHANGE_SETTLE_${String(req.params.matchId)}_${outcome}`
+        });
+        broadcastExchangeEvent(String(exchangeMarketId),{
+          type:'exchange:update',event:'MARKET_SETTLED',sequence:null,outcome,settlement:exchangeSettlement,serverTime:Date.now()
+        });
+      }
     }
     db.logAudit({actorId:req.user!.id,actorUsername:req.user!.username,actorRole:req.user!.role,
       action:'CRICKET_MARKET_BETS_SETTLED',targetType:'CRICKET_MATCH',targetId:String(req.params.matchId),details:{marketType,outcome,...result,exchangeSettlement}});
