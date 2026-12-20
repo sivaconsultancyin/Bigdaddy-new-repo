@@ -61,3 +61,14 @@ test('provider snapshot reconciliation removes stale API fixtures but leaves unr
   );
   assert.deepEqual(staleBlacff07FixtureKeys(['blacff07-1'], []), ['blacff07-1']);
 });
+
+
+test('preserves the exact provider match ID for BigDaddy match identity', () => {
+  const fixture = normalizeBlacff07Fixture({
+    id: 148030, match_date: '2026-12-19', match_format: 'TEST',
+    teams: ['England', 'South Africa'], title: 'England vs South Africa, Test',
+  });
+  assert.ok(fixture);
+  assert.equal(fixture.fixture_key, 'blacff07-148030');
+  assert.equal(fixture.fixture_key.slice('blacff07-'.length), '148030');
+});
