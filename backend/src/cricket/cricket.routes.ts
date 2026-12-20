@@ -316,7 +316,8 @@ async function autoPublishProviderLiveMatches(): Promise<void> {
       match_category: 'INTERNATIONAL', team_a: teamA, team_b: teamB,
       venue: String(live.venue || 'To be confirmed').slice(0,160),
       match_date: live.match_date || indiaDateKey(), start_time: null,
-      overs_limit: format === 'ODI' ? 50 : format === 'T20' || format === 'LEAGUE' ? 20 : null,
+      // 0 means no fixed limited-overs cap (Test/multi-day/unknown formats); the DB column is NOT NULL.
+      overs_limit: format === 'ODI' ? 50 : format === 'T20' || format === 'LEAGUE' ? 20 : 0,
       team_a_squad: [], team_b_squad: [], team_a_players: [], team_b_players: [],
       ...scorePatch, extras: 0, innings_scores: [],
       created_by: 'system:cricket-api', updated_by: 'system:cricket-api',
