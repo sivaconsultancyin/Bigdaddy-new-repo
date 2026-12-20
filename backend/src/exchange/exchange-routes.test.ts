@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { test } from 'node:test';
+
+const route = await readFile(resolve(process.cwd(), 'backend/src/exchange/exchange.routes.ts'), 'utf8');
+const cricket = await readFile(resolve(process.cwd(), 'backend/src/cricket/cricket.routes.ts'), 'utf8');
+const playerUi = await readFile(resolve(process.cwd(), 'frontend/src/components/player/CricketVirtualTokenBetting.tsx'), 'utf8');
+const ownerUi = await readFile(resolve(process.cwd(), 'frontend/src/components/owner/ExchangeControlPanel.tsx'), 'utf8');
+const ownerPage = await readFile(resolve(process.cwd(), 'frontend/src/pages/OwnerDashboard.tsx'), 'utf8');
+const server = await readFile(resolve(process.cwd(), 'server.ts'), 'utf8');
+const realtime = await readFile(resolve(process.cwd(), 'backend/src/services/realtime-ws.service.ts'), 'utf8');
+
+test('API converts rupee inputs to integer paise and returns paise values as rupees', () => {
+  assert.ok(route.includes('function toPaise(value: string): bigint { return BigInt(value); }'));
+  assert.ok(route.includes('function rupeesToPaise(value: string): string'));
+  assert.ok(route.includes('p_stake: stake'));
+  assert.ok(route.includes('matched_stake:fromPaise(toPaise(String(order.matched_stake)))'));
+});
+
+test('order book exposes opposite-side executable quotes and price-time order levels', () => {
+  assert.ok(route.includes("exchangeRouter.get('/markets/:marketId/book'"));
+  assert.ok(route.includes('bestBack: lay[0] || null, bestLay: back[0] || null'));
+  assert.ok(route.includes('supabaseRequestAll<any>('));
+  assert.ok(route.includes('offset=${offset}'));
+  assert.ok(route.includes('EXCHANGE_ORDER_BOOK_RESULT_LIMIT_EXCEEDED'));
+  assert.ok(route.includes(".filter(x => x.side === 'LAY')\n        .sort((a,b) => Number(b.odds)-Number(a.odds))"));
+  assert.ok(route.includes('exchange_events?select=sequence,event_type,payload,created_at'));
+  assert.ok(route.includes('select=status&id=eq.'));
+  assert.ok(!route.includes('select=status,outcome&id=eq.'));
+  assert.ok(route.includes('payload:publicExchangePayload(event.payload)'));
+});
+
+test('exchange order, cancel, provider, and settlement routes are authenticated and idempotent', () => {
+  assert.ok(route.includes("exchangeRouter.post('/markets/:marketId/orders'"));
+  assert.ok(route.includes('rpc/exchange_place_order'));
+  assert.ok(route.includes('Idempotency-Key'));
+  assert.ok(route.includes("exchangeRouter.delete('/orders/:orderId'"));
+  assert.ok(route.includes('rpc/exchange_cancel_order'));
+  assert.ok(route.includes('rpc/exchange_upsert_provider'));
+  assert.ok(route.includes('rpc/exchange_upsert_provider_limit'));
+  assert.ok(route.includes('rpc/exchange_settle_market'));
+  assert.ok(route.includes('EXCHANGE_EVENT_CLOSED'));
+});
+
+test('Cricket Match Odds uses the exchange while legacy non-Match-Odds markets remain intact', () => {
+  assert.ok(cricket.includes('rpc/exchange_configure_market'));
+  assert.ok(cricket.includes('rpc/exchange_update_fair_odds'));
+  assert.ok(cricket.includes('rpc/exchange_settle_market'));
+  assert.ok(cricket.includes('MATCH_ODDS_USE_HYBRID_EXCHANGE_ENGINE'));
+  assert.ok(playerUi.includes('/exchange/markets?sport=CRICKET&eventId='));
+  assert.ok(playerUi.includes("type:'exchange:subscribe'"));
+  assert.ok(playerUi.includes('Limit Odds'));
+  assert.ok(playerUi.includes('Cancel unmatched'));
+  assert.ok(playerUi.includes('matched_odds'));
+  assert.ok(playerUi.includes('Place Exchange Order'));
+  assert.ok(playerUi.includes('backA:quote(a?.bestBack?.odds)'));
+  assert.ok(!playerUi.includes('const fallback=(v:number)=>Number.isFinite(v)&&v>=1.01?v:2;'));
+  assert.ok(!playerUi.includes('fallback(fairA)'));
+  assert.ok(!playerUi.includes('fallback(fairB)'));
+  assert.ok(cricket.includes("p_market_type:marketType,p_outcome:outcome,p_actor_id:req.user!.id"));
+  assert.ok(cricket.includes('rpc/cricket_settle_virtual_token_bets'));
+  assert.ok(cricket.includes('rpc/exchange_settle_market'));
+  assert.ok(cricket.includes('exchangeSettlement'));
+});
+
+test('Owner dashboard exposes provider approval, market limits, and monitoring', () => {
+  assert.ok(ownerPage.includes('<ExchangeControlPanel users={users} />'));
+  assert.ok(ownerUi.includes('/exchange/providers'));
+  assert.ok(ownerUi.includes('/markets/'));
+  assert.ok(ownerUi.includes('Save / Approve Provider'));
+  assert.ok(ownerUi.includes('Save Market Limit'));
+});
+
+test('server mounts exchange API and WebSocket broadcasts market-scoped events', () => {
+  assert.ok(server.includes("app.use('/api/exchange', exchangeRouter)"));
+  assert.ok(realtime.includes('broadcastExchangeEvent'));
+  assert.ok(realtime.includes("message?.type === 'exchange:subscribe'"));
+});

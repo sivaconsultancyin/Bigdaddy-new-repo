@@ -19,6 +19,7 @@ import { isExpectedValidationProbe, isLoginPath } from './backend/src/services/r
 import { postgresStore } from './backend/src/db/postgres';
 import { attachRealtimeWebSocketServer } from './backend/src/services/realtime-ws.service';
 import { cricketRouter } from './backend/src/cricket/cricket.routes';
+import { exchangeRouter } from './backend/src/exchange/exchange.routes';
 import { footballRouter } from './backend/src/football/football.routes';
 import { blacff07CricketRouter } from './backend/src/cricket/blacff07-cricket.routes';
 import { getBlacff07Config } from './backend/src/cricket/blacff07-cricket-provider';
@@ -167,6 +168,7 @@ async function startServer() {
     auditRouter,
     healthMonitorRouter,
     cricketRouter,
+    exchangeRouter,
     blacff07CricketRouter,
     footballRouter,
     ...getBackendGameRouters(),
@@ -357,6 +359,7 @@ async function startServer() {
   app.use('/api/games', gameRouter);
   app.use('/api/audit', auditRouter);
   app.use('/api/cricket', cricketRouter);
+  app.use('/api/exchange', exchangeRouter);
   app.use('/api/cricket/providers/blacff07', blacff07CricketRouter);
   app.use('/api/football', footballRouter);
 

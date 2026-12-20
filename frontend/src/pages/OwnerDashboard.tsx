@@ -13,6 +13,7 @@ import {
 import { CreateUserModal } from '../components/common/CreateUserModal';
 import { ApiHealthPanel } from '../components/owner/ApiHealthPanel';
 import { ReferralPoolPanel } from '../components/owner/ReferralPoolPanel';
+import { ExchangeControlPanel } from '../components/owner/ExchangeControlPanel';
 import { AllocatePoolModal } from '../components/common/AllocatePoolModal';
 import {
   Crown,
@@ -223,6 +224,8 @@ export const OwnerDashboard: React.FC = () => {
           {engineSwitchLoading && <p className="text-amber-300">Saving engine selection…</p>}
         </div>
       </section>
+
+      <ExchangeControlPanel users={users} />
 
       {/* Quick Action Buttons */}
       <div className="grid grid-cols-2 gap-2">
