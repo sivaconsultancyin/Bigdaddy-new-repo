@@ -54,7 +54,7 @@ export function validateExchangeOrder(input: Omit<ExchangeOrder, 'remainingStake
 }
 
 function liability(stake: number, odds: number): number {
-  return money(cents(stake) * (cents(odds) - 100) / 100);
+  return Math.round(cents(stake) * (cents(odds) - 100) / 100) / 100;
 }
 
 function canCross(back: ExchangeOrder, lay: ExchangeOrder): boolean {
