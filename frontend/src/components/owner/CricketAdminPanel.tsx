@@ -5,7 +5,7 @@ import {CricketVirtualTokenAdmin} from './CricketVirtualTokenAdmin';
 
 type Match={id:string;tournament:string;format:'T20'|'ODI'|'LEAGUE';matchCategory:'INTERNATIONAL'|'DOMESTIC';teamA:string;teamB:string;venue?:string;matchDate:string;startTime:string;oversLimit:number;status:string;currentInnings:number;runs:number;wickets:number;legalBalls:number;extras:number;battingTeam?:string|null;bowlingTeam?:string|null;result?:string|null;tossWinner?:string|null;tossDecision?:'BAT'|'BOWL'|null};
 type Tab='create'|'upcoming'|'live'|'market';
-type FeedMatch={fixtureKey:string;tournament:string;format:'T20'|'ODI'|'LEAGUE';matchCategory:'INTERNATIONAL'|'DOMESTIC';teamA:string;teamB:string;venue?:string;matchDate:string;startTime?:string|null;status:string;scoreText?:string|null;overs?:string|null;battingTeam?:string|null;created:boolean;matchId?:string|null;oversLimit:number};
+type FeedMatch={fixtureKey:string;tournament:string;format:'T20'|'ODI'|'LEAGUE';matchCategory:'INTERNATIONAL'|'DOMESTIC';teamA:string;teamB:string;venue?:string;matchDate:string;startTime?:string|null;status:string;scoreText?:string|null;overs?:string|null;battingTeam?:string|null;updatedAt?:string|null;created:boolean;matchId?:string|null;oversLimit:number};
 const input='w-full rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 outline-none focus:border-amber-500';
 const primary='rounded-xl bg-amber-500 px-3 py-2 text-xs font-black text-zinc-950 disabled:opacity-50';
 const statusOf=(v:string)=>String(v||'').toUpperCase().replace(/[\s-]+/g,'_');
@@ -45,6 +45,7 @@ export const CricketAdminPanel:React.FC=()=>{
       <div className="mt-1 text-xs font-bold text-white">{m.teamA} <span className="px-1 text-zinc-500">vs</span> {m.teamB}</div>
       <div className="mt-1 grid grid-cols-2 gap-x-2 gap-y-1 text-[10px] text-zinc-300"><span className="flex items-center gap-1"><CalendarDays className="h-3 w-3 text-zinc-500"/>{dateLabel(m.matchDate)}</span><span className="flex items-center gap-1"><span className="text-zinc-500">◷</span>{m.startTime?String(m.startTime).slice(0,5)+' IST':'Start time TBC'}</span><span>{m.format} · {m.oversLimit} overs</span><span>{m.matchCategory==='INTERNATIONAL'?'International':'Domestic / League'}</span></div>
       {m.venue&&<p className="mt-1 truncate text-[10px] text-zinc-500">Venue: {m.venue}</p>}
+      {(m.updatedAt||m.status==='LIVE')&&<p className="mt-1 text-[9px] text-zinc-500">Score feed updated: {m.updatedAt?new Date(m.updatedAt).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit'})+' IST':'Waiting for first score update'}</p>}
       {m.scoreText&&<div className="mt-2 flex items-center justify-between rounded-lg bg-zinc-950 px-2 py-1.5"><span className="text-[9px] font-bold uppercase tracking-wide text-emerald-300">Live score</span><p className="font-mono text-xs font-black text-amber-300">{m.scoreText}{m.overs?' · '+m.overs+' Ov':''}</p></div>}
       {m.created&&<p className="mt-1 text-[10px] font-bold text-emerald-400">Already created · Player Login‌లో ఉంది</p>}
     </button>)}</div>}
