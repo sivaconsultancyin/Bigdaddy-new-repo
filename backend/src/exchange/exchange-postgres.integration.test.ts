@@ -140,6 +140,71 @@ test('hybrid exchange PostgreSQL migration: matching, paise escrow, price improv
     assert.equal(market.rows[0].status,'SUSPENDED');
     assert.equal(market.rows[0].enabled,false);
 
+    // Concurrent duplicate requests must reserve once and return the same durable order.
+    await createMarket('market-six');
+    const duplicateResults = await Promise.all([
+      place('market-six','player-a','BACK',2.00,25,'concurrent-idempotency-0001'),
+      place('market-six','player-a','BACK',2.00,25,'concurrent-idempotency-0001'),
+    ]);
+    assert.equal(duplicateResults[0].order.id,duplicateResults[1].order.id);
+    assert.equal(await balance('wallet-system-escrow'),'2500');
+    assert.equal((await pool.query(
+      "SELECT count(*)::int AS count FROM public.exchange_orders WHERE market_id='market-six'",
+    )).rows[0].count,1);
+
+    // Concurrent opposing orders serialize on the market row and produce exactly one fill per pair.
+    await createMarket('market-seven');
+    const concurrentOrders = await Promise.all([
+      ...Array.from({length:6},(_,i)=>place('market-seven','player-a','BACK',2.00,10,`concurrent-back-000${i}`)),
+      ...Array.from({length:6},(_,i)=>place('market-seven','player-b','LAY',2.00,10,`concurrent-lay-000${i}`)),
+    ]);
+    const concurrentMatches = await pool.query(
+      "SELECT count(*)::int AS count, COALESCE(sum(stake),0)::text AS stake FROM public.exchange_matches WHERE market_id='market-seven'",
+    );
+    assert.equal(concurrentMatches.rows[0].count,6);
+    assert.equal(concurrentMatches.rows[0].stake,'6000');
+    assert.equal(concurrentOrders.length,12);
+
+    // A fresh connection sees the same orders, matches, and event cursor (restart/reconnect durability).
+    const restartedPool = new Pool({ connectionString: databaseUrl, max: 2 });
+    try {
+      const recovered = await restartedPool.query(
+        "SELECT m.sequence, (SELECT count(*)::int FROM public.exchange_orders o WHERE o.market_id=m.id) AS orders, (SELECT count(*)::int FROM public.exchange_matches x WHERE x.market_id=m.id) AS matches FROM public.exchange_markets m WHERE m.id='market-seven'",
+      );
+      assert.equal(recovered.rows[0].orders,12);
+      assert.equal(recovered.rows[0].matches,6);
+      assert.ok(Number(recovered.rows[0].sequence)>=12);
+    } finally {
+      await restartedPool.end();
+    }
+
+    // Concurrent retries of the same settlement key must settle once and return duplicate on retry.
+    const concurrentSettlement = await Promise.all([
+      pool.query('SELECT public.exchange_settle_market($1,$2,$3,$4) AS result',
+        ['market-seven','A','owner','settle-concurrent-0001']),
+      pool.query('SELECT public.exchange_settle_market($1,$2,$3,$4) AS result',
+        ['market-seven','A','owner','settle-concurrent-0001']),
+    ]);
+    assert.equal(concurrentSettlement.filter(x=>x.rows[0].result.duplicate===false).length,1);
+    assert.equal(concurrentSettlement.filter(x=>x.rows[0].result.duplicate===true).length,1);
+    assert.equal((await pool.query(
+      "SELECT count(*)::int AS count FROM public.exchange_settlements WHERE market_id='market-seven'",
+    )).rows[0].count,1);
+
+    // VOID refunds both sides' matched reserves and leaves the shared escrow balanced.
+    await createMarket('market-eight');
+    await place('market-eight','player-a','BACK',2.00,20,'void-back-0001');
+    await place('market-eight','player-b','LAY',2.00,20,'void-lay-0001');
+    const voidSettlement = await pool.query(
+      'SELECT public.exchange_settle_market($1,$2,$3,$4) AS result',
+      ['market-eight','VOID','owner','settle-void-0001'],
+    );
+    assert.equal(voidSettlement.rows[0].result.matched,1);
+    assert.equal(await balance('wallet-system-escrow'),'2500');
+    assert.equal((await pool.query(
+      "SELECT status FROM public.exchange_matches WHERE market_id='market-eight'",
+    )).rows[0].status,'VOID');
+
     // The database schema has no synthetic market outcome field; settlement state is stored on the market.
     const schema = await pool.query(
       `SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='exchange_markets' AND column_name='outcome'`,
