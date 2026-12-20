@@ -20,7 +20,7 @@ export function isProviderScoreLive(
   now = Date.now(),
   freshnessMs = 30 * 60 * 1000,
 ): boolean {
-  const status = String(row.status || '').trim().toUpperCase().replace(/[\\s-]+/g, '_');
+  const status = String(row.status || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
   if (ACTIVE_STATUSES.has(status)) return true;
   if (TERMINAL_STATUSES.has(status) || status !== 'UNKNOWN') return false;
 
@@ -30,7 +30,7 @@ export function isProviderScoreLive(
 
   const hasNumericScore = [row.runs, row.wickets, row.legal_balls]
     .some(value => value !== null && value !== undefined && Number.isFinite(Number(value)) && Number(value) > 0);
-  const hasScoreText = /\\b\\d+\\s*\\/\\s*\\d+\\b/.test(String(row.score_text || ''));
-  const hasOvers = /\\b\\d+\\.\\d+\\b/.test(String(row.overs || ''));
+  const hasScoreText = /\b\d+\s*\/\s*\d+\b/.test(String(row.score_text || ''));
+  const hasOvers = /\b\d+\.\d+\b/.test(String(row.overs || ''));
   return hasNumericScore || hasScoreText || hasOvers;
 }
