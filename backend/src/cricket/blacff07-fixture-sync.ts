@@ -19,7 +19,7 @@ function toDate(value: unknown): string | null {
   const parsed = new Date(raw);
   if (!Number.isNaN(parsed.getTime())) return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(parsed);
   const named = raw.match(/^(\d{1,2})\s+([A-Za-z]{3,})\s+(\d{4})$/);
-  if (named) { const d = new Date(\`${named[2]} ${named[1]}, ${named[3]} 00:00:00 UTC\`); if (!Number.isNaN(d.getTime())) return d.toISOString().slice(0,10); }
+  if (named) { const d = new Date(named[2] + ' ' + named[1] + ', ' + named[3] + ' 00:00:00 UTC'); if (!Number.isNaN(d.getTime())) return d.toISOString().slice(0,10); }
   return null;
 }
 function toTime(value: unknown): string | null {
