@@ -280,6 +280,7 @@ async function autoPublishPlayerWindowFixtures(): Promise<void> {
     .format(new Date(end));
   const fixtures = await supabaseRequest<any[]>('GET',
     `cricket_fixtures?select=*&source_name=eq.blacff07%2Fcricket-api&status=eq.SCHEDULED&match_date=gte.${today}&match_date=lte.${tomorrow}&order=match_date.asc,start_time.asc&limit=1000`);
+  const rows: any[] = [];
   for (const fixture of fixtures || []) {
     const format = cricketFeedFormat(fixture.format, fixture.tournament);
     if (!['T20','ODI','LEAGUE'].includes(String(format))) continue;
@@ -305,7 +306,10 @@ async function autoPublishPlayerWindowFixtures(): Promise<void> {
       status: 'SCHEDULED', current_innings: 1, runs: 0, wickets: 0, legal_balls: 0,
       extras: 0, target: null, batting_team: null, bowling_team: null, innings_scores: [],
     };
-    await supabaseRequest<any[]>('POST', 'cricket_matches?on_conflict=id', row,
+    rows.push(row);
+  }
+  if (rows.length) {
+    await supabaseRequest<any[]>('POST', 'cricket_matches?on_conflict=id', rows,
       'resolution=ignore-duplicates,return=minimal');
   }
 }
