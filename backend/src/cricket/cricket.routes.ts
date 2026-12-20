@@ -202,7 +202,7 @@ cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, Us
       if (output.has(key)) continue;
       const format = cricketFeedFormat(live.format, live.tournament);
       if (!format) continue;
-      const id = `feed-${key}`;
+      const id = String(live.external_match_id);
       output.set(key, {
         fixtureKey:key, tournament:live.tournament || 'Cricket', format, matchCategory:'INTERNATIONAL',
         teamA:live.team_a, teamB:live.team_b, venue:live.venue || 'To be confirmed',
