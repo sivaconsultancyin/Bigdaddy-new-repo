@@ -41,9 +41,9 @@ export function normalizeBlacff07Fixture(row: AnyRecord): AnyRecord | null {
   if (!id || !matchDate || !teamA || !teamB || teamA.toUpperCase()==='TBC' || teamB.toUpperCase()==='TBC') return null;
   // Preserve provider-supplied formats instead of maintaining a limited-overs allowlist.
   // This includes Tests, First-Class/Four-Day, List A, T10, franchise leagues and future formats.
-  const format = rawFormat
-    ? rawFormat.replace(/[^A-Z0-9_]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 40)
-    : 'OTHER';
+  if (!rawFormat) return null;
+  const format = rawFormat.includes('LEAGUE') || rawFormat.includes('DOMESTIC') ? 'LEAGUE'
+    : rawFormat.replace(/[^A-Z0-9_]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
   const statusRaw = String(row.status ?? '').toUpperCase();
   const status = statusRaw.includes('LIVE') || statusRaw.includes('IN PROGRESS') ? 'LIVE'
     : statusRaw.includes('COMPLETED') || statusRaw.includes('RESULT') || statusRaw.includes('FINISHED') ? 'COMPLETED'
