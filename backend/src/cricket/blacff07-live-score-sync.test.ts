@@ -63,7 +63,7 @@ test('accepts Test and other cricket formats in the live provider feed', () => {
       id: `format-${index}`, status: 'Live', match_format: format, teams: ['England', 'South Africa'],
     }, { data: { current_score: '88/2' } });
     assert.ok(result, `expected ${format} fixture to be retained`);
-    assert.equal(result.format, format.toUpperCase().replace(/\\s+/g, '_'));
+    assert.equal(result.format, format.toUpperCase().replaceAll(' ', '_'));
   }
 });
 
