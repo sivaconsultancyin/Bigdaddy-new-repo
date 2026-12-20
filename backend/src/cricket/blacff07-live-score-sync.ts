@@ -345,7 +345,7 @@ export async function syncBlacff07LiveScores(
     let scorePayload: any;
     try {
       // Each scheduler cycle calls exactly one endpoint for every live fixture.
-      // The server alternates /live and /score on successive 7-second cycles.
+      // The server alternates /live and /score on successive 3.5-second cycles.
       scorePayload = await requestBlacff07(scoreEndpoint, id);
     } catch {
       scorePayload = { success: false, data: { scorecard_available: false, scorecard_status: 'unavailable' } };
