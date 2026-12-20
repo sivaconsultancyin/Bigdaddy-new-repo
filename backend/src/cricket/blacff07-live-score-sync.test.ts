@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { normalizeBlacff07LiveScore } from './blacff07-live-score-sync';
+import { fanOutCricketLiveScores, normalizeBlacff07LiveScore } from './blacff07-live-score-sync';
 
 test('normalizes an available live score without changing team identity', () => {
   const result = normalizeBlacff07LiveScore({
@@ -117,4 +117,33 @@ test('uses the active innings teams when provider top-level team fields are stal
   assert.equal(result?.bowling_team, 'India');
   assert.equal(result?.innings_scores[0].bowling_team, 'Australia');
   assert.equal(result?.innings_scores[1].bowling_team, 'India');
+});
+
+
+test('fans out the identical normalized response to UI and both DB destinations concurrently', async () => {
+  const rows = [{ external_match_id: 'match-1', runs: 42, wickets: 1 }];
+  const started: string[] = [];
+  const result = await fanOutCricketLiveScores(rows, {
+    broadcast: async received => { started.push('ui'); assert.equal(received, rows); return 3; },
+    persist: async received => { started.push('provider-db'); assert.equal(received, rows); },
+    syncPlayerMatches: async received => { started.push('player-db'); assert.equal(received, rows); return 1; },
+  });
+  assert.deepEqual(started.sort(), ['player-db', 'provider-db', 'ui']);
+  assert.equal(result.uiClientsReached, 3);
+  assert.equal(result.playerMatchesUpdated, 1);
+  assert.deepEqual(result.failures, []);
+});
+
+test('a failed DB destination does not prevent the UI broadcast or other DB write', async () => {
+  const rows = [{ external_match_id: 'match-2', runs: 18, wickets: 0 }];
+  const called: string[] = [];
+  const result = await fanOutCricketLiveScores(rows, {
+    broadcast: async () => { called.push('ui'); return 2; },
+    persist: async () => { called.push('provider-db'); throw new Error('db unavailable'); },
+    syncPlayerMatches: async () => { called.push('player-db'); return 0; },
+  });
+  assert.deepEqual(called.sort(), ['player-db', 'provider-db', 'ui']);
+  assert.equal(result.uiClientsReached, 2);
+  assert.equal(result.failures.length, 1);
+  assert.match(result.failures[0], /provider_score_persistence:db unavailable/);
 });
