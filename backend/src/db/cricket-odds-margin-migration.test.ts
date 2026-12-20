@@ -5,6 +5,7 @@ import {test} from 'node:test';
 
 const migration=await readFile(resolve(process.cwd(),'supabase/migrations/20261219010000_cricket_odds_margin_engine.sql'),'utf8');
 const scoreMigration=await readFile(resolve(process.cwd(),'supabase/migrations/20261219010001_cricket_score_driven_odds.sql'),'utf8');
+const routes=await readFile(resolve(process.cwd(),'backend/src/cricket/cricket.routes.ts'),'utf8');
 
 test('Cricket odds margin persists fair/effective prices and audit history',()=>{
  assert.ok(migration.includes('CREATE TABLE IF NOT EXISTS public.cricket_market_pricing'));
@@ -22,9 +23,11 @@ test('Cricket odds margin persists fair/effective prices and audit history',()=>
  assert.ok(scoreMigration.includes('p_score_snapshot JSONB'));
 });
 
-test('score-driven odds refresh is wired after undoing a delivery',async()=>{
- const routes=await readFile(resolve(process.cwd(),'backend/src/cricket/cricket.routes.ts'),'utf8');
- const undoHandler=routes.slice(routes.indexOf("cricketRouter.post('/matches/:matchId/undo-last-delivery'"));
- assert.ok(undoHandler.includes('refreshScoreDrivenMarketOdds(result.match,req.user!.id)'));
- assert.ok(undoHandler.indexOf('refreshScoreDrivenMarketOdds(result.match,req.user!.id)')<undoHandler.indexOf("action:'CRICKET_DELIVERY_UNDONE'"));
+test('manual score correction endpoint is retired in provider-only mode',()=>{
+ const undoStart=routes.indexOf("cricketRouter.post('/matches/:matchId/undo-last-delivery'");
+ assert.ok(undoStart>=0);
+ const undoHandler=routes.slice(undoStart);
+ assert.ok(undoHandler.includes("res.status(410)"));
+ assert.ok(undoHandler.includes('MANUAL_CRICKET_SCORING_DISABLED'));
+ assert.ok(!undoHandler.includes('refreshScoreDrivenMarketOdds'));
 });
