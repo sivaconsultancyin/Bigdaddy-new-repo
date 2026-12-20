@@ -70,3 +70,10 @@ test('Cricket Admin no longer requires manual fixture selection and refreshes it
   assert.ok(adminUi.includes('All API Upcoming Matches'));
   assert.ok(adminUi.includes('window.setInterval(()=>{void refresh()'));
 });
+
+
+test('Player refreshes the 24-hour match catalog while live score updates remain WebSocket-driven', () => {
+  assert.ok(playerUi.includes('window.setInterval(() => { void loadMatches(); }, 60000)'));
+  assert.ok(playerUi.includes("message?.type !== 'cricket:live_scores'"));
+  assert.ok(playerUi.includes('previous.runs'));
+});
