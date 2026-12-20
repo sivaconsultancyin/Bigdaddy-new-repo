@@ -11,18 +11,36 @@ type Match = {
   battingTeam?:string|null; bowlingTeam?:string|null; target?:number|null; inningsScores?:InningsScore[]; updatedAt?:string;
 };
 
-// Admin-selected match metadata is loaded once; live scores arrive directly from Backend WebSocket fan-out.
+// Match catalog metadata refreshes periodically; live score changes are applied directly from Backend WebSocket.
 export const CricketLiveScores:React.FC = () => {
   const [matches,setMatches] = useState<Match[]>([]);
   const loadMatches = async () => {
     try {
       const data = await ApiClient.getCricketMatches();
-      setMatches(data.matches || []);
+      setMatches(current => {
+        const previousById = new Map(current.map(match => [match.id, match]));
+        return (data.matches || []).map((match:Match) => {
+          const previous = previousById.get(match.id);
+          if (!previous) return match;
+          return {
+            ...match,
+            status: previous.status, runs: previous.runs, wickets: previous.wickets,
+            legalBalls: previous.legalBalls, currentInnings: previous.currentInnings,
+            battingTeam: previous.battingTeam, bowlingTeam: previous.bowlingTeam,
+            target: previous.target, inningsScores: previous.inningsScores,
+            updatedAt: previous.updatedAt,
+          };
+        });
+      });
     } catch {
-      // Preserve the last successful Admin-created match snapshot.
+      // Keep the last successful backend match catalog.
     }
   };
-  useEffect(() => { void loadMatches(); }, []);
+  useEffect(() => {
+    void loadMatches();
+    const timer = window.setInterval(() => { void loadMatches(); }, 60000);
+    return () => window.clearInterval(timer);
+  }, []);
   useEffect(() => {
     let socket: WebSocket | null = null;
     let retryTimer: number | undefined;
