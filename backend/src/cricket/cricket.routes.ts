@@ -45,13 +45,14 @@ function indiaDateKey(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 }
 
-function cricketFeedFormat(formatValue: unknown, tournamentValue: unknown): 'T20'|'ODI'|'LEAGUE'|null {
-  const label = `${String(formatValue || '')} ${String(tournamentValue || '')}`.toUpperCase();
-  if (/\bTEST\b|TEST MATCH|FIRST.?CLASS|MULTI.?DAY|FOUR.?DAY|RED.?BALL/.test(label)) return null;
+function cricketFeedFormat(formatValue: unknown, tournamentValue: unknown): string|null {
+  const raw = String(formatValue || '').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '');
+  const label = `${raw} ${String(tournamentValue || '')}`.toUpperCase();
+  if (/\bTEST\b|TEST MATCH|FIRST.?CLASS|MULTI.?DAY|FOUR.?DAY|RED.?BALL/.test(label)) return 'TEST';
   if (/T20|TWENTY20|BIG BASH|SUPER SMASH|INDIAN PREMIER LEAGUE/.test(label)) return 'T20';
   if (/ODI|LIST.?A|ONE.?DAY|VIJAY HAZARE/.test(label)) return 'ODI';
   if (/\bLEAGUE\b/.test(label)) return 'LEAGUE';
-  return null;
+  return raw || null;
 }
 
 function publicMatch(row: any) {
@@ -135,11 +136,10 @@ cricketRouter.get('/fixtures', authenticateJWT, requireRole(UserRole.OWNER, User
   const monthEnd = new Date(Date.UTC(year, monthNumber, 1)).toISOString().slice(0,10);
   try {
     const filter = fromDate
-      ? `match_date=gte.${fromDate}&format=neq.TEST&status=eq.SCHEDULED&order=match_date.asc,start_time.asc&limit=1000`
-      : `match_date=gte.${monthStart}&match_date=lt.${monthEnd}&order=match_date.asc,start_time.asc&limit=500`;
+      ? `match_date=gte.${fromDate}&source_name=eq.blacff07%2Fcricket-api&status=eq.SCHEDULED&order=match_date.asc,start_time.asc&limit=1000`
+      : `match_date=gte.${monthStart}&match_date=lt.${monthEnd}&source_name=eq.blacff07%2Fcricket-api&status=eq.SCHEDULED&order=match_date.asc,start_time.asc&limit=500`;
     const rows = await supabaseRequest<any[]>('GET', `cricket_fixtures?select=*&${filter}`);
-    const fixtures = (rows || []).filter((row:any) => String(row.format || '').toUpperCase() !== 'TEST')
-      .map((row:any) => ({
+    const fixtures = (rows || []).map((row:any) => ({
         id:row.fixture_key, tournament:row.tournament, category:row.category, format:row.format,
         teamA:row.team_a, teamB:row.team_b, matchDate:row.match_date, endDate:row.end_date,
         startTime:row.start_time, timeZone:row.time_zone, venue:row.venue,
@@ -176,7 +176,7 @@ cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, Us
   try {
     const today = indiaDateKey();
     const [fixtures, liveRows, existingRows] = await Promise.all([
-      supabaseRequest<any[]>('GET', `cricket_fixtures?select=fixture_key,tournament,category,format,team_a,team_b,match_date,start_time,venue,status&match_date=gte.${today}&status=eq.SCHEDULED&order=match_date.asc,start_time.asc&limit=1000`),
+      supabaseRequest<any[]>('GET', `cricket_fixtures?select=fixture_key,tournament,category,format,team_a,team_b,match_date,start_time,venue,status&source_name=eq.blacff07%2Fcricket-api&match_date=gte.${today}&status=eq.SCHEDULED&order=match_date.asc,start_time.asc&limit=1000`),
       supabaseRequest<any[]>('GET', 'cricket_provider_live_scores?select=external_match_id,tournament,format,team_a,team_b,match_date,venue,status,score_text,overs,batting_team,bowling_team,runs,wickets,legal_balls,current_innings,target,last_synced_at&status=eq.LIVE&order=last_synced_at.desc&limit=100'),
       supabaseRequest<any[]>('GET', 'cricket_matches?select=id&limit=1000'),
     ]);
@@ -187,28 +187,28 @@ cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, Us
       const key = String(fixture.fixture_key || '');
       const live:any = liveByKey.get(key);
       const format = cricketFeedFormat(fixture.format, fixture.tournament);
-      if (!key || !format || /\bTEST\b/i.test(String(fixture.format || '') + ' ' + String(fixture.tournament || ''))) continue;
+      if (!key || !format) continue;
       const id = `feed-${key}`;
       output.set(key, {
         fixtureKey:key, tournament:fixture.tournament, format, matchCategory:['DOMESTIC','LEAGUE'].includes(String(fixture.category || '').toUpperCase())?'DOMESTIC':'INTERNATIONAL',
         teamA:fixture.team_a, teamB:fixture.team_b, venue:fixture.venue, matchDate:fixture.match_date,
         startTime:fixture.start_time, updatedAt:live?.last_synced_at || null, status:live?'LIVE':'UPCOMING', scoreText:live?.score_text || null,
         overs:live?.overs || null, battingTeam:live?.batting_team || null, created:createdIds.has(id), matchId:createdIds.has(id)?id:null,
-        oversLimit:format==='ODI'?50:20,
+        oversLimit:format==='ODI'?50:/^(T20|LEAGUE)$/.test(format)?20:null,
       });
     }
     for (const live of liveRows || []) {
       const key = `blacff07-${live.external_match_id}`;
       if (output.has(key)) continue;
       const format = cricketFeedFormat(live.format, live.tournament);
-      if (!format || /\bTEST\b/i.test(String(live.format || '') + ' ' + String(live.tournament || ''))) continue;
+      if (!format) continue;
       const id = `feed-${key}`;
       output.set(key, {
         fixtureKey:key, tournament:live.tournament || 'Cricket', format, matchCategory:'INTERNATIONAL',
         teamA:live.team_a, teamB:live.team_b, venue:live.venue || 'To be confirmed',
         matchDate:live.match_date || today, startTime:null, updatedAt:live.last_synced_at || null, status:'LIVE', scoreText:live.score_text || null,
         overs:live.overs || null, battingTeam:live.batting_team || null, created:createdIds.has(id), matchId:createdIds.has(id)?id:null,
-        oversLimit:format==='ODI'?50:20,
+        oversLimit:format==='ODI'?50:/^(T20|LEAGUE)$/.test(format)?20:null,
       });
     }
     return res.json({ matches:[...output.values()] });
