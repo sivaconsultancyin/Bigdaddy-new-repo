@@ -17,9 +17,9 @@ test('normalizes valid ODI and preserves women team names', () => {
   assert.equal(fixture.status, 'SCHEDULED');
 });
 
-test('does not import Test matches, missing dates, or TBC teams', () => {
+test('imports Test matches and still rejects missing dates or unresolved teams', () => {
   const base = { id: 1, match_date: '2026-12-19', teams: ['India', 'Sri Lanka'], status: 'Upcoming' };
-  assert.equal(normalizeBlacff07Fixture({ ...base, match_format: 'TEST' }), null);
+  assert.equal(normalizeBlacff07Fixture({ ...base, match_format: 'TEST' })?.format, 'TEST');
   assert.equal(normalizeBlacff07Fixture({ ...base, match_format: 'ODI', match_date: null }), null);
   assert.equal(normalizeBlacff07Fixture({ ...base, match_format: 'ODI', teams: ['TBC', 'TBC'] }), null);
 });
@@ -33,9 +33,13 @@ test('maps league/domestic provider formats to the explicit LEAGUE fixture type'
   assert.equal(fixture?.category, 'LEAGUE');
 });
 
-test('unknown provider formats are skipped instead of guessed', () => {
+test('preserves provider-supplied unfamiliar formats and skips missing format metadata', () => {
+  const fixture = normalizeBlacff07Fixture({
+    id: 2, match_date: '2026-12-19', match_format: 'Hundred-Ball', teams: ['A', 'B'],
+  });
+  assert.equal(fixture?.format, 'HUNDRED_BALL');
   assert.equal(normalizeBlacff07Fixture({
-    id: 2, match_date: '2026-12-19', match_format: null, teams: ['A', 'B'],
+    id: 3, match_date: '2026-12-19', match_format: null, teams: ['A', 'B'],
   }), null);
 });
 
