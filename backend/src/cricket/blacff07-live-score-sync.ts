@@ -6,6 +6,40 @@ import { broadcastCricketLiveScores } from '../services/realtime-ws.service';
 type Row = Record<string, any>;
 const SOURCE_NAME = 'blacff07/cricket-api';
 const SOURCE_URL = 'https://github.com/blacff07/cricket-api';
+const TEAM_NAME_ALIASES: Record<string, string> = {
+  BANW: 'Bangladesh Women', 'BAN-W': 'Bangladesh Women', BDW: 'Bangladesh Women',
+  NZW: 'New Zealand Women', 'NZ-W': 'New Zealand Women',
+  INDW: 'India Women', 'IND-W': 'India Women', AUSW: 'Australia Women', 'AUS-W': 'Australia Women',
+  ENGW: 'England Women', 'ENG-W': 'England Women', RSAW: 'South Africa Women', 'SA-W': 'South Africa Women',
+  PAKW: 'Pakistan Women', 'PAK-W': 'Pakistan Women', SLW: 'Sri Lanka Women', 'SL-W': 'Sri Lanka Women',
+  WIW: 'West Indies Women', 'WI-W': 'West Indies Women', IREW: 'Ireland Women', 'IRE-W': 'Ireland Women',
+  ZIMW: 'Zimbabwe Women', 'ZIM-W': 'Zimbabwe Women', AFGW: 'Afghanistan Women', 'AFG-W': 'Afghanistan Women',
+  IND: 'India', AUS: 'Australia', ENG: 'England', NZ: 'New Zealand', BAN: 'Bangladesh',
+  PAK: 'Pakistan', SA: 'South Africa', RSA: 'South Africa', SL: 'Sri Lanka', WI: 'West Indies',
+  IRE: 'Ireland', ZIM: 'Zimbabwe', AFG: 'Afghanistan', NED: 'Netherlands', SCO: 'Scotland',
+  UAE: 'United Arab Emirates', USA: 'United States', NEP: 'Nepal', OMAN: 'Oman',
+};
+function resolveTeamAlias(value: unknown): string {
+  const raw = textValue(value);
+  if (!raw) return '';
+  const key = raw.toUpperCase().replace(/\s+/g, '').replace(/[._]/g, '-');
+  return TEAM_NAME_ALIASES[key] || raw;
+}
+function titleTeamAliases(title: string): string[] {
+  // Some provider titles omit "vs", repeating short team codes around the score.
+  const scoreAt = title.search(/\b\d{1,4}\s*[-/]\s*\d{1,2}\b/);
+  if (scoreAt < 0) return [];
+  const before = title.slice(0, scoreAt);
+  const after = title.slice(scoreAt).replace(/^\s*\d{1,4}\s*[-/]\s*\d{1,2}\b/, '');
+  const findAlias = (part: string): string => {
+    const tokens = part.toUpperCase().match(/[A-Z]+(?:-[A-Z]+)?/g) || [];
+    for (const token of tokens) if (TEAM_NAME_ALIASES[token]) return TEAM_NAME_ALIASES[token];
+    return '';
+  };
+  const first = findAlias(before), second = findAlias(after);
+  return first && second && first !== second ? [first, second] : [];
+}
+
 
 function rowsOf(payload: any): Row[] {
   const candidates = [payload?.data?.matches, payload?.matches, payload?.data?.data?.matches];
@@ -97,8 +131,9 @@ export function normalizeBlacff07LiveScore(fixture: Row, scorePayload: any): Row
   const teams = Array.isArray(fixture?.teams) ? fixture.teams : [];
   const title = textValue(fixture?.title, fixture?.name);
   const titleTeams = title.split(/\s+(?:vs\.?|v)\s+/i).map((part: string) => part.split(',')[0].trim()).filter(Boolean);
-  const teamA = textValue(fixture?.team_a, fixture?.teamA, teams[0], titleTeams[0]);
-  const teamB = textValue(fixture?.team_b, fixture?.teamB, teams[1], titleTeams[1]);
+  const compactTitleTeams = titleTeamAliases(title);
+  const teamA = resolveTeamAlias(textValue(fixture?.team_a, fixture?.teamA, teams[0], compactTitleTeams[0], titleTeams[0]));
+  const teamB = resolveTeamAlias(textValue(fixture?.team_b, fixture?.teamB, teams[1], compactTitleTeams[1], titleTeams[1]));
   if (!id || !/^[A-Za-z0-9_-]{1,80}$/.test(id) || !teamA || !teamB || /^tbc$/i.test(teamA) || /^tbc$/i.test(teamB)) return null;
   const score = scoreFields(scorePayload);
   const scoreData = unwrap(scorePayload);

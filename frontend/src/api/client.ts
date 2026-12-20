@@ -669,16 +669,19 @@ export class ApiClient {
     return this.request('/cricket/admin/login', { method:'POST', body:JSON.stringify(credentials) });
   }
 
+  public static async getBlacff07MatchScore(matchId:string) {
+    return this.request('/cricket/providers/blacff07/matches/' + encodeURIComponent(matchId) + '/score', { cache:'no-store' });
+  }
+  public static async getBlacff07MatchLiveScore(matchId:string) {
+    return this.request('/cricket/providers/blacff07/matches/' + encodeURIComponent(matchId) + '/score/live', { cache:'no-store' });
+  }
+
   public static async getCricketProviderLiveScores() {
     return this.request<{ matches: any[] }>('/cricket/provider-live-scores');
   }
 
   public static async getCricketAdminFeed() {
     return this.request<{ matches: any[] }>('/cricket/admin-feed');
-  }
-
-  public static async createCricketMatchFromFeed(fixtureKey:string) {
-    return this.request('/cricket/matches/from-feed', { method:'POST', body:JSON.stringify({fixtureKey}) });
   }
 
   public static async getCricketMatches() {
@@ -693,32 +696,8 @@ export class ApiClient {
     return this.request<{ fixtures:any[]; fromDate:string }>(`/cricket/fixtures?from_date=${encodeURIComponent(fromDate)}`);
   }
 
-  public static async createCricketMatch(payload: { tournament:string; format:'T20'|'ODI'|'LEAGUE'; matchCategory:'INTERNATIONAL'|'DOMESTIC'; oversLimit:number; teamA:string; teamB:string; venue:string; matchDate:string; startTime:string }) {
-    return this.request('/cricket/matches', { method:'POST', body:JSON.stringify(payload) });
-  }
-
-  public static async updateCricketToss(matchId:string,payload:{tossWinner:string;tossDecision:'BAT'|'BOWL'}) {
-    return this.request('/cricket/matches/'+encodeURIComponent(matchId)+'/toss',{method:'PATCH',body:JSON.stringify(payload)});
-  }
-
-  public static async recordCricketDelivery(matchId:string, payload: { batterRuns:number; isWicket:boolean }) {
-    return this.request(`/cricket/matches/${encodeURIComponent(matchId)}/deliveries`, {
-      method:'POST', body:JSON.stringify(payload),
-    });
-  }
-
-  public static async updateCricketMatchStatus(matchId:string, payload:Record<string,unknown>) {
-    return this.request(`/cricket/matches/${encodeURIComponent(matchId)}/status`, {
-      method:'PATCH', body:JSON.stringify(payload),
-    });
-  }
-
   public static async getCricketMatch(matchId:string) {
     return this.request(`/cricket/matches/${encodeURIComponent(matchId)}`, { cache: 'no-store' });
-  }
-
-  public static async undoLastCricketDelivery(matchId:string) {
-    return this.request(`/cricket/matches/${encodeURIComponent(matchId)}/undo-last-delivery`, {method:'POST',body:JSON.stringify({})});
   }
 
 }

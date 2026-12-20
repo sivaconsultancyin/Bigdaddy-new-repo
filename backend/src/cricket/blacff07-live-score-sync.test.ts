@@ -92,6 +92,19 @@ test('parses structured current_score object returned by cricket-api', () => {
   assert.equal(result.legal_balls, 66);
 });
 
+test('recovers full women team names from compact provider live title without a teams array', () => {
+  const result = normalizeBlacff07LiveScore({
+    id: 161443, status: 'Live', teams: [],
+    title: 'BANW BANW 46-1 (8) NZW NZW Rain stops play',
+  }, { data: { current_score: '46/1 (8)', status: 'Live' } });
+  assert.ok(result);
+  assert.equal(result.team_a, 'Bangladesh Women');
+  assert.equal(result.team_b, 'New Zealand Women');
+  assert.equal(result.status, 'LIVE');
+  assert.equal(result.runs, 46);
+  assert.equal(result.wickets, 1);
+});
+
 test('recovers missing team array from a clear fixture title', () => {
   const result = normalizeBlacff07LiveScore({
     id: 165821, status: 'Live', teams: [], title: 'Himachal Pradesh vs Chhattisgarh, Elite Group',
