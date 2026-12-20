@@ -21,6 +21,9 @@ test('API converts rupee inputs to integer paise and returns paise values as rup
 test('order book exposes opposite-side executable quotes and price-time order levels', () => {
   assert.ok(route.includes("exchangeRouter.get('/markets/:marketId/book'"));
   assert.ok(route.includes('bestBack: lay[0] || null, bestLay: back[0] || null'));
+  assert.ok(route.includes('supabaseRequestAll<any>('));
+  assert.ok(route.includes('offset=${offset}'));
+  assert.ok(route.includes('EXCHANGE_ORDER_BOOK_RESULT_LIMIT_EXCEEDED'));
   assert.ok(route.includes(".filter(x => x.side === 'LAY')\n        .sort((a,b) => Number(b.odds)-Number(a.odds))"));
   assert.ok(route.includes('exchange_events?select=sequence,event_type,payload,created_at'));
   assert.ok(route.includes('select=status&id=eq.'));
@@ -51,6 +54,13 @@ test('Cricket Match Odds uses the exchange while legacy non-Match-Odds markets r
   assert.ok(playerUi.includes('Cancel unmatched'));
   assert.ok(playerUi.includes('matched_odds'));
   assert.ok(playerUi.includes('Place Exchange Order'));
+  assert.ok(playerUi.includes('backA:quote(a?.bestBack?.odds)'));
+  assert.ok(!playerUi.includes('const fallback=(v:number)=>Number.isFinite(v)&&v>=1.01?v:2;'));
+  assert.ok(!playerUi.includes('fallback(fairA)'));
+  assert.ok(!playerUi.includes('fallback(fairB)'));
+  assert.ok(cricket.includes('if(!exchangeMarketId)return res.status(404).json({error:\'EXCHANGE_MARKET_NOT_FOUND\'});'));
+  assert.ok(cricket.indexOf('if(marketType===\'MATCH_ODDS\')') < cricket.indexOf('rpc/cricket_settle_virtual_token_bets'));
+  assert.ok(cricket.includes('result=exchangeSettlement;'));
 });
 
 test('Owner dashboard exposes provider approval, market limits, and monitoring', () => {
