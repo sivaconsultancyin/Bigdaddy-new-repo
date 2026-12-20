@@ -18,7 +18,7 @@ test('exchange tables use paise precision, matched-fill accounting, and durable 
   assert.ok(migration.includes('sequence bigint NOT NULL DEFAULT 0'));
   assert.ok(migration.includes("event_status text NOT NULL DEFAULT 'SCHEDULED'"));
   assert.ok(migration.includes('matched_stake=matched_stake+v_fill'));
-  assert.equal(migration.split('AS $').length-1,migration.split('END $;').length-1,'SQL function dollar quotes must be balanced');
+  assert.equal(migration.split('AS $$').length-1,migration.split('END $$;').length-1,'SQL function dollar quotes must be balanced');
 });
 
 test('all exposed exchange tables enable RLS and deny direct public access', () => {
