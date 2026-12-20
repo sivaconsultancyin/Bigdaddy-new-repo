@@ -23,3 +23,13 @@ test('admin feed preserves Test and unfamiliar provider formats for display', ()
   assert.ok(routes.includes('return raw || null'));
   assert.ok(!routes.includes('format || /\\bTEST\\b/i'));
 });
+
+
+test('provider match ID is reused as BigDaddy match ID for every API-fed match', () => {
+  assert.ok(migration.includes('ADD COLUMN IF NOT EXISTS external_match_id TEXT'));
+  assert.ok(migration.includes('cricket_matches_provider_external_id_uidx'));
+  assert.ok(routes.includes("const id = fixtureKey.slice('blacff07-'.length)"));
+  assert.ok(routes.includes("id, source_name:'blacff07/cricket-api', external_match_id:externalId"));
+  assert.ok(routes.includes("const id = String(live.external_match_id)"));
+  assert.ok(!routes.includes('feed-' + 'blacff07-'));
+});
