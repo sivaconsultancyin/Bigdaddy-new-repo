@@ -49,3 +49,16 @@ test('live score delivery goes from backend directly to player and admin UI usin
   assert.ok(adminUi.includes("type:'subscribe',game:'cricket'"));
   assert.ok(adminUi.includes("String(s.matchId)===String(match.id)"));
 });
+
+
+test('player feed is auto-published only within the next 24 hours while admin sees the full API upcoming feed', () => {
+  assert.ok(routes.includes('async function autoPublishPlayerWindowFixtures'));
+  assert.ok(routes.includes('const end = now + 24 * 60 * 60 * 1000'));
+  assert.ok(routes.includes('await autoPublishPlayerWindowFixtures()'));
+  assert.ok(routes.includes('playerWindowHours: 24'));
+  assert.ok(routes.includes("cricket_fixtures?select=fixture_key,tournament,category,format,team_a,team_b,match_date,start_time,venue,status&source_name=eq.blacff07%2Fcricket-api"));
+  assert.ok(adminUi.includes('All API Upcoming Matches'));
+  assert.ok(adminUi.includes('Player‌కు తదుపరి 24 గంటల్లోని మ్యాచ్‌లే కనిపిస్తాయి'));
+  assert.ok(!adminUi.includes('Create Selected Match'));
+  assert.ok(!adminUi.includes('createCricketMatchFromFeed'));
+});
