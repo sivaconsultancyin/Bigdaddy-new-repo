@@ -72,3 +72,43 @@ test('preserves the exact provider match ID for BigDaddy match identity', () => 
   assert.equal(fixture.fixture_key, 'blacff07-148030');
   assert.equal(fixture.fixture_key.slice('blacff07-'.length), '148030');
 });
+
+
+test('normalizes alternate provider timestamp, ISO start time, and nested venue metadata', () => {
+  const timestamp = Date.UTC(2026, 11, 21, 12, 30);
+  const fixture = normalizeBlacff07Fixture({
+    id: 166013,
+    matchStartTimestamp: timestamp,
+    match_format: 'T20',
+    teams: ['Thailand', 'Philippines'],
+    venueInfo: { ground: 'Terdthai Cricket Ground', city: 'Bangkok' },
+  });
+  assert.ok(fixture);
+  assert.equal(fixture.match_date, '2026-12-21');
+  assert.equal(fixture.start_time, '18:00:00');
+  assert.equal(fixture.venue, 'Terdthai Cricket Ground');
+});
+
+test('parses ISO start time and alternate venue-name fields', () => {
+  const fixture = normalizeBlacff07Fixture({
+    id: 166014,
+    date: '2026-12-21',
+    startTime: '2026-12-21T08:30:00Z',
+    match_format: 'T20',
+    teams: ['Thailand', 'Philippines'],
+    venue_name: 'Bangkok Cricket Ground',
+  });
+  assert.ok(fixture);
+  assert.equal(fixture.start_time, '14:00:00');
+  assert.equal(fixture.venue, 'Bangkok Cricket Ground');
+});
+
+test('keeps missing provider time and venue unknown instead of fabricating values', () => {
+  const fixture = normalizeBlacff07Fixture({
+    id: 166015, match_date: '2026-12-21', match_format: 'T20',
+    teams: ['Thailand', 'Philippines'],
+  });
+  assert.ok(fixture);
+  assert.equal(fixture.start_time, null);
+  assert.equal(fixture.venue, 'To be confirmed');
+});
