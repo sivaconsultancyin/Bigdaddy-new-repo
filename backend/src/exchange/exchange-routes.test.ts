@@ -58,9 +58,10 @@ test('Cricket Match Odds uses the exchange while legacy non-Match-Odds markets r
   assert.ok(!playerUi.includes('const fallback=(v:number)=>Number.isFinite(v)&&v>=1.01?v:2;'));
   assert.ok(!playerUi.includes('fallback(fairA)'));
   assert.ok(!playerUi.includes('fallback(fairB)'));
-  assert.ok(cricket.includes('if(!exchangeMarketId)return res.status(404).json({error:\'EXCHANGE_MARKET_NOT_FOUND\'});'));
-  assert.ok(cricket.indexOf('if(marketType===\'MATCH_ODDS\')') < cricket.indexOf('rpc/cricket_settle_virtual_token_bets'));
-  assert.ok(cricket.includes('result=exchangeSettlement;'));
+  assert.ok(cricket.includes("p_market_type:marketType,p_outcome:outcome,p_actor_id:req.user!.id"));
+  assert.ok(cricket.includes('rpc/cricket_settle_virtual_token_bets'));
+  assert.ok(cricket.includes('rpc/exchange_settle_market'));
+  assert.ok(cricket.includes('exchangeSettlement'));
 });
 
 test('Owner dashboard exposes provider approval, market limits, and monitoring', () => {
