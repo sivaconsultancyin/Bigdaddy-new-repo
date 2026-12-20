@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { normalizeBlacff07Fixture } from './blacff07-fixture-sync';
+import { normalizeBlacff07Fixture, staleBlacff07FixtureKeys } from './blacff07-fixture-sync';
 
 test('normalizes valid ODI and preserves women team names', () => {
   const fixture = normalizeBlacff07Fixture({
@@ -52,4 +52,12 @@ test('recovers missing fixture team array from a clear provider title', () => {
   assert.ok(fixture);
   assert.equal(fixture.team_a, 'India');
   assert.equal(fixture.team_b, 'Sri Lanka');
+});
+
+test('provider snapshot reconciliation removes stale API fixtures but leaves unrelated keys alone', () => {
+  assert.deepEqual(
+    staleBlacff07FixtureKeys(['blacff07-1', 'blacff07-2', 'manual-3'], ['blacff07-1']),
+    ['blacff07-2'],
+  );
+  assert.deepEqual(staleBlacff07FixtureKeys(['blacff07-1'], []), ['blacff07-1']);
 });
