@@ -106,4 +106,13 @@ The PR adds deterministic matching tests for:
 
 Static migration/API tests cover integer-paise wallet contracts, RLS, grants, atomic wallet RPC usage, provider approval/limits, stale-score suspension, terminal event suspension, durable event sequence, JWT-derived player identity, and Owner/player UI integration.
 
-Rollout gate: keep this PR in draft until GitHub CI passes and the SQL migration is applied and integration-tested on a separate test Supabase project. Do not apply this migration to the production Supabase project or deploy the Render production service as part of the code-review step. Validate wallet reconciliation, concurrent matching, settlement, and restart recovery before enabling player traffic.
+## Validation completed
+
+- GitHub Web CI passed, including the isolated PostgreSQL integration job that applies the exchange and wallet migrations and exercises matching, escrow, cancellation, settlement idempotency, concurrency, VOID refunds, and persistence across a fresh connection.
+- Android debug APK workflow passed, including frontend build, Android project sync, APK assembly, and artifact upload.
+- After explicit user authorization, the migration was also applied to the user's connected active Supabase project. Hosted smoke tests verified Back/Lay matching, FILLED order states, duplicate order idempotency, unmatched cancellation, settlement, settlement retry idempotency, RLS, and service-role-only execution. All synthetic smoke-test rows were rolled back and verified absent afterward.
+- Hosted smoke tests do not replace a full end-to-end test through a deployed Render backend and the real Android client.
+
+## Remaining rollout gate
+
+Do not enable player traffic until the backend branch is deployed intentionally and end-to-end checks confirm authenticated order placement, wallet balance/reserved-balance reconciliation, WebSocket delivery/reconnect, provider limits, market suspension on stale scores, settlement/refunds, and restart recovery. Render production deployment and PR merge are separate release actions and are not performed by CI.
