@@ -64,6 +64,8 @@ test('Main Wallet and shared escrow transfers use integer paise atomically', () 
 
 test('cancel, void, and settlement return unmatched reserves and pay matched counterparties once', () => {
   for (const key of ['EXCHANGE_CANCEL_','EXCHANGE_SETTLE_UNMATCHED_','EXCHANGE_PAYOUT_BACK_','EXCHANGE_PAYOUT_LAY_','EXCHANGE_VOID_BACK_','EXCHANGE_VOID_LAY_','EXCHANGE_SETTLEMENT_IDEMPOTENCY_CONFLICT']) assert.ok(migration.includes(key));
+  assert.ok(migration.includes('WHERE market_id=p_market_id;'));
+  assert.ok(migration.includes('WHERE idempotency_key=p_idempotency_key;'));
   assert.ok(migration.includes("status='SETTLED'"));
   assert.ok(migration.includes("status='VOID'"));
 });

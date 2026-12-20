@@ -636,15 +636,17 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'EXCHANGE_MARKET_NOT_FOUND'; END IF;
   IF p_outcome NOT IN (v_market.selection_a,v_market.selection_b,'VOID') THEN RAISE EXCEPTION 'INVALID_EXCHANGE_OUTCOME'; END IF;
   SELECT * INTO v_existing_settlement FROM public.exchange_settlements
-   WHERE market_id=p_market_id OR idempotency_key=p_idempotency_key;
+   WHERE market_id=p_market_id;
   IF FOUND THEN
-    IF v_existing_settlement.market_id IS DISTINCT FROM p_market_id OR
-       v_existing_settlement.outcome IS DISTINCT FROM p_outcome OR
+    IF v_existing_settlement.outcome IS DISTINCT FROM p_outcome OR
        v_existing_settlement.idempotency_key IS DISTINCT FROM p_idempotency_key THEN
       RAISE EXCEPTION 'EXCHANGE_SETTLEMENT_IDEMPOTENCY_CONFLICT';
     END IF;
     RETURN jsonb_build_object('duplicate',true,'marketId',p_market_id,'outcome',p_outcome);
   END IF;
+  SELECT * INTO v_existing_settlement FROM public.exchange_settlements
+   WHERE idempotency_key=p_idempotency_key;
+  IF FOUND THEN RAISE EXCEPTION 'EXCHANGE_SETTLEMENT_IDEMPOTENCY_CONFLICT'; END IF;
   SELECT * INTO v_escrow FROM public.wallets WHERE id='wallet-system-escrow' AND wallet_type='ESCROW';
   IF NOT FOUND THEN RAISE EXCEPTION 'EXCHANGE_ESCROW_WALLET_NOT_FOUND'; END IF;
 
