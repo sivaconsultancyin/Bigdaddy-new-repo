@@ -150,10 +150,10 @@ async function startServer() {
     };
     void liveSync();
     const fixtureSyncTimer = setInterval(() => void sync(), 5 * 60 * 1000);
-    // Alternate /matches/:id/live and /matches/:id/score every 7 seconds.
+    // Alternate /matches/:id/live and /matches/:id/score every 3.5 seconds.
     // Keep one cycle in flight; a slow provider response skips a tick rather
     // than overlapping requests or reordering the endpoint sequence.
-    const liveScoreSyncTimer = setInterval(() => void liveSync(), 7 * 1000);
+    const liveScoreSyncTimer = setInterval(() => void liveSync(), 3_500);
     fixtureSyncTimer.unref();
     liveScoreSyncTimer.unref();
   }
