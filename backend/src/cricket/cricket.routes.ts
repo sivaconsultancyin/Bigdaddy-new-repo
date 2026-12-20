@@ -276,6 +276,54 @@ cricketRouter.post('/matches/from-feed', authenticateJWT, requireRole(UserRole.O
   }
 });
 
+async function autoPublishProviderLiveMatches(): Promise<void> {
+  const providerRows = await supabaseRequest<any[]>('GET',
+    'cricket_provider_live_scores?select=external_match_id,tournament,format,team_a,team_b,match_date,venue,status,score_text,runs,wickets,overs,legal_balls,target,current_innings,batting_team,bowling_team,last_synced_at&status=in.(LIVE,IN_PROGRESS,INNINGS_BREAK,UNKNOWN)&order=last_synced_at.desc&limit=200');
+  const activeRows = (providerRows || []).filter((row:any) => isProviderScoreLive(row));
+  for (const live of activeRows) {
+    const id = String(live.external_match_id || '').trim();
+    const teamA = String(live.team_a || '').trim();
+    const teamB = String(live.team_b || '').trim();
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(id) || !teamA || !teamB || teamA.toLowerCase() === teamB.toLowerCase()) continue;
+    const format = cricketFeedFormat(live.format, live.tournament);
+    if (!format) continue;
+    const status = String(live.status || '').toUpperCase() === 'INNINGS_BREAK' ? 'INNINGS_BREAK' : 'LIVE';
+    const runsFromText = String(live.score_text || '').match(/^(\d+)\s*\/\s*(\d+)/);
+    const runs = Number.isInteger(Number(live.runs)) ? Number(live.runs) : runsFromText ? Number(runsFromText[1]) : 0;
+    const wickets = Number.isInteger(Number(live.wickets)) ? Number(live.wickets) : runsFromText ? Number(runsFromText[2]) : 0;
+    const existing = await supabaseRequest<any[]>('GET',
+      `cricket_matches?select=id,source_name&id=eq.${encodeURIComponent(id)}&limit=1`);
+    const scorePatch = {
+      status, runs, wickets,
+      legal_balls: Number.isInteger(Number(live.legal_balls)) ? Number(live.legal_balls) : 0,
+      current_innings: Number(live.current_innings) || 1,
+      target: live.target !== null && live.target !== undefined && Number.isInteger(Number(live.target)) ? Number(live.target) : null,
+      batting_team: live.batting_team || null, bowling_team: live.bowling_team || null,
+      updated_at: live.last_synced_at || new Date().toISOString(),
+    };
+    if (existing?.[0]) {
+      // Only provider-owned matches receive provider score updates; admin-created matches remain untouched.
+      if (existing[0].source_name === 'blacff07/cricket-api') {
+        await supabaseRequest<any[]>('PATCH',
+          `cricket_matches?id=eq.${encodeURIComponent(id)}&source_name=eq.blacff07%2Fcricket-api`,
+          scorePatch, 'return=minimal');
+      }
+      continue;
+    }
+    await supabaseRequest<any[]>('POST', 'cricket_matches?on_conflict=id', {
+      id, source_name: 'blacff07/cricket-api', external_match_id: id,
+      tournament: String(live.tournament || 'Cricket').slice(0,120), format,
+      match_category: 'INTERNATIONAL', team_a: teamA, team_b: teamB,
+      venue: String(live.venue || 'To be confirmed').slice(0,160),
+      match_date: live.match_date || indiaDateKey(), start_time: null,
+      overs_limit: format === 'ODI' ? 50 : format === 'T20' || format === 'LEAGUE' ? 20 : null,
+      team_a_squad: [], team_b_squad: [], team_a_players: [], team_b_players: [],
+      ...scorePatch, extras: 0, innings_scores: [],
+      created_by: 'system:cricket-api', updated_by: 'system:cricket-api',
+    }, 'resolution=ignore-duplicates,return=minimal');
+  }
+}
+
 async function autoPublishPlayerWindowFixtures(): Promise<void> {
   const now = Date.now();
   const end = now + 24 * 60 * 60 * 1000;
@@ -322,6 +370,7 @@ async function autoPublishPlayerWindowFixtures(): Promise<void> {
 cricketRouter.get('/matches', async (_req, res) => {
   try {
     await autoPublishPlayerWindowFixtures();
+    await autoPublishProviderLiveMatches();
     const rows = await supabaseRequest<any[]>('GET', 'cricket_matches?select=*&order=match_date.asc,start_time.asc&limit=1000');
     const now = Date.now();
     const end = now + 24 * 60 * 60 * 1000;
