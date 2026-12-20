@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fanOutCricketLiveScores, normalizeBlacff07LiveScore } from './blacff07-live-score-sync';
+import { cricketScoreEndpointForCycle, fanOutCricketLiveScores, normalizeBlacff07LiveScore } from './blacff07-live-score-sync';
 
 test('normalizes an available live score without changing team identity', () => {
   const result = normalizeBlacff07LiveScore({
@@ -146,4 +146,12 @@ test('a failed DB destination does not prevent the UI broadcast or other DB writ
   assert.equal(result.uiClientsReached, 2);
   assert.equal(result.failures.length, 1);
   assert.match(result.failures[0], /provider_score_persistence:db unavailable/);
+});
+
+
+test('alternates live and score endpoints on successive polling cycles', () => {
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 5].map(cricketScoreEndpointForCycle),
+    ['match/live', 'match/score', 'match/live', 'match/score', 'match/live', 'match/score'],
+  );
 });

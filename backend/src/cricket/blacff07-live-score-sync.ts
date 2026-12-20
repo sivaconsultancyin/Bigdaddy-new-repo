@@ -314,7 +314,15 @@ export async function fanOutCricketLiveScores(
   };
 }
 
-export async function syncBlacff07LiveScores(): Promise<{ liveMatches: number; published: number; skipped: number; scorecardsAvailable: number }> {
+export type CricketScorePollEndpoint = 'match/live' | 'match/score';
+
+export function cricketScoreEndpointForCycle(cycle: number): CricketScorePollEndpoint {
+  return Math.abs(Math.trunc(cycle)) % 2 === 0 ? 'match/live' : 'match/score';
+}
+
+export async function syncBlacff07LiveScores(
+  scoreEndpoint: CricketScorePollEndpoint = 'match/live',
+): Promise<{ liveMatches: number; published: number; skipped: number; scorecardsAvailable: number }> {
   if (!getBlacff07Config().enabled) throw new Error('CRICKET_BLACFF07_PROVIDER_DISABLED');
   const payload = await requestBlacff07('live-matches') as any;
   if (payload?.success === false || (payload?.code !== undefined && Number(payload.code) !== 200)) throw new Error('CRICKET_BLACFF07_LIVE_MATCHES_UPSTREAM_ERROR');
@@ -336,15 +344,11 @@ export async function syncBlacff07LiveScores(): Promise<{ liveMatches: number; p
     }
     let scorePayload: any;
     try {
-      scorePayload = await requestBlacff07('match/live', id);
-      const liveData = unwrap(scorePayload);
-      const liveScore = liveData?.current_score ?? liveData?.score?.current_score ?? liveData?.runs;
-      if (liveScore === null || liveScore === undefined || liveScore === '') {
-        try { scorePayload = await requestBlacff07('match/score', id); } catch { /* Keep the live endpoint's honest unavailable response. */ }
-      }
+      // Each scheduler cycle calls exactly one endpoint for every live fixture.
+      // The server alternates /live and /score on successive 7-second cycles.
+      scorePayload = await requestBlacff07(scoreEndpoint, id);
     } catch {
-      try { scorePayload = await requestBlacff07('match/score', id); }
-      catch { scorePayload = { success: false, data: { scorecard_available: false, scorecard_status: 'unavailable' } }; }
+      scorePayload = { success: false, data: { scorecard_available: false, scorecard_status: 'unavailable' } };
     }
     const row = normalizeBlacff07LiveScore(fixture, scorePayload);
     if (row) normalized.push(row);

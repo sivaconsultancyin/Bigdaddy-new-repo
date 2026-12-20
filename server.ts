@@ -23,7 +23,7 @@ import { footballRouter } from './backend/src/football/football.routes';
 import { blacff07CricketRouter } from './backend/src/cricket/blacff07-cricket.routes';
 import { getBlacff07Config } from './backend/src/cricket/blacff07-cricket-provider';
 import { syncBlacff07Fixtures } from './backend/src/cricket/blacff07-fixture-sync';
-import { syncBlacff07LiveScores } from './backend/src/cricket/blacff07-live-score-sync';
+import { cricketScoreEndpointForCycle, syncBlacff07LiveScores } from './backend/src/cricket/blacff07-live-score-sync';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -123,6 +123,7 @@ async function startServer() {
     });
     void sync();
     let liveScoreSyncRunning = false;
+    let scorePollCycle = 0;
     const liveSync = async () => {
       // Keep a single provider poll in flight. Slow upstream responses must not
       // pile up overlapping jobs and make the displayed score even staler.
@@ -132,23 +133,27 @@ async function startServer() {
       }
       liveScoreSyncRunning = true;
       const startedAt = Date.now();
+      const endpoint = cricketScoreEndpointForCycle(scorePollCycle);
       try {
-        const result = await syncBlacff07LiveScores();
+        const result = await syncBlacff07LiveScores(endpoint);
         console.log('[cricket-provider] live score sync complete', {
+          endpoint,
           ...result,
           durationMs: Date.now() - startedAt,
         });
       } catch (error) {
         console.warn('[cricket-provider] live score sync skipped:', error instanceof Error ? error.message : String(error));
       } finally {
+        scorePollCycle += 1;
         liveScoreSyncRunning = false;
       }
     };
     void liveSync();
     const fixtureSyncTimer = setInterval(() => void sync(), 5 * 60 * 1000);
-    // Refresh live scores every 15 seconds instead of every minute. This is
-    // read-only provider data; betting/settlement continues to use Admin scoring.
-    const liveScoreSyncTimer = setInterval(() => void liveSync(), 15 * 1000);
+    // Alternate /matches/:id/live and /matches/:id/score every 7 seconds.
+    // Keep one cycle in flight; a slow provider response skips a tick rather
+    // than overlapping requests or reordering the endpoint sequence.
+    const liveScoreSyncTimer = setInterval(() => void liveSync(), 7 * 1000);
     fixtureSyncTimer.unref();
     liveScoreSyncTimer.unref();
   }
