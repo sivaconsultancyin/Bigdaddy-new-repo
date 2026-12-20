@@ -14,7 +14,7 @@ export function broadcastCricketLiveScores(rows: Array<Record<string, any>>): nu
   const wss = activeRealtimeWss;
   if (!wss || wss.clients.size === 0) return 0;
   const scores = rows.map(row => ({
-    matchId: 'feed-blacff07-' + String(row.external_match_id),
+    matchId: String(row.external_match_id),
     status: String(row.status || 'UNKNOWN').toUpperCase(),
     runs: Number.isInteger(row.runs) ? row.runs : null,
     wickets: Number.isInteger(row.wickets) ? row.wickets : null,
