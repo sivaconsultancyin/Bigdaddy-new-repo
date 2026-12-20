@@ -129,7 +129,7 @@ async function reconcileProviderFixtures(activeKeys: string[]): Promise<number> 
   return stale.length;
 }
 
-export async function syncBlacff07Fixtures(): Promise<{ fetched: number; saved: number; skipped: number; pages: number; skipReasons: Record<string, number>; skipSamples: Array<Record<string, unknown>> }> {
+export async function syncBlacff07Fixtures(): Promise<{ fetched: number; saved: number; skipped: number; pages: number; removed: number; skipReasons: Record<string, number>; skipSamples: Array<Record<string, unknown>> }> {
   if (!getBlacff07Config().enabled) throw new Error('CRICKET_BLACFF07_PROVIDER_DISABLED');
   const first = await requestBlacff07('upcoming-matches', undefined, { query: { page: '1', per_page: '50' } }) as AnyRecord;
   const pagination = first?.data?.pagination ?? first?.pagination;
@@ -172,5 +172,5 @@ export async function syncBlacff07Fixtures(): Promise<{ fetched: number; saved: 
   }
   for (let i = 0; i < normalized.length; i += 100) await saveFixtures(normalized.slice(i, i + 100));
   const removed = await reconcileProviderFixtures(normalized.map(row => String(row.fixture_key)));
-  return { fetched: all.length, saved: normalized.length, skipped: all.length - normalized.length, pages, removed, skipReasons, skipSamples } as any;
+  return { fetched: all.length, saved: normalized.length, skipped: all.length - normalized.length, pages, removed, skipReasons, skipSamples };
 }
