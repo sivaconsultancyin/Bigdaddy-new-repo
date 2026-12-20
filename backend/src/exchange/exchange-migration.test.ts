@@ -56,6 +56,9 @@ test('Main Wallet and shared escrow transfers use integer paise atomically', () 
   assert.ok(migration.includes("IF FOUND AND v_provider.status='APPROVED'"));
   assert.ok(migration.includes('EXCHANGE_PROVIDER_MARKET_NOT_ENABLED'));
   assert.ok(migration.includes('EXCHANGE_PROVIDER_LIABILITY_LIMIT_EXCEEDED'));
+  assert.ok(migration.includes('IF v_stake_paise>v_limit_order THEN RAISE EXCEPTION'));
+  assert.ok(migration.includes('SUM(CASE WHEN lay_user_id=p_user_id THEN lay_liability ELSE stake END)'));
+  assert.ok(!migration.includes('IF p_stake>v_limit_order THEN RAISE EXCEPTION'));
   assert.ok(migration.includes('EXCHANGE_PROVIDER_MAIN_WALLET_REQUIRED'));
 });
 

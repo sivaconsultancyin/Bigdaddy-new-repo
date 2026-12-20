@@ -59,6 +59,14 @@ function toOddsCents(value: string): bigint {
 function fromPaise(value: bigint): string {
   return `${value / 100n}.${(value % 100n).toString().padStart(2, '0')}`;
 }
+function publicExchangePayload(value: any): any {
+  if (Array.isArray(value)) return value.map(publicExchangePayload);
+  if (!value || typeof value !== 'object') return value;
+  const privateKeys = new Set(['userId','user_id','backUserId','back_user_id','layUserId','lay_user_id','actorId','actor_id','providerUserId','provider_user_id','exchange_user_id']);
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !privateKeys.has(key))
+    .map(([key, child]) => [key, publicExchangePayload(child)]));
+}
+
 function publicError(error: any, fallback: string) {
   const code = String(error?.message || error?.code || fallback);
   const known = /^(EXCHANGE_|INVALID_|INSUFFICIENT_|MAIN_WALLET_|BET_ESCROW_|IDEMPOTENCY_)/.test(code);
@@ -173,7 +181,7 @@ exchangeRouter.get('/markets/:marketId/events', authenticateJWT, async (req, res
     const marketId = encodeURIComponent(String(req.params.marketId));
     const events = await supabaseRequest<any[]>('GET',
       `exchange_events?select=sequence,event_type,payload,created_at&market_id=eq.${marketId}&sequence=gt.${after}&order=sequence.asc&limit=500`);
-    return res.json({ events: events || [], nextSequence: events?.[events.length - 1]?.sequence ?? after });
+    return res.json({ events: (events || []).map((event:any)=>({...event,payload:publicExchangePayload(event.payload)})), nextSequence: events?.[events.length - 1]?.sequence ?? after });
   } catch (error: any) {
     const mapped = publicError(error, 'EXCHANGE_EVENTS_UNAVAILABLE');
     return res.status(mapped.status).json(mapped.body);
@@ -184,7 +192,7 @@ exchangeRouter.get('/markets/:marketId/orders', authenticateJWT, async (req: Aut
   try {
     const marketId = encodeURIComponent(String(req.params.marketId));
     const [marketRows,rows,matches] = await Promise.all([
-      supabaseRequest<any[]>('GET',`exchange_markets?select=status,outcome&id=eq.${marketId}&limit=1`),
+      supabaseRequest<any[]>('GET',`exchange_markets?select=status&id=eq.${marketId}&limit=1`),
       supabaseRequest<any[]>('GET',
         `exchange_orders?select=id,market_id,selection,side,odds,stake,matched_stake,remaining_stake,remaining_reserve,status,liquidity_source,sequence,created_at,updated_at&market_id=eq.${marketId}&user_id=eq.${encodeURIComponent(req.user!.id)}&order=created_at.desc&limit=200`),
       supabaseRequest<any[]>('GET',

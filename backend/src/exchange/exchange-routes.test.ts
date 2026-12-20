@@ -23,6 +23,9 @@ test('order book exposes opposite-side executable quotes and price-time order le
   assert.ok(route.includes('bestBack: lay[0] || null, bestLay: back[0] || null'));
   assert.ok(route.includes(".filter(x => x.side === 'LAY')\n        .sort((a,b) => Number(b.odds)-Number(a.odds))"));
   assert.ok(route.includes('exchange_events?select=sequence,event_type,payload,created_at'));
+  assert.ok(route.includes('select=status&id=eq.'));
+  assert.ok(!route.includes('select=status,outcome&id=eq.'));
+  assert.ok(route.includes('payload:publicExchangePayload(event.payload)'));
 });
 
 test('exchange order, cancel, provider, and settlement routes are authenticated and idempotent', () => {

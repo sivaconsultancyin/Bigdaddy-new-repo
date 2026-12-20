@@ -1,5 +1,5 @@
 -- BigDaddy Hybrid Exchange Engine. Apply only after the migration has been reviewed and CI passes.
--- All amounts are rupees with paise precision, consistent with wallets and execute_wallet_transfer.
+-- All persisted wallet/order amounts are integer paise, matching wallets.balance and execute_wallet_transfer.
 
 CREATE TABLE IF NOT EXISTS public.exchange_markets (
   id text PRIMARY KEY,
@@ -256,12 +256,14 @@ BEGIN
     IF NOT FOUND THEN RAISE EXCEPTION 'EXCHANGE_PROVIDER_MARKET_NOT_ENABLED'; END IF;
     v_limit_order:=LEAST(v_limit_order,v_provider_limit.max_order_stake);
     v_limit_liability:=LEAST(v_limit_liability,v_provider_limit.max_market_liability);
-    IF p_stake>v_limit_order THEN RAISE EXCEPTION 'EXCHANGE_PROVIDER_ORDER_LIMIT_EXCEEDED'; END IF;
-    SELECT COALESCE(SUM(remaining_reserve),0) INTO v_provider_exposure
-      FROM public.exchange_orders
-     WHERE market_id=p_market_id AND user_id=p_user_id AND status IN ('OPEN','PARTIAL');
-    SELECT v_provider_exposure+COALESCE(SUM(lay_liability),0)+COALESCE((SELECT SUM(stake) FROM public.exchange_matches WHERE market_id=p_market_id AND status='OPEN' AND back_user_id=p_user_id),0)
-      INTO v_provider_exposure FROM public.exchange_matches WHERE market_id=p_market_id AND status='OPEN' AND lay_user_id=p_user_id;
+    IF v_stake_paise>v_limit_order THEN RAISE EXCEPTION 'EXCHANGE_PROVIDER_ORDER_LIMIT_EXCEEDED'; END IF;
+    SELECT
+      COALESCE((SELECT SUM(remaining_reserve) FROM public.exchange_orders
+        WHERE market_id=p_market_id AND user_id=p_user_id AND status IN ('OPEN','PARTIAL')),0)
+      +COALESCE((SELECT SUM(CASE WHEN lay_user_id=p_user_id THEN lay_liability ELSE stake END)
+        FROM public.exchange_matches
+        WHERE market_id=p_market_id AND status='OPEN' AND (lay_user_id=p_user_id OR back_user_id=p_user_id)),0)
+      INTO v_provider_exposure;
     IF v_provider_exposure>v_limit_liability THEN RAISE EXCEPTION 'EXCHANGE_PROVIDER_LIABILITY_LIMIT_EXCEEDED'; END IF;
   END IF;
 
@@ -402,10 +404,13 @@ BEGIN
   IF v_market_exposure>v_market.max_market_liability THEN RAISE EXCEPTION 'EXCHANGE_MARKET_LIABILITY_LIMIT_EXCEEDED'; END IF;
 
   IF v_source='APPROVED_PROVIDER' THEN
-    SELECT COALESCE(SUM(remaining_reserve),0) INTO v_provider_exposure
-      FROM public.exchange_orders WHERE market_id=p_market_id AND user_id=p_user_id AND status IN ('OPEN','PARTIAL');
-    SELECT v_provider_exposure+COALESCE(SUM(lay_liability),0)+COALESCE((SELECT SUM(stake) FROM public.exchange_matches WHERE market_id=p_market_id AND status='OPEN' AND back_user_id=p_user_id),0)
-      INTO v_provider_exposure FROM public.exchange_matches WHERE market_id=p_market_id AND status='OPEN' AND lay_user_id=p_user_id;
+    SELECT
+      COALESCE((SELECT SUM(remaining_reserve) FROM public.exchange_orders
+        WHERE market_id=p_market_id AND user_id=p_user_id AND status IN ('OPEN','PARTIAL')),0)
+      +COALESCE((SELECT SUM(CASE WHEN lay_user_id=p_user_id THEN lay_liability ELSE stake END)
+        FROM public.exchange_matches
+        WHERE market_id=p_market_id AND status='OPEN' AND (lay_user_id=p_user_id OR back_user_id=p_user_id)),0)
+      INTO v_provider_exposure;
     IF v_provider_exposure>v_limit_liability THEN RAISE EXCEPTION 'EXCHANGE_PROVIDER_LIABILITY_LIMIT_EXCEEDED'; END IF;
   END IF;
 
