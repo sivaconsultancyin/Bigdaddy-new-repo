@@ -18,7 +18,7 @@ export const CricketLiveScores:React.FC = () => {
     try {
       const data = await ApiClient.getCricketMatches();
       setMatches(current => {
-        const previousById = new Map(current.map(match => [match.id, match]));
+        const previousById = new Map<string, Match>(current.map(match => [match.id, match] as const));
         return (data.matches || []).map((match:Match) => {
           const previous = previousById.get(match.id);
           if (!previous) return match;
