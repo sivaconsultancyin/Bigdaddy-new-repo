@@ -55,7 +55,7 @@ test('tiny partial Lay fills never consume reserve required by unmatched remaind
  assert.equal(full.matches.length,1);assert.equal(full.matches[0].layLiabilityPaise,1);assert.equal(full.orders[0].remainingReservePaise,0);
 });
 test('Lay liability rounds up to a funded whole paise',()=>{
- assert.equal(layLiabilityPaise(1234,220),1481);assert.equal(layLiabilityPaise(50,201),1);assert.equal(layLiabilityPaise(1,150),1);
+ assert.equal(layLiabilityPaise(1234,220),1481);assert.equal(layLiabilityPaise(50,201),51);assert.equal(layLiabilityPaise(1,150),1);
 });
 test('settlement pays only matched counterparty funds and VOID refunds both sides',()=>{
  const match={id:'m1',marketId:'market',selection:'A',backOrderId:'b',layOrderId:'l',backUserId:'back',layUserId:'lay',
