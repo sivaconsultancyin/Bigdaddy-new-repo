@@ -232,7 +232,7 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
   const updates = rows.filter(row => ['LIVE', 'COMPLETED', 'CANCELLED'].includes(String(row.status).toUpperCase()));
   await Promise.all(updates.map(async row => {
     // Only provider-selected matches are visible to players; never create a player match implicitly.
-    const matchId = 'feed-blacff07-' + String(row.external_match_id);
+    const matchId = String(row.external_match_id);
     const lookup = await fetch(
       url + '/rest/v1/cricket_matches?select=current_innings,innings_scores&id=eq.' + encodeURIComponent(matchId) + '&limit=1',
       { headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey }, signal: AbortSignal.timeout(10000) },

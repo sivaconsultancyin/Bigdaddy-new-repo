@@ -14,8 +14,9 @@ test('Cricket Admin uses API-controlled scores and has no manual score-entry con
   assert.match(admin,/Automatic API scores/);
   assert.match(admin,/Live score is API-controlled/);
   assert.match(admin,/Runs, wickets and overs update automatically from the Cricket API/);
-  assert.match(admin,/Batting Team/);
-  assert.match(admin,/Bowling Team/);
+  assert.match(admin,/Batting:/);
+  assert.match(admin,/Bowling:/);
+  assert.doesNotMatch(admin,/Batting Team|Bowling Team/);
 });
 
 test('Cricket Admin upcoming matches are grouped and sorted by date',()=>{
@@ -26,7 +27,7 @@ test('Cricket Admin upcoming matches are grouped and sorted by date',()=>{
 
 test('Cricket Admin keeps only the bottom navigation and removes the duplicate top tab strip',()=>{
   assert.doesNotMatch(admin,/\(\['create','upcoming','live','market'\] as Tab\[\]\)\.map/);
-  assert.match(admin,/tab==='create'/);
+  assert.doesNotMatch(admin,/tab==='create'/);
   assert.match(admin,/tab==='upcoming'/);
   assert.match(admin,/tab==='live'/);
   assert.match(admin,/tab==='market'/);

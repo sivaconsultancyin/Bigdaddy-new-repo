@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { normalizeBlacff07Fixture } from './blacff07-fixture-sync';
+import { normalizeBlacff07Fixture, staleBlacff07FixtureKeys } from './blacff07-fixture-sync';
 
 test('normalizes valid ODI and preserves women team names', () => {
   const fixture = normalizeBlacff07Fixture({
@@ -52,4 +52,23 @@ test('recovers missing fixture team array from a clear provider title', () => {
   assert.ok(fixture);
   assert.equal(fixture.team_a, 'India');
   assert.equal(fixture.team_b, 'Sri Lanka');
+});
+
+test('provider snapshot reconciliation removes stale API fixtures but leaves unrelated keys alone', () => {
+  assert.deepEqual(
+    staleBlacff07FixtureKeys(['blacff07-1', 'blacff07-2', 'manual-3'], ['blacff07-1']),
+    ['blacff07-2'],
+  );
+  assert.deepEqual(staleBlacff07FixtureKeys(['blacff07-1'], []), ['blacff07-1']);
+});
+
+
+test('preserves the exact provider match ID for BigDaddy match identity', () => {
+  const fixture = normalizeBlacff07Fixture({
+    id: 148030, match_date: '2026-12-19', match_format: 'TEST',
+    teams: ['England', 'South Africa'], title: 'England vs South Africa, Test',
+  });
+  assert.ok(fixture);
+  assert.equal(fixture.fixture_key, 'blacff07-148030');
+  assert.equal(fixture.fixture_key.slice('blacff07-'.length), '148030');
 });
