@@ -673,7 +673,7 @@ export class ApiClient {
     return this.request('/cricket/providers/blacff07/matches/' + encodeURIComponent(matchId) + '/score', { cache:'no-store' });
   }
   public static async getBlacff07MatchLiveScore(matchId:string) {
-    return this.request('/cricket/providers/blacff07/matches/' + encodeURIComponent(matchId) + '/score/live', { cache:'no-store' });
+    return this.request('/cricket/providers/blacff07/matches/' + encodeURIComponent(matchId) + '/live', { cache:'no-store' });
   }
 
   public static async getCricketProviderLiveScores() {
