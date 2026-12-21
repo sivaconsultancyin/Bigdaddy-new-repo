@@ -20,3 +20,18 @@ test('cricket live score snapshot is retained in memory for WebSocket subscriber
     else process.env.REDIS_URL = previousRedisUrl;
   }
 });
+
+
+test('empty live score snapshots are cached to avoid repeated fallback reads', async () => {
+  const previousRedisUrl = process.env.REDIS_URL;
+  delete process.env.REDIS_URL;
+  resetCricketLiveScoreCacheForTests();
+  try {
+    await setCricketLiveScoreSnapshot([]);
+    assert.deepEqual(await getCricketLiveScoreSnapshot(), []);
+  } finally {
+    resetCricketLiveScoreCacheForTests();
+    if (previousRedisUrl === undefined) delete process.env.REDIS_URL;
+    else process.env.REDIS_URL = previousRedisUrl;
+  }
+});
