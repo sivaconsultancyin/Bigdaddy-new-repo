@@ -71,7 +71,7 @@ async function loadSnapshotFromDatabase(): Promise<CricketScore[]> {
   const columns = 'external_match_id,status,runs,wickets,overs,legal_balls,run_rate,target,current_innings,innings_scores,score_text,batting_team,bowling_team,scorecard_available,scorecard_message,last_synced_at';
   const response = await fetch(
     url + '/rest/v1/cricket_provider_live_scores?select=' + columns +
-      '&status=in.(LIVE,IN_PROGRESS,INNINGS_BREAK)&last_synced_at=gte.' +
+      '&status=in.(LIVE,IN_PROGRESS,INNINGS_BREAK,COMPLETED)&last_synced_at=gte.' +
       encodeURIComponent(new Date(Date.now() - DATABASE_FALLBACK_MAX_AGE_SECONDS * 1000).toISOString()) +
       '&order=last_synced_at.desc&limit=200',
     { headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, Accept: 'application/json' }, signal: AbortSignal.timeout(8000) },
