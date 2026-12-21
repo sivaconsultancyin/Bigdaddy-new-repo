@@ -302,6 +302,9 @@ async function autoPublishProviderLiveMatches(): Promise<void> {
   const providerRows = await supabaseRequest<any[]>('GET',
     'cricket_provider_live_scores?select=external_match_id,tournament,format,team_a,team_b,match_date,venue,status,score_text,runs,wickets,overs,legal_balls,target,current_innings,batting_team,bowling_team,last_synced_at&status=in.(LIVE,IN_PROGRESS,INNINGS_BREAK,UNKNOWN)&order=last_synced_at.desc&limit=200');
   const activeRows = (providerRows || []).filter((row:any) => isProviderScoreLive(row));
+  const existingRows = await supabaseRequest<any[]>('GET',
+    'cricket_matches?select=id,source_name,status,runs,wickets,legal_balls,current_innings,target,batting_team,bowling_team&source_name=eq.blacff07%2Fcricket-api&limit=1000');
+  const existingById = new Map((existingRows || []).map((row:any) => [String(row.id), row]));
   for (const live of activeRows) {
     const id = String(live.external_match_id || '').trim();
     const teamA = String(live.team_a || '').trim();
@@ -313,8 +316,7 @@ async function autoPublishProviderLiveMatches(): Promise<void> {
     const runsFromText = String(live.score_text || '').match(/^(\d+)\s*\/\s*(\d+)/);
     const runs = Number.isInteger(Number(live.runs)) ? Number(live.runs) : runsFromText ? Number(runsFromText[1]) : 0;
     const wickets = Number.isInteger(Number(live.wickets)) ? Number(live.wickets) : runsFromText ? Number(runsFromText[2]) : 0;
-    const existing = await supabaseRequest<any[]>('GET',
-      `cricket_matches?select=id,source_name,status,runs,wickets,legal_balls,current_innings,target,batting_team,bowling_team&id=eq.${encodeURIComponent(id)}&limit=1`);
+    const existing = existingById.get(id);
     const scorePatch = {
       status, runs, wickets,
       legal_balls: Number.isInteger(Number(live.legal_balls)) ? Number(live.legal_balls) : 0,
@@ -323,10 +325,10 @@ async function autoPublishProviderLiveMatches(): Promise<void> {
       batting_team: live.batting_team || null, bowling_team: live.bowling_team || null,
       updated_at: live.last_synced_at || new Date().toISOString(),
     };
-    if (existing?.[0]) {
+    if (existing) {
       // Only provider-owned matches receive provider score updates; admin-created matches remain untouched.
-      if (existing[0].source_name === 'blacff07/cricket-api') {
-        const current = existing[0];
+      if (existing.source_name === 'blacff07/cricket-api') {
+        const current = existing;
         const changed = Object.entries(scorePatch)
           .filter(([key, value]) => key !== 'updated_at' && JSON.stringify((current as any)[key] ?? null) !== JSON.stringify(value ?? null));
         if (changed.length) {
