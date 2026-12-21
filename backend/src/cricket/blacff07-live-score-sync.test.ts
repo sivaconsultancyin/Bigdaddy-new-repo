@@ -308,12 +308,17 @@ test('merges ball-by-ball graph history by event ID without duplicating provider
   const previous = {
     innings_scores: [],
     raw_payload: { predictions: {
-      ball_by_ball: [{ event_id: '2:4:1', over: 4, ball: 1 }, { event_id: '2:4:0', over: 4, ball: 0 }],
+      ball_by_ball: [
+        { event_id: '2:4:1', over: 4, ball: 1 },
+        { event_id: '2:4:0', over: 4, ball: 0 },
+        { text: 'FOUR', timestamp: 't1' },
+        { text: 'SIX', timestamp: 't2' },
+      ],
       probability_timeline: [{ event_id: '2:4:1', over: 4, ball: 1, probabilities: { A: 55, B: 45 } }],
     } },
   };
   const merged = mergeProviderScorecardDetails(row, previous);
-  assert.equal(merged.raw_payload.predictions.ball_by_ball.length, 2);
+  assert.equal(merged.raw_payload.predictions.ball_by_ball.length, 4);
   assert.equal(merged.raw_payload.predictions.probability_timeline.length, 1);
   assert.deepEqual(merged.raw_payload.predictions.win_probability, { status: 'estimated', probabilities: { A: 55, B: 45 } });
 });
