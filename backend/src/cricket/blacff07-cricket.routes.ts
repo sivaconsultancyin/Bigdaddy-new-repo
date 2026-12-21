@@ -56,16 +56,18 @@ blacff07CricketRouter.post('/webhook', async (req, res) => {
     return res.status(400).json({ error: 'CRICKET_WEBHOOK_PAYLOAD_INVALID' });
   }
 
-  const scoreTeams = Array.isArray(payload.score.teams) ? payload.score.teams : [];
-  const fixtureTeams = Array.isArray(payload.fixture.teams) && payload.fixture.teams.length >= 2
-    ? payload.fixture.teams : scoreTeams;
+  const scoreTeams = Array.isArray(payload.score.teams)
+    ? payload.score.teams.filter((team: unknown) => String(team ?? '').trim()) : [];
+  const suppliedFixtureTeams = Array.isArray(payload.fixture.teams)
+    ? payload.fixture.teams.filter((team: unknown) => String(team ?? '').trim()) : [];
+  const fixtureTeams = suppliedFixtureTeams.length >= 2 ? suppliedFixtureTeams : scoreTeams;
   const webhookFixture = {
     ...payload.fixture,
-    id: payload.fixture.id ?? payload.fixture.match_id ?? payload.match_id,
+    id: payload.fixture.id || payload.fixture.match_id || payload.match_id,
     teams: fixtureTeams,
-    title: payload.fixture.title ?? payload.score.title,
-    team_a: payload.fixture.team_a ?? payload.fixture.teamA ?? fixtureTeams[0],
-    team_b: payload.fixture.team_b ?? payload.fixture.teamB ?? fixtureTeams[1],
+    title: payload.fixture.title || payload.fixture.name || payload.score.title,
+    team_a: payload.fixture.team_a || payload.fixture.teamA || fixtureTeams[0],
+    team_b: payload.fixture.team_b || payload.fixture.teamB || fixtureTeams[1],
   };
   const normalizedRow = normalizeBlacff07LiveScore(webhookFixture, { data: payload.score });
   const expectedMatchId = String(payload.match_id || webhookFixture.id || '');
