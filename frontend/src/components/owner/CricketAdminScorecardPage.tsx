@@ -45,13 +45,19 @@ export const CricketAdminScorecardPage:React.FC<{match:MatchInfo;onBack:()=>void
   return()=>{active=false;window.clearInterval(timer);};
  },[id]);
 
- const root=obj(score),liveResponse=obj(live),liveRoot=obj(liveResponse.livescore??liveResponse);
- const card=obj(root.scorecard);
- const innings=rows(first(root.innings,root.innings_scores,card.innings,Array.isArray(root.scorecard)?root.scorecard:null));
+ const root=obj(score),liveResponse=obj(live);
+ // Providers may wrap live data in `data`, `livescore`, or return a score string
+ // beside flat player fields. Keep the wrapper fields and merge object payloads.
+ const livePayload=obj(liveResponse.livescore);
+ const liveRoot={...liveResponse,...(typeof liveResponse.livescore==='object'?livePayload:{})};
+ const scorePayload=obj(root.livescore);
+ const scoreRoot={...root,...(typeof root.livescore==='object'?scorePayload:{})};
+ const card=obj(scoreRoot.scorecard);
+ const innings=rows(first(scoreRoot.innings,scoreRoot.innings_scores,card.innings,Array.isArray(scoreRoot.scorecard)?scoreRoot.scorecard:null));
  const normalized=useMemo(()=>{
-  const source={...root,...liveRoot};
-  const rawBat=rows(first(root.batting,root.batters,root.batsmen,liveRoot.batting,liveRoot.batters));
-  const rawBowl=rows(first(root.bowling,root.bowlers,liveRoot.bowling,liveRoot.bowlers));
+  const source={...scoreRoot,...liveRoot};
+  const rawBat=rows(first(scoreRoot.batting,scoreRoot.batters,scoreRoot.batsmen,liveRoot.batting,liveRoot.batters));
+  const rawBowl=rows(first(scoreRoot.bowling,scoreRoot.bowlers,liveRoot.bowling,liveRoot.bowlers));
   const bat=playerRows(rawBat,'bat');
   const bowl=playerRows(rawBowl,'bowl');
   return {
@@ -65,7 +71,7 @@ export const CricketAdminScorecardPage:React.FC<{match:MatchInfo;onBack:()=>void
    bowlingTeam:first(source.bowling_team,source.bowlingTeam),
    title:first(source.title,match.tournament,match.format),
   };
- },[root,liveRoot,match]);
+ },[scoreRoot,liveRoot,match]);
  const scoreText=display(normalized.score);
  const showRows=(arr:PlayerRow[],kind:'bat'|'bowl')=><div className="overflow-x-auto"><div className="min-w-[320px]">
   <div className="grid grid-cols-6 gap-1 px-2 py-1 text-[9px] font-bold uppercase text-zinc-500"><span className="col-span-2">Player</span>{(kind==='bat'?['R','B','4s','6s','SR']:['O','M','R','W','Econ']).map(k=><span key={k}>{k}</span>)}</div>
