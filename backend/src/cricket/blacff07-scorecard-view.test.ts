@@ -47,3 +47,23 @@ test('cached live response stays compact while full scorecard retains every inni
   assert.equal(full.data.innings[1].fall_of_wickets[0].batter, 'Karnataka batter 0');
   assert.equal(full.data.scorecard_available, true);
 });
+
+
+test('compact two-player cache entries are not advertised as complete scorecards', () => {
+  const live = buildCachedLiveScoreResponse({
+    matchId: 'compact-1',
+    status: 'LIVE',
+    runs: 88,
+    wickets: 2,
+    overs: '10.4',
+    currentInnings: 1,
+    battingTeam: 'England',
+    inningsScores: [{
+      innings_number: 1,
+      batting: [{ name: 'Batter 1' }, { name: 'Batter 2' }],
+      bowling: [{ name: 'Bowler 1' }, { name: 'Bowler 2' }],
+      fall_of_wickets: [],
+    }],
+  });
+  assert.equal(live.data.scorecard_available, false);
+});
