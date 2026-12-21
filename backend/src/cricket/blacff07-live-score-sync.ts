@@ -300,11 +300,12 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
   if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
   const { url, apiKey } = config.credentials;
   const updates = rows.filter(row => ['LIVE', 'COMPLETED', 'CANCELLED'].includes(String(row.status).toUpperCase()));
+  let updatedCount = 0;
   await Promise.all(updates.map(async row => {
     // Only provider-selected matches are visible to players; never create a player match implicitly.
     const matchId = String(row.external_match_id);
     const lookup = await fetch(
-      url + '/rest/v1/cricket_matches?select=current_innings,innings_scores&id=eq.' + encodeURIComponent(matchId) + '&limit=1',
+      url + '/rest/v1/cricket_matches?select=status,runs,wickets,legal_balls,current_innings,target,batting_team,bowling_team,innings_scores&id=eq.' + encodeURIComponent(matchId) + '&limit=1',
       { headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey }, signal: AbortSignal.timeout(10000) },
     );
     if (!lookup.ok) {
@@ -317,7 +318,7 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
     const providerInnings = Array.isArray(row.innings_scores) ? row.innings_scores : [];
     const currentInnings = row.current_innings === null ? Number(existingRows[0].current_innings || 1) : Math.min(2, Number(row.current_innings));
     const inningsScores = mergeInningsScores(previousInnings, providerInnings, currentInnings, row.status);
-    const patch: Row = { updated_at: new Date().toISOString(), status: row.status === 'CANCELLED' ? 'ABANDONED' : row.status };
+    const patch: Row = { status: row.status === 'CANCELLED' ? 'ABANDONED' : row.status };
     if (row.runs !== null && row.runs !== undefined) patch.runs = row.runs;
     if (row.wickets !== null && row.wickets !== undefined) patch.wickets = row.wickets;
     if (row.legal_balls !== null && row.legal_balls !== undefined) patch.legal_balls = row.legal_balls;
@@ -326,6 +327,12 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
     if (row.batting_team) patch.batting_team = row.batting_team;
     if (row.bowling_team) patch.bowling_team = row.bowling_team;
     if (inningsScores.length) patch.innings_scores = inningsScores;
+    const current = existingRows[0];
+    const changed = Object.entries(patch).filter(([key, value]) =>
+      JSON.stringify(current[key] ?? null) !== JSON.stringify(value ?? null));
+    if (!changed.length) return;
+    const changedPatch = Object.fromEntries(changed);
+    changedPatch.updated_at = new Date().toISOString();
     const response = await fetch(
       url + '/rest/v1/cricket_matches?id=eq.' + encodeURIComponent(matchId),
       {
@@ -336,7 +343,7 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
           'Content-Type': 'application/json',
           Prefer: 'return=minimal',
         },
-        body: JSON.stringify(patch),
+        body: JSON.stringify(changedPatch),
         signal: AbortSignal.timeout(12000),
       },
     );
@@ -344,8 +351,9 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
       const detail = (await response.text().catch(() => '')).slice(0, 1000);
       throw new Error('CRICKET_PLAYER_MATCH_SCORE_SYNC_HTTP_' + response.status + (detail ? ':' + detail : ''));
     }
+    updatedCount += 1;
   }));
-  return updates.length;
+  return updatedCount;
 }
 
 export interface CricketLiveScoreFanoutSinks {
