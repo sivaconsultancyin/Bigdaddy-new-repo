@@ -115,8 +115,8 @@ function scoreFields(payload: any): Row {
       wickets: Number.isInteger(wicketsValue) && wicketsValue >= 0 && wicketsValue <= 10 ? wicketsValue : null,
       overs: overText || null,
       legal_balls: Number.isInteger(ballsValue) && ballsValue >= 0 ? ballsValue : parsedOver.legalBalls,
-      extras: Number.isInteger(Number(item?.extras)) && Number(item?.extras) >= 0 ? Number(item.extras)
-        : Number.isInteger(Number(extrasDetail?.total)) && Number(extrasDetail?.total) >= 0 ? Number(extrasDetail.total) : null,
+      extras: item?.extras !== null && item?.extras !== undefined && item?.extras !== '' && Number.isInteger(Number(item.extras)) && Number(item.extras) >= 0 ? Number(item.extras)
+        : extrasDetail?.total !== null && extrasDetail?.total !== undefined && extrasDetail?.total !== '' && Number.isInteger(Number(extrasDetail.total)) && Number(extrasDetail.total) >= 0 ? Number(extrasDetail.total) : null,
       extras_detail: extrasDetail && typeof extrasDetail === 'object' ? extrasDetail : null,
       target: Number.isInteger(Number(item?.target)) && Number(item?.target) > 0 ? Number(item.target) : null,
       batting: Array.isArray(batting) ? batting : [],
