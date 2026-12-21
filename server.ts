@@ -150,7 +150,12 @@ async function startServer() {
         liveScoreSyncRunning = false;
       }
     };
-    void liveSync();
+    const webhookPushMode = String(process.env.CRICKET_BLACFF07_WEBHOOK_MODE || '').toLowerCase() === 'true';
+    if (!webhookPushMode) {
+      void liveSync();
+    } else {
+      console.log('[cricket-provider] signed webhook mode enabled; backend score polling disabled');
+    }
     let playerMatchPublishRunning = false;
     const publishPlayerMatches = async () => {
       if (playerMatchPublishRunning) return;
@@ -169,10 +174,10 @@ async function startServer() {
     // Alternate /matches/:id/live and /matches/:id/score every 3.5 seconds.
     // Keep one cycle in flight; a slow provider response skips a tick rather
     // than overlapping requests or reordering the endpoint sequence.
-    const liveScoreSyncTimer = setInterval(() => void liveSync(), 3_500);
+    const liveScoreSyncTimer = webhookPushMode ? null : setInterval(() => void liveSync(), 3_500);
     fixtureSyncTimer.unref();
     playerMatchPublishTimer.unref();
-    liveScoreSyncTimer.unref();
+    liveScoreSyncTimer?.unref();
   }
 
   const routers = [
