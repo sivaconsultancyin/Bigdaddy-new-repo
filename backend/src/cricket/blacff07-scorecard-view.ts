@@ -51,10 +51,10 @@ function basePayload(snapshot: Row, innings: Row[]): Row {
     scorecard_available: scorecardAvailable(snapshot, innings),
     scorecard_status: scorecardAvailable(snapshot, innings) ? 'available' : 'unavailable',
     scorecard_message: snapshot.scorecardMessage ?? snapshot.scorecard_message ?? null,
-    match_format: predictions.match_format ?? snapshot.format ?? null,
-    win_probability: predictions.win_probability ?? null,
-    ball_by_ball: Array.isArray(predictions.ball_by_ball) ? predictions.ball_by_ball : [],
-    probability_timeline: Array.isArray(predictions.probability_timeline) ? predictions.probability_timeline : [],
+    match_format: predictions.match_format ?? snapshot.matchFormat ?? snapshot.format ?? null,
+    win_probability: predictions.win_probability ?? snapshot.winProbability ?? null,
+    ball_by_ball: Array.isArray(predictions.ball_by_ball) ? predictions.ball_by_ball : Array.isArray(snapshot.ballByBall) ? snapshot.ballByBall : [],
+    probability_timeline: Array.isArray(predictions.probability_timeline) ? predictions.probability_timeline : Array.isArray(snapshot.probabilityTimeline) ? snapshot.probabilityTimeline : [],
   };
 }
 
