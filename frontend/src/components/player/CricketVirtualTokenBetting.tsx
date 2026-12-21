@@ -38,15 +38,6 @@ export const CricketVirtualTokenBetting:React.FC<{matches:Match[]}>=({matches})=
  const {betResult,notifyBetResult}=useBetResultNotification();
  const {refreshWallet}=useAuth();
  const selected=useMemo(()=>matches.find(m=>m.id===selectedId)||null,[matches,selectedId]);
- const probabilityPoints=Array.isArray(selected?.probabilityTimeline)?selected!.probabilityTimeline.slice(-120):[];
- const probabilityValue=(team:string)=>Number(selected?.winProbability?.probabilities?.[team]);
- const probabilityPath=(team:string)=>probabilityPoints.map((point:any,index:number)=>{
-  const value=Number(point?.probabilities?.[team]);
-  if(!Number.isFinite(value))return null;
-  const x=probabilityPoints.length<=1?160:(index/(probabilityPoints.length-1))*320;
-  const y=108-(Math.max(0,Math.min(100,value))*0.96);
-  return x.toFixed(1)+','+y.toFixed(1);
- }).filter(Boolean).join(' ');
 
  const refresh=async()=>{if(!selectedId)return;try{const [m,b]=await Promise.all([ApiClient.request('/cricket/matches/'+encodeURIComponent(selectedId)+'/market'),ApiClient.request('/cricket/matches/'+encodeURIComponent(selectedId)+'/bets')]);setMarket(m.market||null);let exchange=null;try{const catalog=await ApiClient.request('/exchange/markets?sport=CRICKET&eventId='+encodeURIComponent(selectedId));exchange=catalog.markets?.[0]||null;}catch{}setExchangeMarket(exchange);if(exchange?.id){const [book,orders]=await Promise.all([ApiClient.request('/exchange/markets/'+encodeURIComponent(exchange.id)+'/book'),ApiClient.request('/exchange/markets/'+encodeURIComponent(exchange.id)+'/orders')]);setExchangeBook(book);const exchangeBets=(orders.orders||[]).map((o:any)=>({...o,market_type:'MATCH_ODDS',bet_side:o.side,exchange:true,orderStatus:o.status,status:String(o.status).toUpperCase()==='SETTLED'?'SETTLED':['OPEN','PARTIAL','FILLED'].includes(String(o.status).toUpperCase())||Number(o.matched_stake)>0?'OPEN':o.status}));setBets([...(b.bets||[]),...exchangeBets]);}else{setExchangeBook(null);setBets(b.bets||[]);}}catch(e:any){setMessage(e.message||'Market unavailable');}};
  useEffect(()=>{setMarket(null);setExchangeMarket(null);setExchangeBook(null);setPick(null);setAmount('');void refresh();},[selectedId]);
