@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { UserRole } from '../../../shared/src/types';
 import { getBlacff07Config, requestBlacff07 } from './blacff07-cricket-provider';
-import { fanOutCricketLiveScores, normalizeBlacff07LiveScore, syncBlacff07LiveScores } from './blacff07-live-score-sync';
+import { fanOutCricketLiveScores, mergeProviderScorecardDetails, normalizeBlacff07LiveScore, syncBlacff07LiveScores } from './blacff07-live-score-sync';
 import { syncBlacff07Fixtures } from './blacff07-fixture-sync';
 import { getCricketLiveScoreSnapshot } from './cricket-live-score-cache';
 import { buildCachedFullScorecardResponse, buildCachedLiveScoreResponse } from './blacff07-scorecard-view';
@@ -56,12 +56,16 @@ blacff07CricketRouter.post('/webhook', async (req, res) => {
     return res.status(400).json({ error: 'CRICKET_WEBHOOK_PAYLOAD_INVALID' });
   }
 
-  const row = normalizeBlacff07LiveScore(payload.fixture, { data: payload.score });
-  if (!row || String(row.external_match_id) !== String(payload.match_id || payload.fixture.id || '')) {
+  const normalizedRow = normalizeBlacff07LiveScore(payload.fixture, { data: payload.score });
+  if (!normalizedRow || String(normalizedRow.external_match_id) !== String(payload.match_id || payload.fixture.id || '')) {
     return res.status(422).json({ error: 'CRICKET_WEBHOOK_MATCH_INVALID' });
   }
 
   try {
+    const previousSnapshots = await getCricketLiveScoreSnapshot().catch(() => []);
+    const previous = previousSnapshots.find((item: any) =>
+      String(item.matchId ?? item.external_match_id ?? '') === String(normalizedRow.external_match_id));
+    const row = mergeProviderScorecardDetails(normalizedRow, previous);
     const result = await fanOutCricketLiveScores([row]);
     if (result.failures.length) {
       return res.status(503).json({ error: 'CRICKET_WEBHOOK_FANOUT_FAILED', failures: result.failures });
