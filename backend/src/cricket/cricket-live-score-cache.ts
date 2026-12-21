@@ -5,7 +5,7 @@ type CricketScore = Record<string, unknown>;
 const CACHE_KEY = 'bigdaddy:cricket:live-scores:v1';
 const CACHE_TTL_SECONDS = 30;
 const MAX_SNAPSHOT_BYTES = 512 * 1024;
-const DATABASE_FALLBACK_MAX_AGE_SECONDS = 120;
+const SCORECARD_DATABASE_FALLBACK_MAX_AGE_SECONDS = 24 * 60 * 60;
 
 let memorySnapshot: CricketScore[] = [];
 let memorySnapshotAt = 0;
@@ -69,11 +69,12 @@ async function loadSnapshotFromDatabase(): Promise<CricketScore[]> {
   if (!config.configured || !config.valid) return [];
   const { url, apiKey } = config.credentials;
   const columns = 'external_match_id,status,runs,wickets,overs,legal_balls,run_rate,target,current_innings,innings_scores,score_text,batting_team,bowling_team,scorecard_available,scorecard_message,last_synced_at';
+  const cutoff = new Date(Date.now() - SCORECARD_DATABASE_FALLBACK_MAX_AGE_SECONDS * 1000).toISOString();
+  const statusFreshnessFilter = 'status=in.(LIVE,UNKNOWN,CANCELLED,COMPLETED)&last_synced_at=gte.' +
+    encodeURIComponent(cutoff);
   const response = await fetch(
     url + '/rest/v1/cricket_provider_live_scores?select=' + columns +
-      '&status=in.(LIVE,IN_PROGRESS,INNINGS_BREAK)&last_synced_at=gte.' +
-      encodeURIComponent(new Date(Date.now() - DATABASE_FALLBACK_MAX_AGE_SECONDS * 1000).toISOString()) +
-      '&order=last_synced_at.desc&limit=200',
+      '&' + statusFreshnessFilter + '&order=last_synced_at.desc&limit=200',
     { headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, Accept: 'application/json' }, signal: AbortSignal.timeout(8000) },
   );
   if (!response.ok) throw new Error('CRICKET_CACHE_DB_FALLBACK_HTTP_' + response.status);

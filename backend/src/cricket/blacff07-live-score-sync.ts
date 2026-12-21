@@ -3,6 +3,7 @@ import { normalizeProviderMatchStatus } from './provider-live-status';
 import { getBlacff07Config, requestBlacff07 } from './blacff07-cricket-provider';
 import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 import { broadcastCricketLiveScores } from '../services/realtime-ws.service';
+import { getCricketLiveScoreSnapshot } from './cricket-live-score-cache';
 
 type Row = Record<string, any>;
 const SOURCE_NAME = 'blacff07/cricket-api';
@@ -93,14 +94,19 @@ function scoreFields(payload: any): Row {
   const target = Number.isInteger(targetRaw) && targetRaw > 0 ? targetRaw : null;
   const rawInnings = data?.current_innings ?? data?.innings_number ?? score?.innings;
   const inningsRaw = rawInnings === undefined || rawInnings === null || rawInnings === '' ? Number.NaN : Number(rawInnings);
+  const explicitCurrent = Number.isInteger(inningsRaw) && inningsRaw >= 1 && inningsRaw <= 4 ? inningsRaw : null;
   const inningsSource = Array.isArray(data?.innings) ? data.innings : Array.isArray(data?.innings_scores) ? data.innings_scores : [];
-  const inningsScores = inningsSource.map((item: Row, index: number) => {
+  const inningsScores: Row[] = inningsSource.map((item: Row, index: number) => {
     const number = Number(item?.innings_number ?? item?.inningsNumber ?? item?.innings ?? index + 1);
     const runsValue = Number(item?.runs ?? item?.total_runs);
     const wicketsValue = Number(item?.wickets);
     const overText = textValue(item?.overs, item?.over);
     const parsedOver = parseOvers(overText);
     const ballsValue = Number(item?.legal_balls ?? item?.legalBalls);
+    const batting = item?.batting ?? item?.batsmen ?? item?.batters ?? item?.batting_scorecard;
+    const bowling = item?.bowling ?? item?.bowlers ?? item?.bowling_scorecard;
+    const extrasDetail = item?.extras_detail ?? (item?.extras && typeof item.extras === 'object' ? item.extras : null);
+    const fallOfWickets = item?.fall_of_wickets ?? item?.fallOfWickets;
     return {
       innings_number: Number.isInteger(number) && number >= 1 && number <= 4 ? number : index + 1,
       batting_team: textValue(item?.batting_team, item?.battingTeam, item?.team) || null,
@@ -109,13 +115,34 @@ function scoreFields(payload: any): Row {
       wickets: Number.isInteger(wicketsValue) && wicketsValue >= 0 && wicketsValue <= 10 ? wicketsValue : null,
       overs: overText || null,
       legal_balls: Number.isInteger(ballsValue) && ballsValue >= 0 ? ballsValue : parsedOver.legalBalls,
-      extras: Number.isInteger(Number(item?.extras)) && Number(item?.extras) >= 0 ? Number(item.extras) : null,
+      extras: item?.extras !== null && item?.extras !== undefined && item?.extras !== '' && Number.isInteger(Number(item.extras)) && Number(item.extras) >= 0 ? Number(item.extras)
+        : extrasDetail?.total !== null && extrasDetail?.total !== undefined && extrasDetail?.total !== '' && Number.isInteger(Number(extrasDetail.total)) && Number(extrasDetail.total) >= 0 ? Number(extrasDetail.total) : null,
+      extras_detail: extrasDetail && typeof extrasDetail === 'object' ? extrasDetail : null,
       target: Number.isInteger(Number(item?.target)) && Number(item?.target) > 0 ? Number(item.target) : null,
+      batting: Array.isArray(batting) ? batting : [],
+      bowling: Array.isArray(bowling) ? bowling : [],
+      fall_of_wickets: Array.isArray(fallOfWickets) ? fallOfWickets : [],
       completed: item?.completed === true || item?.is_completed === true || item?.isCompleted === true,
     };
   }).filter((item: Row) => item.runs !== null && item.wickets !== null && item.batting_team);
-  const explicitCurrent = Number.isInteger(inningsRaw) && inningsRaw >= 1 && inningsRaw <= 4 ? inningsRaw : null;
   const currentInnings = explicitCurrent ?? (inningsScores.length ? inningsScores[inningsScores.length - 1].innings_number : null);
+  // The compact /live endpoint may return only the current batters/bowlers. Keep
+  // them as a partial innings until /score supplies the complete innings array.
+  if (!inningsScores.length && (Array.isArray(data?.batting) || Array.isArray(data?.bowling))) {
+    inningsScores.push({
+      innings_number: currentInnings || 1,
+      batting_team: textValue(data?.batting_team, data?.battingTeam, currentScore?.team) || null,
+      bowling_team: textValue(data?.bowling_team, data?.bowlingTeam) || null,
+      runs, wickets, overs: over.overs || null, legal_balls: legalBalls, target,
+      extras: null, extras_detail: data?.extras_detail || null,
+      batting: Array.isArray(data?.batting) ? data.batting : [],
+      bowling: Array.isArray(data?.bowling) ? data.bowling : [],
+      live_batting: Array.isArray(data?.batting) ? data.batting : [],
+      live_bowling: Array.isArray(data?.bowling) ? data.bowling : [],
+      fall_of_wickets: Array.isArray(data?.fall_of_wickets) ? data.fall_of_wickets : [],
+      completed: false,
+    });
+  }
   return {
     score_text: currentText || (runs !== null && wickets !== null ? runs + '/' + wickets : 'Score not available'),
     runs, wickets, overs: over.overs || null, legal_balls: legalBalls, run_rate: runRate, target, current_innings: currentInnings,
@@ -125,6 +152,66 @@ function scoreFields(payload: any): Row {
     scorecard_message: textValue(data?.scorecard_message, data?.scorecardMessage) || null,
     scorecard_status: textValue(data?.scorecard_status, data?.scorecardStatus) || null,
     innings_scores: inningsScores,
+  };
+}
+
+export function isProviderScorePersistenceStatus(status: unknown): boolean {
+  return ['LIVE', 'COMPLETED', 'CANCELLED', 'UNKNOWN'].includes(String(status ?? '').toUpperCase());
+}
+
+export function normalizePlayerMatchInnings(value: unknown, fallback: unknown = 1): number {
+  const supplied = Number(value);
+  const backup = Number(fallback);
+  const selected = Number.isInteger(supplied) && supplied >= 1 ? supplied : backup;
+  return Number.isInteger(selected) ? Math.max(1, Math.min(2, selected)) : 1;
+}
+
+/** Keep full scorecard rows when the next compact live poll has fewer player rows. */
+export function mergeProviderScorecardDetails(row: Row, previousSnapshot: Row | null | undefined): Row {
+  if (!previousSnapshot) return row;
+  const previousInnings = Array.isArray(previousSnapshot.innings_scores)
+    ? previousSnapshot.innings_scores
+    : Array.isArray(previousSnapshot.inningsScores) ? previousSnapshot.inningsScores : [];
+  if (!previousInnings.length) return row;
+  const incomingInnings = Array.isArray(row.innings_scores) ? row.innings_scores : [];
+  const merged = new Map<number, Row>();
+  for (const [index, value] of previousInnings.entries()) {
+    const number = Number(value?.innings_number ?? value?.inningsNumber ?? index + 1);
+    if (Number.isInteger(number) && number >= 1 && number <= 4) merged.set(number, { ...value, innings_number: number });
+  }
+  for (const [index, value] of incomingInnings.entries()) {
+    const number = Number(value?.innings_number ?? value?.inningsNumber ?? index + 1);
+    if (!Number.isInteger(number) || number < 1 || number > 4) continue;
+    const old = merged.get(number) || {};
+    const chooseRows = (incoming: unknown, prior: unknown) => {
+      const nextRows = Array.isArray(incoming) ? incoming : [];
+      const priorRows = Array.isArray(prior) ? prior : [];
+      return nextRows.length >= priorRows.length ? nextRows : priorRows;
+    };
+    merged.set(number, {
+      ...old,
+      ...value,
+      innings_number: number,
+      batting: chooseRows(value?.batting, old.batting),
+      bowling: chooseRows(value?.bowling, old.bowling),
+      live_batting: Array.isArray(value?.live_batting) && value.live_batting.length
+        ? value.live_batting : old.live_batting ?? (Array.isArray(value?.batting) ? value.batting.slice(0, 2) : []),
+      live_bowling: Array.isArray(value?.live_bowling) && value.live_bowling.length
+        ? value.live_bowling : old.live_bowling ?? (Array.isArray(value?.bowling) ? value.bowling.slice(0, 2) : []),
+      fall_of_wickets: chooseRows(value?.fall_of_wickets, old.fall_of_wickets),
+      extras_detail: value?.extras_detail ?? old.extras_detail ?? null,
+      extras: value?.extras ?? old.extras ?? null,
+    });
+  }
+  const priorAvailable = previousSnapshot.scorecard_available === true || previousSnapshot.scorecardAvailable === true;
+  const innings = [...merged.values()].sort((a, b) => Number(a.innings_number) - Number(b.innings_number));
+  return {
+    ...row,
+    innings_scores: innings,
+    scorecard_available: row.scorecard_available === true || priorAvailable,
+    scorecard_status: row.scorecard_available === true || priorAvailable
+      ? 'available' : row.scorecard_status,
+    scorecard_message: row.scorecard_message || (priorAvailable ? null : row.scorecard_message),
   };
 }
 export function normalizeBlacff07LiveScore(fixture: Row, scorePayload: any): Row | null {
@@ -204,7 +291,11 @@ async function persistLiveScores(rows: Row[]): Promise<void> {
   if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
   const { url, apiKey } = config.credentials;
   const now = Date.now();
-  const changedRows = rows.filter((row) => {
+  // The provider-live-score table intentionally stores score-bearing states only.
+  // Scheduled/unknown fixture rows remain available to in-memory UI fan-out but
+  // must not poison the whole Supabase bulk upsert with its status check constraint.
+  const persistableRows = rows.filter((row) => isProviderScorePersistenceStatus(row.status));
+  const changedRows = persistableRows.filter((row) => {
     const scoreState = {
       status: row.status, tournament: row.tournament, format: row.format,
       team_a: row.team_a, team_b: row.team_b, runs: row.runs, wickets: row.wickets,
@@ -320,13 +411,15 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
     if (!Array.isArray(existingRows) || !existingRows[0]) return;
     const previousInnings = Array.isArray(existingRows[0].innings_scores) ? existingRows[0].innings_scores : [];
     const providerInnings = Array.isArray(row.innings_scores) ? row.innings_scores : [];
-    const currentInnings = row.current_innings === null ? Number(existingRows[0].current_innings || 1) : Math.min(2, Number(row.current_innings));
+    const currentInnings = normalizePlayerMatchInnings(row.current_innings, existingRows[0].current_innings);
     const inningsScores = mergeInningsScores(previousInnings, providerInnings, currentInnings, row.status);
-    const patch: Row = { status: row.status === 'CANCELLED' ? 'ABANDONED' : row.status };
+    const patch: Row = {
+      status: row.status === 'CANCELLED' ? 'ABANDONED' : row.status,
+      current_innings: currentInnings,
+    };
     if (row.runs !== null && row.runs !== undefined) patch.runs = row.runs;
     if (row.wickets !== null && row.wickets !== undefined) patch.wickets = row.wickets;
     if (row.legal_balls !== null && row.legal_balls !== undefined) patch.legal_balls = row.legal_balls;
-    if (row.current_innings !== null && row.current_innings !== undefined) patch.current_innings = Math.min(2, Number(row.current_innings));
     if (row.target !== null && row.target !== undefined) patch.target = row.target;
     if (row.batting_team) patch.batting_team = row.batting_team;
     if (row.bowling_team) patch.bowling_team = row.bowling_team;
@@ -411,6 +504,8 @@ export async function syncBlacff07LiveScores(
   if (!Array.isArray(payload?.data?.matches) && !Array.isArray(payload?.matches) && !Array.isArray(payload?.data?.data?.matches)) throw new Error('CRICKET_BLACFF07_INVALID_LIVE_MATCHES_PAYLOAD');
   const fixtures = rowsOf(payload);
   const normalized: Row[] = [];
+  const previousSnapshots = await getCricketLiveScoreSnapshot().catch(() => []);
+  const previousByMatchId = new Map<string, any>(previousSnapshots.map((snapshot: any) => [String(snapshot.matchId ?? snapshot.external_match_id ?? ''), snapshot] as [string, any]));
   const skipReasons: Record<string, number> = {};
   for (const fixture of fixtures) {
     const id = textValue(fixture?.id, fixture?.match_id);
@@ -432,7 +527,10 @@ export async function syncBlacff07LiveScores(
     } catch {
       scorePayload = { success: false, data: { scorecard_available: false, scorecard_status: 'unavailable' } };
     }
-    const row = normalizeBlacff07LiveScore(fixture, scorePayload);
+    const normalizedRow = normalizeBlacff07LiveScore(fixture, scorePayload);
+    const row = normalizedRow
+      ? mergeProviderScorecardDetails(normalizedRow, previousByMatchId.get(String(normalizedRow.external_match_id)))
+      : null;
     if (row) normalized.push(row);
     else {
       const teams = Array.isArray(fixture?.teams) ? fixture.teams : [];

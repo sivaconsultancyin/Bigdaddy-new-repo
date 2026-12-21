@@ -114,3 +114,19 @@ test('retries transient 502 responses and returns the next successful provider r
   assert.equal(calls, 2);
   assert.deepEqual(data, { success: true, matches: [{ id: 1 }] });
 });
+
+
+test('requests the dedicated per-match full scorecard endpoint using a path ID', async () => {
+  let requested = '';
+  const fakeFetch: typeof fetch = async (input) => {
+    requested = String(input);
+    return new Response(JSON.stringify({ success: true, data: { innings: [] } }), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    });
+  };
+  const data = await requestBlacff07('match/score', '165981', {
+    config: { enabled: true, baseUrl: 'https://example.test' }, fetchImpl: fakeFetch,
+  });
+  assert.equal(requested, 'https://example.test/matches/165981/score');
+  assert.deepEqual(data, { success: true, data: { innings: [] } });
+});

@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { buildCachedFullScorecardResponse, buildCachedLiveScoreResponse } from './blacff07-scorecard-view';
+
+test('cached live response stays compact while full scorecard retains every innings row', () => {
+  const snapshot = {
+    matchId: '165981',
+    status: 'COMPLETED',
+    runs: 225,
+    wickets: 4,
+    overs: '47.2',
+    runRate: 4.75,
+    target: 222,
+    currentInnings: 2,
+    battingTeam: 'Karnataka',
+    bowlingTeam: 'Kerala',
+    scoreText: '225/4 (47.2 Ov)',
+    scorecardAvailable: true,
+    inningsScores: [
+      {
+        innings_number: 1, batting_team: 'Kerala', runs: 221, wickets: 10, overs: '48.4',
+        batting: Array.from({ length: 11 }, (_, i) => ({ name: 'Kerala batter ' + i })),
+        bowling: Array.from({ length: 6 }, (_, i) => ({ name: 'Karnataka bowler ' + i })),
+        extras_detail: { wides: 6, leg_byes: 1 },
+        fall_of_wickets: [{ batter: 'Kerala batter 0', wicket: 1, score: 19, overs: 2.5 }],
+      },
+      {
+        innings_number: 2, batting_team: 'Karnataka', runs: 225, wickets: 4, overs: '47.2',
+        batting: Array.from({ length: 11 }, (_, i) => ({ name: 'Karnataka batter ' + i })),
+        bowling: Array.from({ length: 6 }, (_, i) => ({ name: 'Kerala bowler ' + i })),
+        extras_detail: { wides: 3, leg_byes: 2 },
+        fall_of_wickets: [{ batter: 'Karnataka batter 0', wicket: 1, score: 26, overs: 9.2 }],
+      },
+    ],
+  };
+
+  const live = buildCachedLiveScoreResponse(snapshot);
+  const full = buildCachedFullScorecardResponse(snapshot);
+  assert.equal(live.data.current_score.team, 'Karnataka');
+  assert.equal(live.data.current_score.display, '225/4 (47.2 Ov)');
+  assert.equal(live.data.overs, '47.2');
+  assert.equal(live.data.batting.length, 2);
+  assert.equal(live.data.bowling.length, 2);
+  assert.equal(live.data.innings, undefined);
+  assert.equal(full.data.innings.length, 2);
+  assert.equal(full.data.innings[1].batting.length, 11);
+  assert.equal(full.data.innings[1].bowling.length, 6);
+  assert.equal(full.data.innings[1].extras_detail.leg_byes, 2);
+  assert.equal(full.data.innings[1].fall_of_wickets[0].batter, 'Karnataka batter 0');
+  assert.equal(full.data.scorecard_available, true);
+});
+
+
+test('compact two-player cache entries are not advertised as complete scorecards', () => {
+  const live = buildCachedLiveScoreResponse({
+    matchId: 'compact-1',
+    status: 'LIVE',
+    runs: 88,
+    wickets: 2,
+    overs: '10.4',
+    currentInnings: 1,
+    battingTeam: 'England',
+    inningsScores: [{
+      innings_number: 1,
+      batting: [{ name: 'Batter 1' }, { name: 'Batter 2' }],
+      bowling: [{ name: 'Bowler 1' }, { name: 'Bowler 2' }],
+      fall_of_wickets: [],
+    }],
+  });
+  assert.equal(live.data.scorecard_available, false);
+});
+
+
+test('retains a quiet scorecard but marks its live status stale after two minutes', () => {
+  const stale = buildCachedLiveScoreResponse({
+    matchId: 'stale-1',
+    status: 'LIVE',
+    updatedAt: new Date(Date.now() - 180_000).toISOString(),
+    runs: 44,
+    wickets: 1,
+    overs: '8.2',
+    currentInnings: 1,
+    inningsScores: [{
+      innings_number: 1,
+      batting: Array.from({ length: 6 }, (_, i) => ({ name: 'Batter ' + i })),
+      bowling: [{ name: 'Bowler' }],
+      fall_of_wickets: [],
+    }],
+  });
+  assert.equal(stale.data.status, 'UNKNOWN');
+  assert.equal(stale.data.score_stale, true);
+  assert.equal(stale.data.scorecard_available, true);
+  assert.equal(stale.data.current_score.runs, 44);
+});

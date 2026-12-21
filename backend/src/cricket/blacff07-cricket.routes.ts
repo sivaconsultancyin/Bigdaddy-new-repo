@@ -3,8 +3,10 @@ import { Router } from 'express';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { UserRole } from '../../../shared/src/types';
 import { getBlacff07Config, requestBlacff07 } from './blacff07-cricket-provider';
-import { fanOutCricketLiveScores, normalizeBlacff07LiveScore, syncBlacff07LiveScores } from './blacff07-live-score-sync';
+import { fanOutCricketLiveScores, mergeProviderScorecardDetails, normalizeBlacff07LiveScore, syncBlacff07LiveScores } from './blacff07-live-score-sync';
 import { syncBlacff07Fixtures } from './blacff07-fixture-sync';
+import { getCricketLiveScoreSnapshot } from './cricket-live-score-cache';
+import { buildCachedFullScorecardResponse, buildCachedLiveScoreResponse } from './blacff07-scorecard-view';
 
 export const blacff07CricketRouter = Router();
 
@@ -54,12 +56,30 @@ blacff07CricketRouter.post('/webhook', async (req, res) => {
     return res.status(400).json({ error: 'CRICKET_WEBHOOK_PAYLOAD_INVALID' });
   }
 
-  const row = normalizeBlacff07LiveScore(payload.fixture, { data: payload.score });
-  if (!row || String(row.external_match_id) !== String(payload.match_id || payload.fixture.id || '')) {
+  const scoreTeams = Array.isArray(payload.score.teams)
+    ? payload.score.teams.filter((team: unknown) => String(team ?? '').trim()) : [];
+  const suppliedFixtureTeams = Array.isArray(payload.fixture.teams)
+    ? payload.fixture.teams.filter((team: unknown) => String(team ?? '').trim()) : [];
+  const fixtureTeams = suppliedFixtureTeams.length >= 2 ? suppliedFixtureTeams : scoreTeams;
+  const webhookFixture = {
+    ...payload.fixture,
+    id: payload.fixture.id || payload.fixture.match_id || payload.match_id,
+    teams: fixtureTeams,
+    title: payload.fixture.title || payload.fixture.name || payload.score.title,
+    team_a: payload.fixture.team_a || payload.fixture.teamA || fixtureTeams[0],
+    team_b: payload.fixture.team_b || payload.fixture.teamB || fixtureTeams[1],
+  };
+  const normalizedRow = normalizeBlacff07LiveScore(webhookFixture, { data: payload.score });
+  const expectedMatchId = String(payload.match_id || webhookFixture.id || '');
+  if (!normalizedRow || String(normalizedRow.external_match_id) !== expectedMatchId) {
     return res.status(422).json({ error: 'CRICKET_WEBHOOK_MATCH_INVALID' });
   }
 
   try {
+    const previousSnapshots = await getCricketLiveScoreSnapshot().catch(() => []);
+    const previous = previousSnapshots.find((item: any) =>
+      String(item.matchId ?? item.external_match_id ?? '') === String(normalizedRow.external_match_id));
+    const row = mergeProviderScorecardDetails(normalizedRow, previous);
     const result = await fanOutCricketLiveScores([row]);
     if (result.failures.length) {
       return res.status(503).json({ error: 'CRICKET_WEBHOOK_FANOUT_FAILED', failures: result.failures });
@@ -138,16 +158,44 @@ blacff07CricketRouter.get('/live-matches', authenticateJWT, requireRole(UserRole
   }
 });
 
-for (const [path, endpoint] of [['/matches/:matchId/score', 'score'], ['/matches/:matchId/score/live', 'score/live']] as const) {
-  blacff07CricketRouter.get(path, authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (req: AuthenticatedRequest, res) => {
-    try {
-      const data = await requestBlacff07(endpoint, String(req.params.matchId));
-      return res.json({ provider: 'blacff07/cricket-api', experimental: true, data });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'CRICKET_PROVIDER_REQUEST_FAILED';
-      const disabled = message === 'CRICKET_BLACFF07_PROVIDER_DISABLED';
-      const invalid = message === 'CRICKET_PROVIDER_INVALID_MATCH_ID';
-      return res.status(disabled ? 503 : invalid ? 400 : 502).json({ error: message });
-    }
-  });
+async function sendCachedMatchScore(matchId: string, res: import('express').Response, kind: 'live' | 'score') {
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(matchId)) {
+    return res.status(400).json({ error: 'CRICKET_PROVIDER_INVALID_MATCH_ID' });
+  }
+  try {
+    const snapshots = await getCricketLiveScoreSnapshot();
+    const snapshot = snapshots.find((item: any) => String(item.matchId ?? item.external_match_id ?? '') === matchId);
+    if (!snapshot) return res.status(404).json({ error: 'CRICKET_PROVIDER_SCORE_NOT_CACHED', matchId });
+    const response = kind === 'live'
+      ? buildCachedLiveScoreResponse(snapshot)
+      : buildCachedFullScorecardResponse(snapshot);
+    return res.json({ provider: 'blacff07/cricket-api', experimental: false, ...response });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'CRICKET_PROVIDER_SCORE_CACHE_UNAVAILABLE';
+    return res.status(503).json({ error: message });
+  }
 }
+
+// Admin scorecard reads the shared Redis/memory/DB snapshot. It must not make
+// an additional provider GET on every UI refresh; the background synchronizer
+// owns provider polling and updates this cache.
+blacff07CricketRouter.get('/matches/:matchId/live', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (req: AuthenticatedRequest, res) => {
+  return sendCachedMatchScore(String(req.params.matchId), res, 'live');
+});
+
+blacff07CricketRouter.get('/matches/:matchId/score', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (req: AuthenticatedRequest, res) => {
+  return sendCachedMatchScore(String(req.params.matchId), res, 'score');
+});
+
+// Keep the legacy score/live URL available for older clients during migration.
+blacff07CricketRouter.get('/matches/:matchId/score/live', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (req: AuthenticatedRequest, res) => {
+  try {
+    const data = await requestBlacff07('score/live', String(req.params.matchId));
+    return res.json({ provider: 'blacff07/cricket-api', experimental: true, data });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'CRICKET_PROVIDER_REQUEST_FAILED';
+    const disabled = message === 'CRICKET_BLACFF07_PROVIDER_DISABLED';
+    const invalid = message === 'CRICKET_PROVIDER_INVALID_MATCH_ID';
+    return res.status(disabled ? 503 : invalid ? 400 : 502).json({ error: message });
+  }
+});

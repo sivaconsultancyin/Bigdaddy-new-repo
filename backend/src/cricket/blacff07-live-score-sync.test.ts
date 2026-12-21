@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cricketScoreEndpointForCycle, fanOutCricketLiveScores, normalizeBlacff07LiveScore } from './blacff07-live-score-sync';
+import { cricketScoreEndpointForCycle, fanOutCricketLiveScores, isProviderScorePersistenceStatus, mergeProviderScorecardDetails, normalizeBlacff07LiveScore, normalizePlayerMatchInnings } from './blacff07-live-score-sync';
 
 test('normalizes an available live score without changing team identity', () => {
   const result = normalizeBlacff07LiveScore({
@@ -181,4 +181,94 @@ test('alternates live and score endpoints on successive polling cycles', () => {
     [0, 1, 2, 3, 4, 5].map(cricketScoreEndpointForCycle),
     ['match/live', 'match/score', 'match/live', 'match/score', 'match/live', 'match/score'],
   );
+});
+
+
+test('preserves full provider batting, bowling, extras and fall-of-wickets inside each innings', () => {
+  const batting = [{ name: 'Nikin Jose', runs: 101, balls: 137, fours: 7, sixes: 2, sr: 73.72, dismissal: 'st Mohammed Azharuddeen b Sijomon Joseph' }];
+  const bowling = [{ name: 'Sijomon Joseph', overs: 9, maidens: 1, runs: 53, wickets: 2, econ: 5.9 }];
+  const result = normalizeBlacff07LiveScore({
+    id: 165981, status: 'Completed', teams: ['Karnataka', 'Kerala'], match_format: 'List A',
+  }, { data: {
+    status: 'Karnataka won by 6 wkts',
+    current_innings: 2,
+    current_score: { team: 'Karnataka', runs: 225, wickets: 4, overs: 47.2 },
+    scorecard_available: true,
+    innings: [
+      {
+        innings_number: 1, batting_team: 'Kerala', bowling_team: 'Karnataka',
+        runs: 221, wickets: 10, overs: '48.4', completed: true,
+        batting: [{ name: 'Mohammed Azharuddeen', runs: 68, balls: 82, dismissal: 'lbw b Vidwath Kaverappa' }],
+        bowling: [{ name: 'Prasidh Krishna', overs: 8.4, runs: 46, wickets: 3, econ: 5.3 }],
+        extras_detail: { byes: 0, leg_byes: 1, no_balls: 1, penalty: 0, total: 8, wides: 6 },
+        fall_of_wickets: [{ batter: 'Krishna Prasad', overs: 2.5, score: 19, wicket: 1 }],
+      },
+      {
+        innings_number: 2, batting_team: 'Karnataka', bowling_team: 'Kerala',
+        runs: 225, wickets: 4, overs: '47.2', target: 222, completed: true,
+        batting, bowling, extras_detail: { byes: 0, leg_byes: 2, no_balls: 0, penalty: 0, total: 5, wides: 3 },
+        fall_of_wickets: [{ batter: 'Mayank Agarwal', overs: 9.2, score: 26, wicket: 1 }],
+      },
+    ],
+  } });
+  assert.ok(result);
+  assert.equal(result.innings_scores.length, 2);
+  assert.equal(result.innings_scores[1].batting[0].name, 'Nikin Jose');
+  assert.equal(result.innings_scores[1].bowling[0].name, 'Sijomon Joseph');
+  assert.equal(result.innings_scores[1].extras_detail.leg_byes, 2);
+  assert.equal(result.innings_scores[1].fall_of_wickets[0].batter, 'Mayank Agarwal');
+});
+
+test('keeps a complete scorecard when the next compact live response has only two players', () => {
+  const fixture = { id: 165981, status: 'Completed', teams: ['Karnataka', 'Kerala'], match_format: 'List A' };
+  const full = normalizeBlacff07LiveScore(fixture, { data: {
+    status: 'Karnataka won by 6 wkts', current_innings: 2, scorecard_available: true,
+    current_score: { team: 'Karnataka', runs: 225, wickets: 4, overs: 47.2 },
+    innings: [{
+      innings_number: 2, batting_team: 'Karnataka', bowling_team: 'Kerala',
+      runs: 225, wickets: 4, overs: '47.2',
+      batting: Array.from({ length: 11 }, (_, i) => ({ name: 'Batter ' + i, runs: i })),
+      bowling: Array.from({ length: 6 }, (_, i) => ({ name: 'Bowler ' + i, wickets: i })),
+      extras_detail: { wides: 3, total: 5 },
+      fall_of_wickets: Array.from({ length: 4 }, (_, i) => ({ batter: 'Batter ' + i, wicket: i + 1 })),
+    }],
+  } });
+  const compact = normalizeBlacff07LiveScore(fixture, { data: {
+    status: 'Karnataka won by 6 wkts', current_innings: 2,
+    current_score: { team: 'Karnataka', runs: 225, wickets: 4, overs: 47.2 },
+    scorecard_available: false,
+    batting: [{ name: 'Nikin Jose', runs: 101 }, { name: 'Mayank Agarwal', runs: 15 }],
+    bowling: [{ name: 'Nikhil Muraleedharan', wickets: 0 }, { name: 'Eden Apple Tom', wickets: 1 }],
+  } });
+  assert.ok(full && compact);
+  const merged = mergeProviderScorecardDetails(compact, {
+    inningsScores: full.innings_scores,
+    scorecardAvailable: true,
+  });
+  assert.equal(merged.innings_scores[0].batting.length, 11);
+  assert.equal(merged.innings_scores[0].bowling.length, 6);
+  assert.equal(merged.innings_scores[0].live_batting[0].name, 'Nikin Jose');
+  assert.equal(merged.innings_scores[0].live_bowling[0].name, 'Nikhil Muraleedharan');
+  assert.equal(merged.innings_scores[0].fall_of_wickets.length, 4);
+  assert.equal(merged.innings_scores[0].extras_detail.wides, 3);
+  assert.equal(merged.scorecard_available, true);
+});
+
+
+test('provider score persistence skips scheduled and unknown fixture-only states', () => {
+  assert.equal(isProviderScorePersistenceStatus('LIVE'), true);
+  assert.equal(isProviderScorePersistenceStatus('COMPLETED'), true);
+  assert.equal(isProviderScorePersistenceStatus('CANCELLED'), true);
+  assert.equal(isProviderScorePersistenceStatus('UNKNOWN'), true);
+  assert.equal(isProviderScorePersistenceStatus('SCHEDULED'), false);
+  assert.equal(isProviderScorePersistenceStatus('IN_PROGRESS'), false);
+  assert.equal(isProviderScorePersistenceStatus('INNINGS_BREAK'), false);
+});
+
+test('player match current innings is always clamped to the database range 1..2', () => {
+  assert.equal(normalizePlayerMatchInnings(1, 2), 1);
+  assert.equal(normalizePlayerMatchInnings(2, 1), 2);
+  assert.equal(normalizePlayerMatchInnings(3, 1), 2);
+  assert.equal(normalizePlayerMatchInnings(0, 2), 2);
+  assert.equal(normalizePlayerMatchInnings(null, 0), 1);
 });
