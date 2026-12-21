@@ -56,8 +56,20 @@ blacff07CricketRouter.post('/webhook', async (req, res) => {
     return res.status(400).json({ error: 'CRICKET_WEBHOOK_PAYLOAD_INVALID' });
   }
 
-  const normalizedRow = normalizeBlacff07LiveScore(payload.fixture, { data: payload.score });
-  if (!normalizedRow || String(normalizedRow.external_match_id) !== String(payload.match_id || payload.fixture.id || '')) {
+  const scoreTeams = Array.isArray(payload.score.teams) ? payload.score.teams : [];
+  const fixtureTeams = Array.isArray(payload.fixture.teams) && payload.fixture.teams.length >= 2
+    ? payload.fixture.teams : scoreTeams;
+  const webhookFixture = {
+    ...payload.fixture,
+    id: payload.fixture.id ?? payload.fixture.match_id ?? payload.match_id,
+    teams: fixtureTeams,
+    title: payload.fixture.title ?? payload.score.title,
+    team_a: payload.fixture.team_a ?? payload.fixture.teamA ?? fixtureTeams[0],
+    team_b: payload.fixture.team_b ?? payload.fixture.teamB ?? fixtureTeams[1],
+  };
+  const normalizedRow = normalizeBlacff07LiveScore(webhookFixture, { data: payload.score });
+  const expectedMatchId = String(payload.match_id || webhookFixture.id || '');
+  if (!normalizedRow || String(normalizedRow.external_match_id) !== expectedMatchId) {
     return res.status(422).json({ error: 'CRICKET_WEBHOOK_MATCH_INVALID' });
   }
 
