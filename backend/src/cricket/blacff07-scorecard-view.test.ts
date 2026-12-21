@@ -69,3 +69,26 @@ test('compact two-player cache entries are not advertised as complete scorecards
   });
   assert.equal(live.data.scorecard_available, false);
 });
+
+
+test('retains a quiet scorecard but marks its live status stale after two minutes', () => {
+  const stale = buildCachedLiveScoreResponse({
+    matchId: 'stale-1',
+    status: 'LIVE',
+    updatedAt: new Date(Date.now() - 180_000).toISOString(),
+    runs: 44,
+    wickets: 1,
+    overs: '8.2',
+    currentInnings: 1,
+    inningsScores: [{
+      innings_number: 1,
+      batting: Array.from({ length: 6 }, (_, i) => ({ name: 'Batter ' + i })),
+      bowling: [{ name: 'Bowler' }],
+      fall_of_wickets: [],
+    }],
+  });
+  assert.equal(stale.data.status, 'UNKNOWN');
+  assert.equal(stale.data.score_stale, true);
+  assert.equal(stale.data.scorecard_available, true);
+  assert.equal(stale.data.current_score.runs, 44);
+});
