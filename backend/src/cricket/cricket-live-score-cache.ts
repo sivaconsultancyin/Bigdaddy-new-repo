@@ -7,6 +7,7 @@ const CACHE_TTL_SECONDS = 30;
 const MAX_SNAPSHOT_BYTES = 512 * 1024;
 
 let memorySnapshot: CricketScore[] = [];
+let memorySnapshotAt = 0;
 let redisClient: RedisClientType | null = null;
 let redisConnectPromise: Promise<void> | null = null;
 let databaseFallbackPromise: Promise<CricketScore[]> | null = null;
@@ -45,6 +46,7 @@ async function ensureRedisConnected(client: RedisClientType): Promise<boolean> {
 
 export async function setCricketLiveScoreSnapshot(scores: CricketScore[]): Promise<void> {
   memorySnapshot = scores.slice(0, 200);
+  memorySnapshotAt = Date.now();
   const client = getRedisClient();
   if (!client || !(await ensureRedisConnected(client))) return;
   try {
@@ -91,7 +93,7 @@ async function loadSnapshotFromDatabase(): Promise<CricketScore[]> {
 }
 
 export async function getCricketLiveScoreSnapshot(): Promise<CricketScore[]> {
-  if (memorySnapshot.length) return memorySnapshot;
+  if (memorySnapshot.length && Date.now() - memorySnapshotAt < CACHE_TTL_SECONDS * 1000) return memorySnapshot;
   const client = getRedisClient();
   if (client && await ensureRedisConnected(client)) {
     try {
@@ -100,6 +102,7 @@ export async function getCricketLiveScoreSnapshot(): Promise<CricketScore[]> {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed)) {
           memorySnapshot = parsed.slice(0, 200);
+          memorySnapshotAt = Date.now();
           return memorySnapshot;
         }
       }
@@ -111,6 +114,7 @@ export async function getCricketLiveScoreSnapshot(): Promise<CricketScore[]> {
     databaseFallbackPromise = loadSnapshotFromDatabase()
       .then((rows) => {
         memorySnapshot = rows.slice(0, 200);
+        memorySnapshotAt = Date.now();
         return memorySnapshot;
       })
       .catch((error) => {
@@ -128,5 +132,6 @@ export async function getCricketLiveScoreSnapshot(): Promise<CricketScore[]> {
 
 export function resetCricketLiveScoreCacheForTests(): void {
   memorySnapshot = [];
+  memorySnapshotAt = 0;
   databaseFallbackPromise = null;
 }
