@@ -194,6 +194,8 @@ export function mergeProviderScorecardDetails(row: Row, previousSnapshot: Row | 
   const mergedPredictions = {
     ...previousPredictions,
     ...incomingPredictions,
+    match_format: incomingPredictions.match_format ?? previousPredictions.match_format ?? null,
+    win_probability: incomingPredictions.win_probability ?? previousPredictions.win_probability ?? null,
     ball_by_ball: mergeEvents(previousPredictions.ball_by_ball, incomingPredictions.ball_by_ball),
     probability_timeline: mergeEvents(previousPredictions.probability_timeline, incomingPredictions.probability_timeline),
   };
