@@ -8,17 +8,32 @@ export type ProviderScoreStatusRow = {
   last_synced_at?: string | null;
 };
 
+export type ProviderMatchStatus = 'LIVE' | 'COMPLETED' | 'CANCELLED' | 'SCHEDULED' | 'UNKNOWN';
+
 const ACTIVE_STATUSES = new Set(['LIVE', 'IN_PROGRESS', 'INNINGS_BREAK']);
-const TERMINAL_STATUSES = new Set(['COMPLETED', 'CANCELLED', 'ABANDONED', 'NO_RESULT']);
+const TERMINAL_STATUSES = new Set(['COMPLETED', 'COMPLETE', 'FINISHED', 'RESULT', 'RESULTS', 'CANCELLED', 'CANCELED', 'ABANDONED', 'NO_RESULT', 'WASHED_OUT']);
+const SCHEDULED_STATUSES = new Set(['UPCOMING', 'UPCOMING_MATCH', 'PREVIEW', 'SCHEDULED', 'NOT_STARTED', 'FIXTURE', 'TO_BE_PLAYED', 'YET_TO_START']);
+
+export function normalizeProviderMatchStatus(value: unknown): ProviderMatchStatus {
+  const status = String(value || '').trim().toUpperCase().replace(/[\\s-]+/g, '_');
+  if (!status) return 'UNKNOWN';
+  if (TERMINAL_STATUSES.has(status) || /\\b(COMPLETED|COMPLETE|FINISHED|RESULT|CANCELLED|CANCELED|ABANDONED|NO_RESULT|WASHED_OUT)\\b/.test(status)) {
+    return /CANCEL|ABANDON|NO_RESULT|WASHED_OUT/.test(status) ? 'CANCELLED'
+      : /COMPLETED|COMPLETE|FINISHED|RESULT/.test(status) ? 'COMPLETED' : 'UNKNOWN';
+  }
+  if (ACTIVE_STATUSES.has(status) || /\\b(LIVE|IN_PROGRESS|INNINGS_BREAK|STUMPS|TEA|LUNCH)\\b/.test(status)) return 'LIVE';
+  if (SCHEDULED_STATUSES.has(status) || /\\b(UPCOMING|PREVIEW|SCHEDULED|NOT_STARTED|FIXTURE|YET_TO_START|TO_BE_PLAYED)\\b/.test(status)) return 'SCHEDULED';
+  return 'UNKNOWN';
+}
 
 export function isProviderScoreLive(
   row: ProviderScoreStatusRow,
   now = Date.now(),
   freshnessMs = 30 * 60 * 1000,
 ): boolean {
-  const status = String(row.status || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
-  if (ACTIVE_STATUSES.has(status)) return true;
-  if (TERMINAL_STATUSES.has(status) || status !== 'UNKNOWN') return false;
+  const status = normalizeProviderMatchStatus(row.status);
+  if (status === 'LIVE') return true;
+  if (status !== 'UNKNOWN') return false;
 
   const syncedAt = row.last_synced_at ? Date.parse(row.last_synced_at) : Number.NaN;
   const age = now - syncedAt;
@@ -26,7 +41,7 @@ export function isProviderScoreLive(
 
   const hasNumericScore = [row.runs, row.wickets, row.legal_balls]
     .some(value => value !== null && value !== undefined && Number.isFinite(Number(value)) && Number(value) > 0);
-  const hasScoreText = /\b\d+\s*\/\s*\d+\b/.test(String(row.score_text || ''));
-  const hasOvers = /\b\d+\.\d+\b/.test(String(row.overs || ''));
+  const hasScoreText = /\\b\\d+\\s*\\/\\s*\\d+\\b/.test(String(row.score_text || ''));
+  const hasOvers = /\\b\\d+\\.\\d+\\b/.test(String(row.overs || ''));
   return hasNumericScore || hasScoreText || hasOvers;
 }
