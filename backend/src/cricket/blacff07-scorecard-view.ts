@@ -13,8 +13,9 @@ function activeInnings(snapshot: Row, innings: Row[]): Row | undefined {
 
 function scorecardAvailable(snapshot: Row, innings: Row[]): boolean {
   return snapshot.scorecardAvailable === true || snapshot.scorecard_available === true
-    || innings.some((item) => (Array.isArray(item.batting) && item.batting.length > 0)
-      || (Array.isArray(item.bowling) && item.bowling.length > 0));
+    || innings.some((item) => (Array.isArray(item.batting) && item.batting.length > 2)
+      || (Array.isArray(item.bowling) && item.bowling.length > 2)
+      || (Array.isArray(item.fall_of_wickets) && item.fall_of_wickets.length > 0));
 }
 
 function basePayload(snapshot: Row, innings: Row[]): Row {
