@@ -3,12 +3,8 @@ import { Router } from 'express';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { UserRole } from '../../../shared/src/types';
 import { getBlacff07Config, requestBlacff07 } from './blacff07-cricket-provider';
-import {
-  fanOutCricketLiveScores,
-  normalizeBlacff07LiveScore,
-  syncBlacff07Fixtures,
-} from './blacff07-live-score-sync';
-import { syncBlacff07LiveScores } from './blacff07-live-score-sync';
+import { fanOutCricketLiveScores, normalizeBlacff07LiveScore, syncBlacff07LiveScores } from './blacff07-live-score-sync';
+import { syncBlacff07Fixtures } from './blacff07-fixture-sync';
 
 export const blacff07CricketRouter = Router();
 
