@@ -247,6 +247,8 @@ test('keeps a complete scorecard when the next compact live response has only tw
   });
   assert.equal(merged.innings_scores[0].batting.length, 11);
   assert.equal(merged.innings_scores[0].bowling.length, 6);
+  assert.equal(merged.innings_scores[0].live_batting[0].name, 'Nikin Jose');
+  assert.equal(merged.innings_scores[0].live_bowling[0].name, 'Nikhil Muraleedharan');
   assert.equal(merged.innings_scores[0].fall_of_wickets.length, 4);
   assert.equal(merged.innings_scores[0].extras_detail.wides, 3);
   assert.equal(merged.scorecard_available, true);
