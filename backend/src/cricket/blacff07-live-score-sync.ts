@@ -192,13 +192,33 @@ async function markStaleLiveScores(): Promise<void> {
   if (!response.ok) throw new Error('CRICKET_LIVE_SCORE_STALE_MARK_STORAGE_HTTP_' + response.status);
 }
 
+const SCORE_DB_HEARTBEAT_MS = 30_000;
+const lastPersistedScoreState = new Map<string, { hash: string; persistedAt: number }>();
+
 async function persistLiveScores(rows: Row[]): Promise<void> {
   const config = parseSupabaseHttpsConfig();
   if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
   const { url, apiKey } = config.credentials;
-  // PostgREST bulk upserts require every object in a JSON array to have the same keys.
-  // Keep nullable score fields present as null instead of deleting keys per row.
-  const upsertRows = rows.map(row => ({ ...row, last_synced_at: new Date().toISOString() }));
+  const now = Date.now();
+  const changedRows = rows.filter((row) => {
+    const scoreState = {
+      status: row.status, tournament: row.tournament, format: row.format,
+      team_a: row.team_a, team_b: row.team_b, runs: row.runs, wickets: row.wickets,
+      overs: row.overs, legal_balls: row.legal_balls, run_rate: row.run_rate,
+      target: row.target, current_innings: row.current_innings,
+      batting_team: row.batting_team, bowling_team: row.bowling_team,
+      innings_scores: row.innings_scores || [], score_text: row.score_text,
+      scorecard_available: row.scorecard_available, scorecard_message: row.scorecard_message,
+    };
+    const hash = createHash('sha256').update(JSON.stringify(scoreState)).digest('hex');
+    const previous = lastPersistedScoreState.get(String(row.external_match_id));
+    return !previous || previous.hash !== hash || now - previous.persistedAt >= SCORE_DB_HEARTBEAT_MS;
+  });
+  if (!changedRows.length) return;
+  // Persist immediately when a score changes, with a 30-second heartbeat for unchanged live scores.
+  // This preserves provider freshness while avoiding a database write on every 3.5-second poll.
+  const syncedAt = new Date(now).toISOString();
+  const upsertRows = changedRows.map(row => ({ ...row, last_synced_at: syncedAt }));
   const response = await fetch(url + '/rest/v1/cricket_provider_live_scores?on_conflict=external_match_id', {
     method: 'POST',
     headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
@@ -209,7 +229,22 @@ async function persistLiveScores(rows: Row[]): Promise<void> {
     const detail = (await response.text().catch(() => '')).slice(0, 1200);
     throw new Error('CRICKET_LIVE_SCORE_STORAGE_HTTP_' + response.status + (detail ? ':' + detail : ''));
   }
-  const snapshots = rows.filter(row => row.runs !== null && row.wickets !== null).map(row => {
+  for (const row of changedRows) {
+    const scoreState = {
+      status: row.status, tournament: row.tournament, format: row.format,
+      team_a: row.team_a, team_b: row.team_b, runs: row.runs, wickets: row.wickets,
+      overs: row.overs, legal_balls: row.legal_balls, run_rate: row.run_rate,
+      target: row.target, current_innings: row.current_innings,
+      batting_team: row.batting_team, bowling_team: row.bowling_team,
+      innings_scores: row.innings_scores || [], score_text: row.score_text,
+      scorecard_available: row.scorecard_available, scorecard_message: row.scorecard_message,
+    };
+    lastPersistedScoreState.set(String(row.external_match_id), {
+      hash: createHash('sha256').update(JSON.stringify(scoreState)).digest('hex'),
+      persistedAt: now,
+    });
+  }
+  const snapshots = changedRows.filter(row => row.runs !== null && row.wickets !== null).map(row => {
     const payload = { status: row.status, current_innings: row.current_innings, runs: row.runs, wickets: row.wickets, overs: row.overs, legal_balls: row.legal_balls, target: row.target, score_text: row.score_text, innings_scores: row.innings_scores || [] };
     const hash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
     return { external_match_id: row.external_match_id, score_hash: hash, payload };
