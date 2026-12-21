@@ -51,8 +51,12 @@ export function buildCachedLiveScoreResponse(snapshot: Row): Row {
     success: true,
     data: {
       ...base,
-      batting: Array.isArray(active?.batting) ? active.batting.slice(0, 2) : [],
-      bowling: Array.isArray(active?.bowling) ? active.bowling.slice(0, 2) : [],
+      batting: Array.isArray(active?.live_batting) && active.live_batting.length
+        ? active.live_batting.slice(0, 2)
+        : Array.isArray(active?.batting) ? active.batting.slice(0, 2) : [],
+      bowling: Array.isArray(active?.live_bowling) && active.live_bowling.length
+        ? active.live_bowling.slice(0, 2)
+        : Array.isArray(active?.bowling) ? active.bowling.slice(0, 2) : [],
     },
   };
 }
