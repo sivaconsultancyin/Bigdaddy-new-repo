@@ -314,7 +314,7 @@ async function autoPublishProviderLiveMatches(): Promise<void> {
     const runs = Number.isInteger(Number(live.runs)) ? Number(live.runs) : runsFromText ? Number(runsFromText[1]) : 0;
     const wickets = Number.isInteger(Number(live.wickets)) ? Number(live.wickets) : runsFromText ? Number(runsFromText[2]) : 0;
     const existing = await supabaseRequest<any[]>('GET',
-      `cricket_matches?select=id,source_name&id=eq.${encodeURIComponent(id)}&limit=1`);
+      `cricket_matches?select=id,source_name,status,runs,wickets,legal_balls,current_innings,target,batting_team,bowling_team&id=eq.${encodeURIComponent(id)}&limit=1`);
     const scorePatch = {
       status, runs, wickets,
       legal_balls: Number.isInteger(Number(live.legal_balls)) ? Number(live.legal_balls) : 0,
@@ -326,9 +326,16 @@ async function autoPublishProviderLiveMatches(): Promise<void> {
     if (existing?.[0]) {
       // Only provider-owned matches receive provider score updates; admin-created matches remain untouched.
       if (existing[0].source_name === 'blacff07/cricket-api') {
-        await supabaseRequest<any[]>('PATCH',
-          `cricket_matches?id=eq.${encodeURIComponent(id)}&source_name=eq.blacff07%2Fcricket-api`,
-          scorePatch, 'return=minimal');
+        const current = existing[0];
+        const changed = Object.entries(scorePatch)
+          .filter(([key, value]) => key !== 'updated_at' && JSON.stringify((current as any)[key] ?? null) !== JSON.stringify(value ?? null));
+        if (changed.length) {
+          const patch = Object.fromEntries(changed);
+          patch.updated_at = scorePatch.updated_at;
+          await supabaseRequest<any[]>('PATCH',
+            `cricket_matches?id=eq.${encodeURIComponent(id)}&source_name=eq.blacff07%2Fcricket-api`,
+            patch, 'return=minimal');
+        }
       }
       continue;
     }
@@ -391,10 +398,18 @@ async function autoPublishPlayerWindowFixtures(): Promise<void> {
   }
 }
 
+/** Scheduled provider-to-player publication; never run write work inside a player GET. */
+export async function syncCricketPlayerWindowFixtures(): Promise<void> {
+  await autoPublishPlayerWindowFixtures();
+}
+
+export async function syncCricketProviderLiveMatches(): Promise<void> {
+  await autoPublishProviderLiveMatches();
+}
+
 cricketRouter.get('/matches', async (_req, res) => {
   try {
-    await autoPublishPlayerWindowFixtures();
-    await autoPublishProviderLiveMatches();
+    // Provider publication runs on backend timers; player reads are read-only.
     const rows = await supabaseRequest<any[]>('GET', 'cricket_matches?select=*&source_name=eq.blacff07%2Fcricket-api&order=match_date.asc,start_time.asc&limit=1000');
     const now = Date.now();
     const end = now + 24 * 60 * 60 * 1000;
