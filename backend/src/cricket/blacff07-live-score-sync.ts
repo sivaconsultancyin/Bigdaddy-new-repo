@@ -170,7 +170,11 @@ export function normalizePlayerMatchInnings(value: unknown, fallback: unknown = 
 export function mergeProviderScorecardDetails(row: Row, previousSnapshot: Row | null | undefined): Row {
   if (!previousSnapshot) return row;
   const previousPredictions = previousSnapshot.raw_payload?.predictions
-    || previousSnapshot.rawPayload?.predictions || {};
+    || previousSnapshot.rawPayload?.predictions || {
+      win_probability: previousSnapshot.winProbability ?? null,
+      ball_by_ball: Array.isArray(previousSnapshot.ballByBall) ? previousSnapshot.ballByBall : [],
+      probability_timeline: Array.isArray(previousSnapshot.probabilityTimeline) ? previousSnapshot.probabilityTimeline : [],
+    };
   const incomingPredictions = row.raw_payload?.predictions || {};
   const mergeEvents = (prior: unknown, incoming: unknown) => {
     const values = [...(Array.isArray(prior) ? prior : []), ...(Array.isArray(incoming) ? incoming : [])];
