@@ -1,11 +1,72 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { UserRole } from '../../../shared/src/types';
 import { getBlacff07Config, requestBlacff07 } from './blacff07-cricket-provider';
-import { syncBlacff07Fixtures } from './blacff07-fixture-sync';
+import {
+  fanOutCricketLiveScores,
+  normalizeBlacff07LiveScore,
+  syncBlacff07Fixtures,
+} from './blacff07-live-score-sync';
 import { syncBlacff07LiveScores } from './blacff07-live-score-sync';
 
 export const blacff07CricketRouter = Router();
+
+const MAX_WEBHOOK_CLOCK_SKEW_SECONDS = 300;
+
+/**
+ * Provider-to-backend score push. This endpoint intentionally uses HMAC
+ * authentication rather than player/admin JWT; the provider is a service.
+ */
+blacff07CricketRouter.post('/webhook', async (req, res) => {
+  const secret = String(process.env.CRICKET_BLACFF07_WEBHOOK_SECRET || '').trim();
+  if (!secret) return res.status(503).json({ error: 'CRICKET_WEBHOOK_NOT_CONFIGURED' });
+
+  const timestamp = String(req.get('x-cricket-timestamp') || '');
+  const signature = String(req.get('x-cricket-signature') || '');
+  if (!/^\d{10}$/.test(timestamp) || !/^sha256=[a-f0-9]{64}$/i.test(signature)) {
+    return res.status(401).json({ error: 'CRICKET_WEBHOOK_SIGNATURE_INVALID' });
+  }
+  const timestampSeconds = Number(timestamp);
+  if (!Number.isSafeInteger(timestampSeconds) ||
+      Math.abs(Math.floor(Date.now() / 1000) - timestampSeconds) > MAX_WEBHOOK_CLOCK_SKEW_SECONDS) {
+    return res.status(401).json({ error: 'CRICKET_WEBHOOK_TIMESTAMP_EXPIRED' });
+  }
+
+  const body = JSON.stringify(req.body ?? {});
+  const expected = createHmac('sha256', secret).update(timestamp + '.' + body, 'utf8').digest();
+  const supplied = Buffer.from(signature.slice('sha256='.length), 'hex');
+  if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+    return res.status(401).json({ error: 'CRICKET_WEBHOOK_SIGNATURE_INVALID' });
+  }
+
+  const payload = req.body as { fixture?: Record<string, any>; score?: Record<string, any>; match_id?: string };
+  if (!payload || typeof payload !== 'object' || !payload.fixture || !payload.score ||
+      typeof payload.fixture !== 'object' || typeof payload.score !== 'object') {
+    return res.status(400).json({ error: 'CRICKET_WEBHOOK_PAYLOAD_INVALID' });
+  }
+
+  const row = normalizeBlacff07LiveScore(payload.fixture, { data: payload.score });
+  if (!row || String(row.external_match_id) !== String(payload.match_id || payload.fixture.id || '')) {
+    return res.status(422).json({ error: 'CRICKET_WEBHOOK_MATCH_INVALID' });
+  }
+
+  try {
+    const result = await fanOutCricketLiveScores([row]);
+    if (result.failures.length) {
+      return res.status(503).json({ error: 'CRICKET_WEBHOOK_FANOUT_FAILED', failures: result.failures });
+    }
+    return res.status(202).json({
+      accepted: true,
+      matchId: row.external_match_id,
+      uiClientsReached: result.uiClientsReached,
+      playerMatchesUpdated: result.playerMatchesUpdated,
+    });
+  } catch (error) {
+    console.error('[cricket-provider] signed webhook processing failed:', error instanceof Error ? error.message : String(error));
+    return res.status(503).json({ error: 'CRICKET_WEBHOOK_PROCESSING_FAILED' });
+  }
+});
 
 // Provider ingestion is OFF unless explicitly enabled. Provider scores are cached for read-only player display;
 // they must never be used for admin scoring, betting, odds, or settlement.
@@ -19,6 +80,7 @@ blacff07CricketRouter.get('/status', authenticateJWT, requireRole(UserRole.OWNER
     persistence: config.enabled ? 'PROVIDER_LIVE_SCORE_CACHE' : 'DISABLED',
     playerDisplay: config.enabled ? 'READ_ONLY' : 'DISABLED',
     productionBettingUse: 'DISABLED',
+    webhookConfigured: Boolean(String(process.env.CRICKET_BLACFF07_WEBHOOK_SECRET || '').trim()),
     sourceNotice: 'Unofficial Cricbuzz-scraping project; confirm source permissions and terms before use.',
   });
 });
