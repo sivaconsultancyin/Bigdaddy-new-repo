@@ -155,6 +155,17 @@ function scoreFields(payload: any): Row {
   };
 }
 
+export function isProviderScorePersistenceStatus(status: unknown): boolean {
+  return ['LIVE', 'IN_PROGRESS', 'INNINGS_BREAK', 'COMPLETED'].includes(String(status ?? '').toUpperCase());
+}
+
+export function normalizePlayerMatchInnings(value: unknown, fallback: unknown = 1): number {
+  const supplied = Number(value);
+  const backup = Number(fallback);
+  const selected = Number.isInteger(supplied) && supplied >= 1 ? supplied : backup;
+  return Number.isInteger(selected) ? Math.max(1, Math.min(2, selected)) : 1;
+}
+
 /** Keep full scorecard rows when the next compact live poll has fewer player rows. */
 export function mergeProviderScorecardDetails(row: Row, previousSnapshot: Row | null | undefined): Row {
   if (!previousSnapshot) return row;
@@ -283,8 +294,7 @@ async function persistLiveScores(rows: Row[]): Promise<void> {
   // The provider-live-score table intentionally stores score-bearing states only.
   // Scheduled/unknown fixture rows remain available to in-memory UI fan-out but
   // must not poison the whole Supabase bulk upsert with its status check constraint.
-  const persistableRows = rows.filter((row) =>
-    ['LIVE', 'IN_PROGRESS', 'INNINGS_BREAK', 'COMPLETED'].includes(String(row.status).toUpperCase()));
+  const persistableRows = rows.filter((row) => isProviderScorePersistenceStatus(row.status));
   const changedRows = persistableRows.filter((row) => {
     const scoreState = {
       status: row.status, tournament: row.tournament, format: row.format,
@@ -401,12 +411,7 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
     if (!Array.isArray(existingRows) || !existingRows[0]) return;
     const previousInnings = Array.isArray(existingRows[0].innings_scores) ? existingRows[0].innings_scores : [];
     const providerInnings = Array.isArray(row.innings_scores) ? row.innings_scores : [];
-    const requestedInnings = row.current_innings === null || row.current_innings === undefined
-      ? existingRows[0].current_innings : row.current_innings;
-    const requestedInningsNumber = Number(requestedInnings);
-    const currentInnings = Number.isInteger(requestedInningsNumber)
-      ? Math.max(1, Math.min(2, requestedInningsNumber))
-      : 1;
+    const currentInnings = normalizePlayerMatchInnings(row.current_innings, existingRows[0].current_innings);
     const inningsScores = mergeInningsScores(previousInnings, providerInnings, currentInnings, row.status);
     const patch: Row = {
       status: row.status === 'CANCELLED' ? 'ABANDONED' : row.status,
