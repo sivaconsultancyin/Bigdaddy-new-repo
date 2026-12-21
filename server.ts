@@ -18,7 +18,7 @@ import { recordHealthFailure } from './backend/src/services/health-monitor.servi
 import { isExpectedValidationProbe, isLoginPath } from './backend/src/services/request-monitoring';
 import { postgresStore } from './backend/src/db/postgres';
 import { attachRealtimeWebSocketServer } from './backend/src/services/realtime-ws.service';
-import { cricketRouter } from './backend/src/cricket/cricket.routes';
+import { cricketRouter, syncCricketPlayerWindowFixtures, syncCricketProviderLiveMatches } from './backend/src/cricket/cricket.routes';
 import { exchangeRouter } from './backend/src/exchange/exchange.routes';
 import { footballRouter } from './backend/src/football/football.routes';
 import { blacff07CricketRouter } from './backend/src/cricket/blacff07-cricket.routes';
@@ -117,10 +117,11 @@ async function startServer() {
   await db.init();
   await initializeBackendGameEngines();
   if (getBlacff07Config().enabled) {
-    const sync = () => syncBlacff07Fixtures().then((result) => {
+    const sync = () => syncBlacff07Fixtures().then(async (result) => {
       console.log('[cricket-provider] fixture sync complete', result);
+      await syncCricketPlayerWindowFixtures();
     }).catch((error) => {
-      console.warn('[cricket-provider] fixture sync skipped:', error instanceof Error ? error.message : String(error));
+      console.warn('[cricket-provider] fixture/player-window sync skipped:', error instanceof Error ? error.message : String(error));
     });
     void sync();
     let liveScoreSyncRunning = false;
@@ -150,12 +151,27 @@ async function startServer() {
       }
     };
     void liveSync();
+    let playerMatchPublishRunning = false;
+    const publishPlayerMatches = async () => {
+      if (playerMatchPublishRunning) return;
+      playerMatchPublishRunning = true;
+      try {
+        await syncCricketProviderLiveMatches();
+      } catch (error) {
+        console.warn('[cricket-provider] player match publication skipped:', error instanceof Error ? error.message : String(error));
+      } finally {
+        playerMatchPublishRunning = false;
+      }
+    };
+    void publishPlayerMatches();
     const fixtureSyncTimer = setInterval(() => void sync(), 5 * 60 * 1000);
+    const playerMatchPublishTimer = setInterval(() => void publishPlayerMatches(), 15_000);
     // Alternate /matches/:id/live and /matches/:id/score every 3.5 seconds.
     // Keep one cycle in flight; a slow provider response skips a tick rather
     // than overlapping requests or reordering the endpoint sequence.
     const liveScoreSyncTimer = setInterval(() => void liveSync(), 3_500);
     fixtureSyncTimer.unref();
+    playerMatchPublishTimer.unref();
     liveScoreSyncTimer.unref();
   }
 
