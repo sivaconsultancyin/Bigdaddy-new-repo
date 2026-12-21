@@ -5,6 +5,7 @@ type CricketScore = Record<string, unknown>;
 const CACHE_KEY = 'bigdaddy:cricket:live-scores:v1';
 const CACHE_TTL_SECONDS = 30;
 const MAX_SNAPSHOT_BYTES = 512 * 1024;
+const DATABASE_FALLBACK_MAX_AGE_SECONDS = 120;
 
 let memorySnapshot: CricketScore[] = [];
 let memorySnapshotAt = 0;
@@ -69,7 +70,10 @@ async function loadSnapshotFromDatabase(): Promise<CricketScore[]> {
   const { url, apiKey } = config.credentials;
   const columns = 'external_match_id,status,runs,wickets,overs,legal_balls,run_rate,target,current_innings,innings_scores,score_text,batting_team,bowling_team,scorecard_available,scorecard_message,last_synced_at';
   const response = await fetch(
-    url + '/rest/v1/cricket_provider_live_scores?select=' + columns + '&order=last_synced_at.desc&limit=200',
+    url + '/rest/v1/cricket_provider_live_scores?select=' + columns +
+      '&status=in.(LIVE,IN_PROGRESS,INNINGS_BREAK)&last_synced_at=gte.' +
+      encodeURIComponent(new Date(Date.now() - DATABASE_FALLBACK_MAX_AGE_SECONDS * 1000).toISOString()) +
+      '&order=last_synced_at.desc&limit=200',
     { headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, Accept: 'application/json' }, signal: AbortSignal.timeout(8000) },
   );
   if (!response.ok) throw new Error('CRICKET_CACHE_DB_FALLBACK_HTTP_' + response.status);
@@ -95,7 +99,7 @@ async function loadSnapshotFromDatabase(): Promise<CricketScore[]> {
 }
 
 export async function getCricketLiveScoreSnapshot(): Promise<CricketScore[]> {
-  if (memorySnapshot.length && Date.now() - memorySnapshotAt < CACHE_TTL_SECONDS * 1000) return memorySnapshot;
+  if (memorySnapshotAt > 0 && Date.now() - memorySnapshotAt < CACHE_TTL_SECONDS * 1000) return memorySnapshot;
   const client = getRedisClient();
   if (client && await ensureRedisConnected(client)) {
     try {
@@ -121,12 +125,15 @@ export async function getCricketLiveScoreSnapshot(): Promise<CricketScore[]> {
       })
       .catch((error) => {
         console.warn('[cricket-cache] Database snapshot fallback failed:', error instanceof Error ? error.message : String(error));
-        return [];
+        // Negative-cache failures/empty results briefly to avoid a DB request per subscriber.
+        memorySnapshot = [];
+        memorySnapshotAt = Date.now();
+        return memorySnapshot;
       })
       .finally(() => { databaseFallbackPromise = null; });
   }
   const rows = await databaseFallbackPromise;
-  if (rows.length && client && await ensureRedisConnected(client)) {
+  if (client && await ensureRedisConnected(client)) {
     try { await client.set(CACHE_KEY, JSON.stringify(rows), { EX: CACHE_TTL_SECONDS }); } catch { /* DB and memory remain available. */ }
   }
   return rows;
