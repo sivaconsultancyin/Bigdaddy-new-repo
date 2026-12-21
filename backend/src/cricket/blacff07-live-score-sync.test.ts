@@ -257,10 +257,12 @@ test('keeps a complete scorecard when the next compact live response has only tw
 
 test('provider score persistence skips scheduled and unknown fixture-only states', () => {
   assert.equal(isProviderScorePersistenceStatus('LIVE'), true);
-  assert.equal(isProviderScorePersistenceStatus('IN_PROGRESS'), true);
   assert.equal(isProviderScorePersistenceStatus('COMPLETED'), true);
+  assert.equal(isProviderScorePersistenceStatus('CANCELLED'), true);
+  assert.equal(isProviderScorePersistenceStatus('UNKNOWN'), true);
   assert.equal(isProviderScorePersistenceStatus('SCHEDULED'), false);
-  assert.equal(isProviderScorePersistenceStatus('UNKNOWN'), false);
+  assert.equal(isProviderScorePersistenceStatus('IN_PROGRESS'), false);
+  assert.equal(isProviderScorePersistenceStatus('INNINGS_BREAK'), false);
 });
 
 test('player match current innings is always clamped to the database range 1..2', () => {
