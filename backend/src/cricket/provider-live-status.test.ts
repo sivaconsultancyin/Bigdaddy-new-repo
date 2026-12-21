@@ -1,8 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isProviderScoreLive } from './provider-live-status';
+import { isProviderScoreLive, normalizeProviderMatchStatus } from './provider-live-status';
 
 const now = Date.parse('2026-12-20T15:30:00.000Z');
+
+test('maps provider preview and upcoming labels to scheduled', () => {
+  for (const value of ['Preview', 'Upcoming', 'Upcoming Match', 'Scheduled', 'Not Started', 'Fixture']) {
+    assert.equal(normalizeProviderMatchStatus(value), 'SCHEDULED', value);
+  }
+});
+
+test('maps explicit provider live and terminal labels', () => {
+  assert.equal(normalizeProviderMatchStatus('Live'), 'LIVE');
+  assert.equal(normalizeProviderMatchStatus('In Progress'), 'LIVE');
+  assert.equal(normalizeProviderMatchStatus('Innings Break'), 'LIVE');
+  assert.equal(normalizeProviderMatchStatus('Complete'), 'COMPLETED');
+  assert.equal(normalizeProviderMatchStatus('Match Finished'), 'COMPLETED');
+  assert.equal(normalizeProviderMatchStatus('Abandoned'), 'CANCELLED');
+});
 
 test('keeps explicit provider live states live without requiring score evidence', () => {
   assert.equal(isProviderScoreLive({ status: 'LIVE' }, now), true);
@@ -25,13 +40,16 @@ test('promotes UNKNOWN provider status when a fresh score is present', () => {
   }, now), true);
 });
 
-test('does not promote stale, scoreless, or terminal UNKNOWN rows', () => {
+test('does not promote stale, scoreless, scheduled, or terminal rows to live', () => {
   assert.equal(isProviderScoreLive({
     status: 'UNKNOWN', runs: 57, last_synced_at: '2026-12-20T14:00:00.000Z',
   }, now), false);
   assert.equal(isProviderScoreLive({
     status: 'UNKNOWN', runs: 0, wickets: 0, legal_balls: 0,
     last_synced_at: '2026-12-20T15:29:00.000Z',
+  }, now), false);
+  assert.equal(isProviderScoreLive({
+    status: 'Preview', runs: 57, last_synced_at: '2026-12-20T15:29:00.000Z',
   }, now), false);
   assert.equal(isProviderScoreLive({
     status: 'COMPLETED', runs: 57, last_synced_at: '2026-12-20T15:29:00.000Z',
