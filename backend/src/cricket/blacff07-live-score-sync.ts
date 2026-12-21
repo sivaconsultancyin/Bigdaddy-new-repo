@@ -366,6 +366,7 @@ async function persistLiveScores(rows: Row[]): Promise<void> {
       batting_team: row.batting_team, bowling_team: row.bowling_team,
       innings_scores: row.innings_scores || [], score_text: row.score_text,
       scorecard_available: row.scorecard_available, scorecard_message: row.scorecard_message,
+      predictions: row.raw_payload?.predictions ?? null,
     };
     lastPersistedScoreState.set(String(row.external_match_id), {
       hash: createHash('sha256').update(JSON.stringify(scoreState)).digest('hex'),
