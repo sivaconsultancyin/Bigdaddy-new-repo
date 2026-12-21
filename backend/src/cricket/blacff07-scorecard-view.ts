@@ -18,11 +18,20 @@ function scorecardAvailable(snapshot: Row, innings: Row[]): boolean {
       || (Array.isArray(item.fall_of_wickets) && item.fall_of_wickets.length > 0));
 }
 
+function scoreStatus(snapshot: Row): { status: string; stale: boolean } {
+  const status = String(snapshot.status ?? 'UNKNOWN').toUpperCase();
+  const updatedAt = Date.parse(String(snapshot.updatedAt ?? snapshot.last_synced_at ?? ''));
+  const stale = status === 'LIVE' && Number.isFinite(updatedAt) && Date.now() - updatedAt > 120_000;
+  return { status: stale ? 'UNKNOWN' : status, stale };
+}
+
 function basePayload(snapshot: Row, innings: Row[]): Row {
   const battingTeam = snapshot.battingTeam ?? snapshot.batting_team ?? null;
+  const freshness = scoreStatus(snapshot);
   return {
     match_id: String(snapshot.matchId ?? snapshot.external_match_id ?? ''),
-    status: snapshot.status ?? 'UNKNOWN',
+    status: freshness.status,
+    score_stale: freshness.stale,
     title: snapshot.tournament ?? snapshot.title ?? null,
     current_score: {
       display: snapshot.scoreText ?? snapshot.score_text ?? 'Score not available',
