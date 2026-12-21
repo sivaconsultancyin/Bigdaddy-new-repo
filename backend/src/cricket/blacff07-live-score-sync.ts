@@ -96,7 +96,7 @@ function scoreFields(payload: any): Row {
   const inningsRaw = rawInnings === undefined || rawInnings === null || rawInnings === '' ? Number.NaN : Number(rawInnings);
   const explicitCurrent = Number.isInteger(inningsRaw) && inningsRaw >= 1 && inningsRaw <= 4 ? inningsRaw : null;
   const inningsSource = Array.isArray(data?.innings) ? data.innings : Array.isArray(data?.innings_scores) ? data.innings_scores : [];
-  const inningsScores = inningsSource.map((item: Row, index: number) => {
+  const inningsScores: Row[] = inningsSource.map((item: Row, index: number) => {
     const number = Number(item?.innings_number ?? item?.inningsNumber ?? item?.innings ?? index + 1);
     const runsValue = Number(item?.runs ?? item?.total_runs);
     const wicketsValue = Number(item?.wickets);
