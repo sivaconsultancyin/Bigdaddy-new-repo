@@ -280,7 +280,12 @@ async function persistLiveScores(rows: Row[]): Promise<void> {
   if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
   const { url, apiKey } = config.credentials;
   const now = Date.now();
-  const changedRows = rows.filter((row) => {
+  // The provider-live-score table intentionally stores score-bearing states only.
+  // Scheduled/unknown fixture rows remain available to in-memory UI fan-out but
+  // must not poison the whole Supabase bulk upsert with its status check constraint.
+  const persistableRows = rows.filter((row) =>
+    ['LIVE', 'IN_PROGRESS', 'INNINGS_BREAK', 'COMPLETED'].includes(String(row.status).toUpperCase()));
+  const changedRows = persistableRows.filter((row) => {
     const scoreState = {
       status: row.status, tournament: row.tournament, format: row.format,
       team_a: row.team_a, team_b: row.team_b, runs: row.runs, wickets: row.wickets,
