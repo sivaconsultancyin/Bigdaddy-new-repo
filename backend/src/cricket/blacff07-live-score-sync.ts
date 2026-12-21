@@ -181,9 +181,12 @@ export function mergeProviderScorecardDetails(row: Row, previousSnapshot: Row | 
     const byId = new Map<string, Row>();
     for (const event of values) {
       if (!event || typeof event !== 'object') continue;
-      const key = String(event.event_id ?? event.eventId
-        ?? [event.innings ?? event.innings_id, event.over, event.ball].join(':'));
-      if (key.replace(/:/g, '') === '') continue;
+      const coordinates = [event.innings ?? event.innings_id, event.over, event.ball];
+      const fallback = coordinates.every((value: unknown) => value !== null && value !== undefined)
+        ? coordinates.join(':')
+        : [event.timestamp ?? event.eventTime ?? '', event.text ?? event.commText ?? ''].join('|');
+      const key = String(event.event_id ?? event.eventId ?? fallback);
+      if (!key || key === '|' || key === '::') continue;
       byId.set(key, event);
     }
     return [...byId.values()].slice(-600);
