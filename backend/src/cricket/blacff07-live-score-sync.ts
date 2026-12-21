@@ -156,7 +156,7 @@ function scoreFields(payload: any): Row {
 }
 
 export function isProviderScorePersistenceStatus(status: unknown): boolean {
-  return ['LIVE', 'IN_PROGRESS', 'INNINGS_BREAK', 'COMPLETED'].includes(String(status ?? '').toUpperCase());
+  return ['LIVE', 'COMPLETED', 'CANCELLED', 'UNKNOWN'].includes(String(status ?? '').toUpperCase());
 }
 
 export function normalizePlayerMatchInnings(value: unknown, fallback: unknown = 1): number {
