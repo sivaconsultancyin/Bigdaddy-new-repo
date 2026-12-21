@@ -272,3 +272,48 @@ test('player match current innings is always clamped to the database range 1..2'
   assert.equal(normalizePlayerMatchInnings(0, 2), 2);
   assert.equal(normalizePlayerMatchInnings(null, 0), 1);
 });
+
+test('retains provider win probability and ball-by-ball graph payload for persistence', () => {
+  const winProbability = {
+    status: 'estimated', model: 'limited_overs_chase_v1',
+    probabilities: { India: 61.2, Australia: 38.8 }, confidence: 'low',
+  };
+  const ball = { event_id: '2:12:3', innings: 2, over: 12, ball: 3, runs: 101, wickets: 2 };
+  const point = { event_id: '2:12:3', over: 12, ball: 3, probabilities: winProbability.probabilities, status: 'estimated' };
+  const row = normalizeBlacff07LiveScore(
+    { id: 901, status: 'Live', match_format: 'T20', teams: ['India', 'Australia'] },
+    { data: {
+      current_innings: 2,
+      current_score: { team: 'India', runs: 101, wickets: 2, overs: 12.3 },
+      win_probability: winProbability,
+      ball_by_ball: [ball],
+      probability_timeline: [point],
+    } },
+  );
+  assert.ok(row);
+  assert.deepEqual(row.raw_payload.predictions.win_probability, winProbability);
+  assert.deepEqual(row.raw_payload.predictions.ball_by_ball, [ball]);
+  assert.deepEqual(row.raw_payload.predictions.probability_timeline, [point]);
+});
+
+test('merges ball-by-ball graph history by event ID without duplicating provider replay', () => {
+  const row = {
+    external_match_id: '902',
+    raw_payload: { predictions: {
+      win_probability: { status: 'estimated', probabilities: { A: 55, B: 45 } },
+      ball_by_ball: [{ event_id: '2:4:1', over: 4, ball: 1 }],
+      probability_timeline: [{ event_id: '2:4:1', over: 4, ball: 1, probabilities: { A: 55, B: 45 } }],
+    } },
+  };
+  const previous = {
+    innings_scores: [],
+    raw_payload: { predictions: {
+      ball_by_ball: [{ event_id: '2:4:1', over: 4, ball: 1 }, { event_id: '2:4:0', over: 4, ball: 0 }],
+      probability_timeline: [{ event_id: '2:4:1', over: 4, ball: 1, probabilities: { A: 55, B: 45 } }],
+    } },
+  };
+  const merged = mergeProviderScorecardDetails(row, previous);
+  assert.equal(merged.raw_payload.predictions.ball_by_ball.length, 2);
+  assert.equal(merged.raw_payload.predictions.probability_timeline.length, 1);
+  assert.deepEqual(merged.raw_payload.predictions.win_probability, { status: 'estimated', probabilities: { A: 55, B: 45 } });
+});
