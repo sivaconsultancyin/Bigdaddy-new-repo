@@ -25,11 +25,13 @@ function basePayload(snapshot: Row, innings: Row[]): Row {
     status: snapshot.status ?? 'UNKNOWN',
     title: snapshot.tournament ?? snapshot.title ?? null,
     current_score: {
+      display: snapshot.scoreText ?? snapshot.score_text ?? 'Score not available',
       team: battingTeam,
       runs: Number.isInteger(snapshot.runs) ? snapshot.runs : null,
       wickets: Number.isInteger(snapshot.wickets) ? snapshot.wickets : null,
       overs: snapshot.overs ?? null,
     },
+    overs: snapshot.overs ?? null,
     run_rate: snapshot.runRate ?? snapshot.run_rate ?? null,
     current_innings: snapshot.currentInnings ?? snapshot.current_innings ?? null,
     target: snapshot.target ?? null,
