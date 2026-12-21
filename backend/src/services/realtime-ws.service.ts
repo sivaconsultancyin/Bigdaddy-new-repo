@@ -29,6 +29,10 @@ export function broadcastCricketLiveScores(rows: Array<Record<string, any>>): nu
     bowlingTeam: row.bowling_team || null,
     scorecardAvailable: row.scorecard_available === true,
     scorecardMessage: row.scorecard_message || null,
+    matchFormat: row.raw_payload?.predictions?.match_format || row.format || null,
+    winProbability: row.raw_payload?.predictions?.win_probability || null,
+    ballByBall: Array.isArray(row.raw_payload?.predictions?.ball_by_ball) ? row.raw_payload.predictions.ball_by_ball : [],
+    probabilityTimeline: Array.isArray(row.raw_payload?.predictions?.probability_timeline) ? row.raw_payload.predictions.probability_timeline : [],
     updatedAt: row.last_synced_at || row.updated_at || new Date().toISOString(),
   }));
   void setCricketLiveScoreSnapshot(scores);
