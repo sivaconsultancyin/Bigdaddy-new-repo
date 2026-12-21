@@ -68,7 +68,7 @@ async function loadSnapshotFromDatabase(): Promise<CricketScore[]> {
   const config = parseSupabaseHttpsConfig();
   if (!config.configured || !config.valid) return [];
   const { url, apiKey } = config.credentials;
-  const columns = 'external_match_id,status,runs,wickets,overs,legal_balls,run_rate,target,current_innings,innings_scores,score_text,batting_team,bowling_team,scorecard_available,scorecard_message,last_synced_at';
+  const columns = 'external_match_id,status,runs,wickets,overs,legal_balls,run_rate,target,current_innings,innings_scores,score_text,batting_team,bowling_team,scorecard_available,scorecard_message,raw_payload,last_synced_at';
   const cutoff = new Date(Date.now() - SCORECARD_DATABASE_FALLBACK_MAX_AGE_SECONDS * 1000).toISOString();
   const statusFreshnessFilter = 'status=in.(LIVE,UNKNOWN,CANCELLED,COMPLETED)&last_synced_at=gte.' +
     encodeURIComponent(cutoff);
@@ -95,6 +95,7 @@ async function loadSnapshotFromDatabase(): Promise<CricketScore[]> {
     bowlingTeam: row.bowling_team || null,
     scorecardAvailable: row.scorecard_available === true,
     scorecardMessage: row.scorecard_message || null,
+    raw_payload: row.raw_payload && typeof row.raw_payload === 'object' ? row.raw_payload : null,
     updatedAt: row.last_synced_at || null,
   }));
 }
