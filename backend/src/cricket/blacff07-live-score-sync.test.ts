@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cricketScoreEndpointForCycle, fanOutCricketLiveScores, mergeProviderScorecardDetails, normalizeBlacff07LiveScore } from './blacff07-live-score-sync';
+import { cricketScoreEndpointForCycle, fanOutCricketLiveScores, isProviderScorePersistenceStatus, mergeProviderScorecardDetails, normalizeBlacff07LiveScore, normalizePlayerMatchInnings } from './blacff07-live-score-sync';
 
 test('normalizes an available live score without changing team identity', () => {
   const result = normalizeBlacff07LiveScore({
@@ -252,4 +252,21 @@ test('keeps a complete scorecard when the next compact live response has only tw
   assert.equal(merged.innings_scores[0].fall_of_wickets.length, 4);
   assert.equal(merged.innings_scores[0].extras_detail.wides, 3);
   assert.equal(merged.scorecard_available, true);
+});
+
+
+test('provider score persistence skips scheduled and unknown fixture-only states', () => {
+  assert.equal(isProviderScorePersistenceStatus('LIVE'), true);
+  assert.equal(isProviderScorePersistenceStatus('IN_PROGRESS'), true);
+  assert.equal(isProviderScorePersistenceStatus('COMPLETED'), true);
+  assert.equal(isProviderScorePersistenceStatus('SCHEDULED'), false);
+  assert.equal(isProviderScorePersistenceStatus('UNKNOWN'), false);
+});
+
+test('player match current innings is always clamped to the database range 1..2', () => {
+  assert.equal(normalizePlayerMatchInnings(1, 2), 1);
+  assert.equal(normalizePlayerMatchInnings(2, 1), 2);
+  assert.equal(normalizePlayerMatchInnings(3, 1), 2);
+  assert.equal(normalizePlayerMatchInnings(0, 2), 2);
+  assert.equal(normalizePlayerMatchInnings(null, 0), 1);
 });
