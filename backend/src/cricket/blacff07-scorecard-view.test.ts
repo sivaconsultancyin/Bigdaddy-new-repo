@@ -37,6 +37,8 @@ test('cached live response stays compact while full scorecard retains every inni
   const live = buildCachedLiveScoreResponse(snapshot);
   const full = buildCachedFullScorecardResponse(snapshot);
   assert.equal(live.data.current_score.team, 'Karnataka');
+  assert.equal(live.data.current_score.display, '225/4 (47.2 Ov)');
+  assert.equal(live.data.overs, '47.2');
   assert.equal(live.data.batting.length, 2);
   assert.equal(live.data.bowling.length, 2);
   assert.equal(live.data.innings, undefined);
