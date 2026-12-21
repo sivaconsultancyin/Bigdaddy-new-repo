@@ -96,6 +96,10 @@ async function loadSnapshotFromDatabase(): Promise<CricketScore[]> {
     scorecardAvailable: row.scorecard_available === true,
     scorecardMessage: row.scorecard_message || null,
     raw_payload: row.raw_payload && typeof row.raw_payload === 'object' ? row.raw_payload : null,
+    matchFormat: row.raw_payload?.predictions?.match_format || null,
+    winProbability: row.raw_payload?.predictions?.win_probability || null,
+    ballByBall: Array.isArray(row.raw_payload?.predictions?.ball_by_ball) ? row.raw_payload.predictions.ball_by_ball : [],
+    probabilityTimeline: Array.isArray(row.raw_payload?.predictions?.probability_timeline) ? row.raw_payload.predictions.probability_timeline : [],
     updatedAt: row.last_synced_at || null,
   }));
 }
