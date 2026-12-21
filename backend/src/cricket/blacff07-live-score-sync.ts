@@ -401,13 +401,20 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
     if (!Array.isArray(existingRows) || !existingRows[0]) return;
     const previousInnings = Array.isArray(existingRows[0].innings_scores) ? existingRows[0].innings_scores : [];
     const providerInnings = Array.isArray(row.innings_scores) ? row.innings_scores : [];
-    const currentInnings = row.current_innings === null ? Number(existingRows[0].current_innings || 1) : Math.min(2, Number(row.current_innings));
+    const requestedInnings = row.current_innings === null || row.current_innings === undefined
+      ? existingRows[0].current_innings : row.current_innings;
+    const requestedInningsNumber = Number(requestedInnings);
+    const currentInnings = Number.isInteger(requestedInningsNumber)
+      ? Math.max(1, Math.min(2, requestedInningsNumber))
+      : 1;
     const inningsScores = mergeInningsScores(previousInnings, providerInnings, currentInnings, row.status);
-    const patch: Row = { status: row.status === 'CANCELLED' ? 'ABANDONED' : row.status };
+    const patch: Row = {
+      status: row.status === 'CANCELLED' ? 'ABANDONED' : row.status,
+      current_innings: currentInnings,
+    };
     if (row.runs !== null && row.runs !== undefined) patch.runs = row.runs;
     if (row.wickets !== null && row.wickets !== undefined) patch.wickets = row.wickets;
     if (row.legal_balls !== null && row.legal_balls !== undefined) patch.legal_balls = row.legal_balls;
-    if (row.current_innings !== null && row.current_innings !== undefined) patch.current_innings = Math.min(2, Number(row.current_innings));
     if (row.target !== null && row.target !== undefined) patch.target = row.target;
     if (row.batting_team) patch.batting_team = row.batting_team;
     if (row.bowling_team) patch.bowling_team = row.bowling_team;
