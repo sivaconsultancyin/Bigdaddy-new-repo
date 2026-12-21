@@ -19,7 +19,7 @@ export function normalizeProviderMatchStatus(value: unknown): ProviderMatchStatu
   if (!status) return 'UNKNOWN';
   // Cricbuzz-style result strings are often returned in the status field,
   // e.g. "Karnataka won by 6 wkts" rather than the literal "Complete".
-  if (/\\bwon\\s+by\\b/.test(status.toLowerCase()) || /\\bmatch\\s+(?:tied|drawn)\\b/.test(status.toLowerCase())) return 'COMPLETED';
+  if (/\bwon\s+by\b/.test(status.toLowerCase()) || /\bmatch\s+(?:tied|drawn)\b/.test(status.toLowerCase())) return 'COMPLETED';
   if (TERMINAL_STATUSES.has(status) || /(?:^|_)(?:COMPLETED|COMPLETE|FINISHED|RESULT|CANCELLED|CANCELED|ABANDONED|NO_RESULT|WASHED_OUT)(?:_|$)/.test(status)) {
     return /CANCEL|ABANDON|NO_RESULT|WASHED_OUT/.test(status) ? 'CANCELLED'
       : /COMPLETED|COMPLETE|FINISHED|RESULT/.test(status) ? 'COMPLETED' : 'UNKNOWN';
