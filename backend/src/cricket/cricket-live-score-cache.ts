@@ -20,7 +20,7 @@ function getRedisClient(): RedisClientType | null {
       url,
       socket: {
         connectTimeout: 1500,
-        reconnectStrategy: (retries) => Math.min(250 * Math.max(1, retries), 2000),
+        reconnectStrategy: (retries) => retries > 3 ? new Error('Redis reconnect limit reached') : Math.min(250 * Math.max(1, retries), 1000),
       },
     });
     redisClient.on('error', (error) => {
@@ -37,6 +37,8 @@ async function ensureRedisConnected(client: RedisClientType): Promise<boolean> {
       .then(() => undefined)
       .catch((error) => {
         console.warn('[cricket-cache] Redis connection failed; using fallback cache:', error instanceof Error ? error.message : String(error));
+        try { client.destroy(); } catch { /* Client may already be closed. */ }
+        if (redisClient === client) redisClient = null;
       })
       .finally(() => { redisConnectPromise = null; });
   }
