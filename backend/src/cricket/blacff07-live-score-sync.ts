@@ -169,10 +169,41 @@ export function normalizePlayerMatchInnings(value: unknown, fallback: unknown = 
 /** Keep full scorecard rows when the next compact live poll has fewer player rows. */
 export function mergeProviderScorecardDetails(row: Row, previousSnapshot: Row | null | undefined): Row {
   if (!previousSnapshot) return row;
+  const previousPredictions = previousSnapshot.raw_payload?.predictions
+    || previousSnapshot.rawPayload?.predictions || {
+      win_probability: previousSnapshot.winProbability ?? null,
+      ball_by_ball: Array.isArray(previousSnapshot.ballByBall) ? previousSnapshot.ballByBall : [],
+      probability_timeline: Array.isArray(previousSnapshot.probabilityTimeline) ? previousSnapshot.probabilityTimeline : [],
+    };
+  const incomingPredictions = row.raw_payload?.predictions || {};
+  const mergeEvents = (prior: unknown, incoming: unknown) => {
+    const values = [...(Array.isArray(prior) ? prior : []), ...(Array.isArray(incoming) ? incoming : [])];
+    const byId = new Map<string, Row>();
+    for (const event of values) {
+      if (!event || typeof event !== 'object') continue;
+      const coordinates = [event.innings ?? event.innings_id, event.over, event.ball];
+      const fallback = coordinates.every((value: unknown) => value !== null && value !== undefined)
+        ? coordinates.join(':')
+        : [event.timestamp ?? event.eventTime ?? '', event.text ?? event.commText ?? ''].join('|');
+      const key = String(event.event_id ?? event.eventId ?? fallback);
+      if (!key || key === '|' || key === '::') continue;
+      byId.set(key, event);
+    }
+    return [...byId.values()].slice(-600);
+  };
+  const mergedPredictions = {
+    ...previousPredictions,
+    ...incomingPredictions,
+    match_format: incomingPredictions.match_format ?? previousPredictions.match_format ?? null,
+    win_probability: incomingPredictions.win_probability ?? previousPredictions.win_probability ?? null,
+    ball_by_ball: mergeEvents(previousPredictions.ball_by_ball, incomingPredictions.ball_by_ball),
+    probability_timeline: mergeEvents(previousPredictions.probability_timeline, incomingPredictions.probability_timeline),
+  };
+  const rawPayload = { ...(row.raw_payload || {}), predictions: mergedPredictions };
   const previousInnings = Array.isArray(previousSnapshot.innings_scores)
     ? previousSnapshot.innings_scores
     : Array.isArray(previousSnapshot.inningsScores) ? previousSnapshot.inningsScores : [];
-  if (!previousInnings.length) return row;
+  if (!previousInnings.length) return { ...row, raw_payload: rawPayload };
   const incomingInnings = Array.isArray(row.innings_scores) ? row.innings_scores : [];
   const merged = new Map<number, Row>();
   for (const [index, value] of previousInnings.entries()) {
@@ -207,6 +238,7 @@ export function mergeProviderScorecardDetails(row: Row, previousSnapshot: Row | 
   const innings = [...merged.values()].sort((a, b) => Number(a.innings_number) - Number(b.innings_number));
   return {
     ...row,
+    raw_payload: rawPayload,
     innings_scores: innings,
     scorecard_available: row.scorecard_available === true || priorAvailable,
     scorecard_status: row.scorecard_available === true || priorAvailable
@@ -265,7 +297,16 @@ export function normalizeBlacff07LiveScore(fixture: Row, scorePayload: any): Row
     innings_scores: inningsScores,
     batting_team: battingTeam,
     bowling_team: bowlingTeam,
-    raw_payload: { fixture, score: scorePayload },
+    raw_payload: {
+      fixture,
+      score: scorePayload,
+      predictions: {
+        match_format: textValue(scoreData?.match_format, fixture?.match_format, fixture?.format) || null,
+        win_probability: scoreData?.win_probability && typeof scoreData.win_probability === 'object' ? scoreData.win_probability : null,
+        ball_by_ball: Array.isArray(scoreData?.ball_by_ball) ? scoreData.ball_by_ball : [],
+        probability_timeline: Array.isArray(scoreData?.probability_timeline) ? scoreData.probability_timeline : [],
+      },
+    },
   };
 }
 
@@ -304,6 +345,7 @@ async function persistLiveScores(rows: Row[]): Promise<void> {
       batting_team: row.batting_team, bowling_team: row.bowling_team,
       innings_scores: row.innings_scores || [], score_text: row.score_text,
       scorecard_available: row.scorecard_available, scorecard_message: row.scorecard_message,
+      predictions: row.raw_payload?.predictions ?? null,
     };
     const hash = createHash('sha256').update(JSON.stringify(scoreState)).digest('hex');
     const previous = lastPersistedScoreState.get(String(row.external_match_id));
@@ -333,6 +375,7 @@ async function persistLiveScores(rows: Row[]): Promise<void> {
       batting_team: row.batting_team, bowling_team: row.bowling_team,
       innings_scores: row.innings_scores || [], score_text: row.score_text,
       scorecard_available: row.scorecard_available, scorecard_message: row.scorecard_message,
+      predictions: row.raw_payload?.predictions ?? null,
     };
     lastPersistedScoreState.set(String(row.external_match_id), {
       hash: createHash('sha256').update(JSON.stringify(scoreState)).digest('hex'),
@@ -340,7 +383,7 @@ async function persistLiveScores(rows: Row[]): Promise<void> {
     });
   }
   const snapshots = changedRows.filter(row => row.runs !== null && row.wickets !== null).map(row => {
-    const payload = { status: row.status, current_innings: row.current_innings, runs: row.runs, wickets: row.wickets, overs: row.overs, legal_balls: row.legal_balls, target: row.target, score_text: row.score_text, innings_scores: row.innings_scores || [] };
+    const payload = { status: row.status, current_innings: row.current_innings, runs: row.runs, wickets: row.wickets, overs: row.overs, legal_balls: row.legal_balls, target: row.target, score_text: row.score_text, innings_scores: row.innings_scores || [], predictions: row.raw_payload?.predictions ?? null };
     const hash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
     return { external_match_id: row.external_match_id, score_hash: hash, payload };
   });

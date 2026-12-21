@@ -92,3 +92,34 @@ test('retains a quiet scorecard but marks its live status stale after two minute
   assert.equal(stale.data.scorecard_available, true);
   assert.equal(stale.data.current_score.runs, 44);
 });
+
+test('cached live and scorecard responses expose probability graph data', () => {
+  const winProbability = {
+    status: 'estimated',
+    model: 'limited_overs_chase_v1',
+    probabilities: { India: 64.5, Australia: 35.5 },
+    confidence: 'low',
+  };
+  const ballByBall = [{ event_id: '2:10:1', innings: 2, over: 10, ball: 1, runs: 80, wickets: 2 }];
+  const probabilityTimeline = [{
+    event_id: '2:10:1', over: 10, ball: 1,
+    probabilities: { India: 64.5, Australia: 35.5 }, status: 'estimated',
+  }];
+  const snapshot = {
+    matchId: 'prob-1',
+    status: 'LIVE',
+    runs: 80,
+    wickets: 2,
+    overs: '10.1',
+    battingTeam: 'India',
+    raw_payload: { predictions: { match_format: 'T20', win_probability: winProbability, ball_by_ball: ballByBall, probability_timeline: probabilityTimeline } },
+    inningsScores: [{ innings_number: 2, batting_team: 'India', bowling_team: 'Australia', runs: 80, wickets: 2, overs: '10.1', batting: [], bowling: [] }],
+  };
+  const live = buildCachedLiveScoreResponse(snapshot);
+  const full = buildCachedFullScorecardResponse(snapshot);
+  assert.deepEqual(live.data.win_probability, winProbability);
+  assert.deepEqual(live.data.ball_by_ball, ballByBall);
+  assert.deepEqual(live.data.probability_timeline, probabilityTimeline);
+  assert.equal(full.data.match_format, 'T20');
+  assert.deepEqual(full.data.probability_timeline, probabilityTimeline);
+});

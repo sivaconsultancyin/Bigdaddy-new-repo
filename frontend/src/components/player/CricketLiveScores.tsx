@@ -8,7 +8,7 @@ type Match = {
   matchDate?:string; startTime?:string; oversLimit:number; teamAPlayers?:string[]; teamBPlayers?:string[];
   teamACaptain?:string; teamBCaptain?:string; teamAWicketkeeper?:string; teamBWicketkeeper?:string;
   status:string; runs:number|null; wickets:number|null; legalBalls:number|null; currentInnings:number|null; result?:string|null;
-  battingTeam?:string|null; bowlingTeam?:string|null; target?:number|null; inningsScores?:InningsScore[]; updatedAt?:string;
+  battingTeam?:string|null; bowlingTeam?:string|null; target?:number|null; inningsScores?:InningsScore[]; matchFormat?:string|null; winProbability?:any; ballByBall?:any[]; probabilityTimeline?:any[]; updatedAt?:string;
 };
 
 // Match catalog metadata refreshes periodically; live score changes are applied directly from Backend WebSocket.
@@ -28,6 +28,8 @@ export const CricketLiveScores:React.FC = () => {
             legalBalls: previous.legalBalls, currentInnings: previous.currentInnings,
             battingTeam: previous.battingTeam, bowlingTeam: previous.bowlingTeam,
             target: previous.target, inningsScores: previous.inningsScores,
+            matchFormat: previous.matchFormat, winProbability: previous.winProbability,
+            ballByBall: previous.ballByBall, probabilityTimeline: previous.probabilityTimeline,
             updatedAt: previous.updatedAt,
           };
         });
@@ -72,6 +74,10 @@ export const CricketLiveScores:React.FC = () => {
             bowlingTeam: score.bowlingTeam || match.bowlingTeam,
             target: score.target ?? match.target,
             inningsScores: Array.isArray(score.inningsScores) ? score.inningsScores : match.inningsScores,
+            matchFormat: score.matchFormat || match.matchFormat,
+            winProbability: score.winProbability ?? match.winProbability,
+            ballByBall: Array.isArray(score.ballByBall) ? score.ballByBall : match.ballByBall,
+            probabilityTimeline: Array.isArray(score.probabilityTimeline) ? score.probabilityTimeline : match.probabilityTimeline,
             updatedAt: score.updatedAt || new Date().toISOString(),
           };
         }));
