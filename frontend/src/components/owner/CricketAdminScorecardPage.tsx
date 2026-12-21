@@ -23,7 +23,7 @@ function providerBowlers(source:any):PlayerRow[]{
 }
 function playerRows(arr:any[],kind:'bat'|'bowl'){
  return arr.map((r:any)=>kind==='bat'?{
-  name:first(r.name,r.player,r.batsman),runs:first(r.runs,r.run),balls:first(r.balls,r.ball),fours:first(r.fours,r.boundaries),sixes:first(r.sixes),strike_rate:first(r.strike_rate,r.sr),
+  name:first(r.name,r.player,r.batsman),runs:first(r.runs,r.run),balls:first(r.balls,r.ball),fours:first(r.fours,r.boundaries),sixes:first(r.sixes),strike_rate:first(r.strike_rate,r.sr),dismissal:first(r.dismissal,r.outDesc,r.outDescription,r.wicketDesc),
  }:{
   name:first(r.name,r.player,r.bowler),overs:first(r.overs,r.over),maidens:first(r.maidens,r.maiden),runs:first(r.runs,r.run),wickets:first(r.wickets,r.wicket),economy:first(r.economy,r.econ),
  }).filter(r=>validPlayer(r.name));
