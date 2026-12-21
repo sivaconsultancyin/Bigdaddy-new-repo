@@ -137,6 +137,8 @@ function scoreFields(payload: any): Row {
       extras: null, extras_detail: data?.extras_detail || null,
       batting: Array.isArray(data?.batting) ? data.batting : [],
       bowling: Array.isArray(data?.bowling) ? data.bowling : [],
+      live_batting: Array.isArray(data?.batting) ? data.batting : [],
+      live_bowling: Array.isArray(data?.bowling) ? data.bowling : [],
       fall_of_wickets: Array.isArray(data?.fall_of_wickets) ? data.fall_of_wickets : [],
       completed: false,
     });
@@ -181,6 +183,10 @@ export function mergeProviderScorecardDetails(row: Row, previousSnapshot: Row | 
       innings_number: number,
       batting: chooseRows(value?.batting, old.batting),
       bowling: chooseRows(value?.bowling, old.bowling),
+      live_batting: Array.isArray(value?.live_batting) && value.live_batting.length
+        ? value.live_batting : old.live_batting ?? (Array.isArray(value?.batting) ? value.batting.slice(0, 2) : []),
+      live_bowling: Array.isArray(value?.live_bowling) && value.live_bowling.length
+        ? value.live_bowling : old.live_bowling ?? (Array.isArray(value?.bowling) ? value.bowling.slice(0, 2) : []),
       fall_of_wickets: chooseRows(value?.fall_of_wickets, old.fall_of_wickets),
       extras_detail: value?.extras_detail ?? old.extras_detail ?? null,
       extras: value?.extras ?? old.extras ?? null,
