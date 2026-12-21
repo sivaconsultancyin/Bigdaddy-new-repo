@@ -73,7 +73,7 @@ async function loadSnapshotFromDatabase(): Promise<CricketScore[]> {
   const now = Date.now();
   const activeCutoff = new Date(now - ACTIVE_SCORE_FALLBACK_MAX_AGE_SECONDS * 1000).toISOString();
   const completedCutoff = new Date(now - COMPLETED_SCORECARD_FALLBACK_MAX_AGE_SECONDS * 1000).toISOString();
-  const statusFreshnessFilter = 'or=(and(status.in.(LIVE,IN_PROGRESS,INNINGS_BREAK),last_synced_at.gte.' +
+  const statusFreshnessFilter = 'or=(and(status.in.(LIVE,UNKNOWN,CANCELLED),last_synced_at.gte.' +
     encodeURIComponent(activeCutoff) + '),and(status.eq.COMPLETED,last_synced_at.gte.' +
     encodeURIComponent(completedCutoff) + '))';
   const response = await fetch(
