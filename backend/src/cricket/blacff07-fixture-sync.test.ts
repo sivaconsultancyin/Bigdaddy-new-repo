@@ -17,6 +17,14 @@ test('normalizes valid ODI and preserves women team names', () => {
   assert.equal(fixture.status, 'SCHEDULED');
 });
 
+test('maps provider Preview and Upcoming Match labels to SCHEDULED', () => {
+  const base = { id: 185805, match_date: '2026-12-22', match_format: 'T20I', teams: ['Thailand', 'Philippines'] };
+  assert.equal(normalizeBlacff07Fixture({ ...base, status: 'Preview' })?.status, 'SCHEDULED');
+  assert.equal(normalizeBlacff07Fixture({ ...base, status: 'Upcoming Match' })?.status, 'SCHEDULED');
+  assert.equal(normalizeBlacff07Fixture({ ...base, status: 'Live' })?.status, 'LIVE');
+  assert.equal(normalizeBlacff07Fixture({ ...base, status: 'Complete' })?.status, 'COMPLETED');
+});
+
 test('imports Test matches and still rejects missing dates or unresolved teams', () => {
   const base = { id: 1, match_date: '2026-12-19', teams: ['India', 'Sri Lanka'], status: 'Upcoming' };
   assert.equal(normalizeBlacff07Fixture({ ...base, match_format: 'TEST' })?.format, 'TEST');

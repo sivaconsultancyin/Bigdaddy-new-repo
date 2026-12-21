@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { normalizeProviderMatchStatus } from './provider-live-status';
 import { getBlacff07Config, requestBlacff07 } from './blacff07-cricket-provider';
 import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 import { broadcastCricketLiveScores } from '../services/realtime-ws.service';
@@ -137,11 +138,14 @@ export function normalizeBlacff07LiveScore(fixture: Row, scorePayload: any): Row
   if (!id || !/^[A-Za-z0-9_-]{1,80}$/.test(id) || !teamA || !teamB || /^tbc$/i.test(teamA) || /^tbc$/i.test(teamB)) return null;
   const score = scoreFields(scorePayload);
   const scoreData = unwrap(scorePayload);
-  const scoreStatus = textValue(scoreData?.status).toUpperCase();
-  const fixtureStatus = (/LIVE|IN PROGRESS|INNINGS BREAK|COMPLETED|FINISHED|RESULT|CANCEL|ABANDON/.test(scoreStatus) ? scoreStatus : textValue(fixture?.status)).toUpperCase();
-  const status = /COMPLETED|FINISHED|RESULT/.test(fixtureStatus) ? 'COMPLETED'
-    : /CANCEL|ABANDON/.test(fixtureStatus) ? 'CANCELLED'
-    : /LIVE|IN PROGRESS|INNINGS BREAK/.test(fixtureStatus) ? 'LIVE' : 'UNKNOWN';
+  const scoreStatus = normalizeProviderMatchStatus(scoreData?.status);
+  const fixtureStatus = normalizeProviderMatchStatus(fixture?.status);
+  const descriptiveStatus = normalizeProviderMatchStatus(textValue(fixture?.tournament, fixture?.series_name, fixture?.title));
+  // Prefer the per-match score endpoint, then fixture status, then descriptive
+  // provider labels such as "Only T20I - Preview". Never promote Preview to LIVE.
+  const status = scoreStatus !== 'UNKNOWN' ? scoreStatus
+    : fixtureStatus !== 'UNKNOWN' ? fixtureStatus
+    : descriptiveStatus;
   const format = textValue(fixture?.match_format, fixture?.format).toUpperCase().replace(/\s+/g, '_') || 'UNKNOWN';
   // The provider's top-level batting/bowling fields can lag behind the innings
   // array at an innings transition. Prefer the innings matching current_innings,

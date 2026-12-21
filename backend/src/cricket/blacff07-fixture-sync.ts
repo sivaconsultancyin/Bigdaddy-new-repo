@@ -1,4 +1,5 @@
 import { getBlacff07Config, requestBlacff07 } from './blacff07-cricket-provider';
+import { normalizeProviderMatchStatus } from './provider-live-status';
 import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 
 type AnyRecord = Record<string, any>;
@@ -70,10 +71,10 @@ export function normalizeBlacff07Fixture(row: AnyRecord): AnyRecord | null {
   if (!rawFormat) return null;
   const format = rawFormat.includes('LEAGUE') || rawFormat.includes('DOMESTIC') ? 'LEAGUE'
     : rawFormat.replace(/[^A-Z0-9_]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
-  const statusRaw = String(row.status ?? '').toUpperCase();
-  const status = statusRaw.includes('LIVE') || statusRaw.includes('IN PROGRESS') ? 'LIVE'
-    : statusRaw.includes('COMPLETED') || statusRaw.includes('RESULT') || statusRaw.includes('FINISHED') ? 'COMPLETED'
-    : statusRaw.includes('CANCEL') || statusRaw.includes('ABANDON') ? 'CANCELLED' : 'SCHEDULED';
+  const providerStatus = normalizeProviderMatchStatus(row.status);
+  // The upcoming endpoint is a scheduled-fixture feed; unknown labels there
+  // must remain scheduled rather than becoming UNKNOWN or disappearing.
+  const status = providerStatus === 'UNKNOWN' ? 'SCHEDULED' : providerStatus;
   const tournament = String(row.tournament ?? row.series_name ?? row.competition ?? row.event_name ?? title.split(',').slice(-1)[0] ?? 'Cricket').trim().slice(0,120) || 'Cricket';
   const isWomen = /women/i.test(title + ' ' + teamA + ' ' + teamB);
   const category = isWomen ? 'WOMENS' : format === 'LEAGUE' ? 'LEAGUE'

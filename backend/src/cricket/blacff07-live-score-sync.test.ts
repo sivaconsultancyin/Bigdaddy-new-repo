@@ -67,6 +67,20 @@ test('accepts Test and other cricket formats in the live provider feed', () => {
   }
 });
 
+test('maps a provider Preview score snapshot to SCHEDULED instead of UNKNOWN or LIVE', () => {
+  const result = normalizeBlacff07LiveScore({
+    id: 185805,
+    status: 'Preview',
+    match_format: 'T20I',
+    teams: ['Thailand', 'Philippines'],
+    tournament: 'Thailand vs Philippines, Only T20I - Preview',
+  }, { data: { status: 'Unknown', current_score: null, scorecard_available: false } });
+  assert.ok(result);
+  assert.equal(result.status, 'SCHEDULED');
+  assert.equal(result.score_text, 'Score not available');
+  assert.equal(result.format, 'T20I');
+});
+
 test('falls back to fixture live status when the scorecard status is Unknown', () => {
   const result = normalizeBlacff07LiveScore({ id: 4, status: 'Live', teams: ['A', 'B'] }, { data: { status: 'Unknown', scorecard_available: false } });
   assert.equal(result?.status, 'LIVE');
