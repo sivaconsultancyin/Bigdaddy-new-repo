@@ -16,6 +16,19 @@ test('normalizes an available live score without changing team identity', () => 
   assert.equal(result.run_rate, 8.25);
   assert.equal(result.status, 'LIVE');
 });
+test('automatically marks a match completed when provider status contains the winning result', () => {
+  const result = normalizeBlacff07LiveScore({
+    id: 165981, status: 'Live', teams: ['Karnataka', 'Kerala'], match_format: 'List A',
+  }, { data: {
+    status: 'Karnataka won by 6 wkts',
+    current_innings: 2,
+    current_score: { team: 'Karnataka', runs: 225, wickets: 4, overs: 47.2 },
+  } });
+  assert.ok(result);
+  assert.equal(result.status, 'COMPLETED');
+  assert.equal(result.raw_payload.score.data.status, 'Karnataka won by 6 wkts');
+});
+
 test('preserves both innings and current batting and bowling teams from the provider scorecard', () => {
   const result = normalizeBlacff07LiveScore({
     id: 99, status: 'Live', teams: ['India', 'Australia'], match_format: 'ODI',
