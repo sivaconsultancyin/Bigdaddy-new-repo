@@ -29,14 +29,26 @@ blacff07CricketRouter.post('/webhook', async (req, res) => {
     return res.status(401).json({ error: 'CRICKET_WEBHOOK_TIMESTAMP_EXPIRED' });
   }
 
-  const body = JSON.stringify(req.body ?? {});
-  const expected = createHmac('sha256', secret).update(timestamp + '.' + body, 'utf8').digest();
+  const encodedPayload = (req.body as { payload?: unknown } | null)?.payload;
+  if (typeof encodedPayload !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(encodedPayload)) {
+    return res.status(400).json({ error: 'CRICKET_WEBHOOK_ENVELOPE_INVALID' });
+  }
+  const expected = createHmac('sha256', secret).update(timestamp + '.' + encodedPayload, 'ascii').digest();
   const supplied = Buffer.from(signature.slice('sha256='.length), 'hex');
   if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
     return res.status(401).json({ error: 'CRICKET_WEBHOOK_SIGNATURE_INVALID' });
   }
 
-  const payload = req.body as { fixture?: Record<string, any>; score?: Record<string, any>; match_id?: string };
+  const decoded = Buffer.from(encodedPayload, 'base64');
+  if (decoded.toString('base64') !== encodedPayload) {
+    return res.status(400).json({ error: 'CRICKET_WEBHOOK_ENVELOPE_INVALID' });
+  }
+  let payload: { fixture?: Record<string, any>; score?: Record<string, any>; match_id?: string };
+  try {
+    payload = JSON.parse(decoded.toString('utf8'));
+  } catch {
+    return res.status(400).json({ error: 'CRICKET_WEBHOOK_PAYLOAD_INVALID' });
+  }
   if (!payload || typeof payload !== 'object' || !payload.fixture || !payload.score ||
       typeof payload.fixture !== 'object' || typeof payload.score !== 'object') {
     return res.status(400).json({ error: 'CRICKET_WEBHOOK_PAYLOAD_INVALID' });
