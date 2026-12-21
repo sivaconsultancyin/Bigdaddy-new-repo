@@ -6,13 +6,13 @@ import { diceEngine } from '../games/dice';
 import { dragonTigerEngine } from '../games/dragon-tiger';
 import { andarBaharEngine } from '../games/andar-bahar';
 import { isPublicWebSocketOriginAllowed, toPublicBets } from './public-bet.dto';
+import { getCricketLiveScoreSnapshot, setCricketLiveScoreSnapshot } from '../cricket/cricket-live-score-cache';
 
 let activeRealtimeWss: WebSocketServer | null = null;
 
-/** Broadcast a transient provider event; no live-score snapshot is retained in memory. */
+/** Cache the latest provider snapshot and broadcast changed score updates. */
 export function broadcastCricketLiveScores(rows: Array<Record<string, any>>): number {
   const wss = activeRealtimeWss;
-  if (!wss || wss.clients.size === 0) return 0;
   const scores = rows.map(row => ({
     matchId: String(row.external_match_id),
     status: String(row.status || 'UNKNOWN').toUpperCase(),
@@ -29,8 +29,10 @@ export function broadcastCricketLiveScores(rows: Array<Record<string, any>>): nu
     bowlingTeam: row.bowling_team || null,
     scorecardAvailable: row.scorecard_available === true,
     scorecardMessage: row.scorecard_message || null,
-    updatedAt: new Date().toISOString(),
+    updatedAt: row.last_synced_at || row.updated_at || new Date().toISOString(),
   }));
+  void setCricketLiveScoreSnapshot(scores);
+  if (!wss || wss.clients.size === 0) return 0;
   const message = JSON.stringify({ type: 'cricket:live_scores', scores, serverTime: Date.now() });
   let delivered = 0;
   for (const client of wss.clients) {
@@ -132,6 +134,11 @@ export function attachRealtimeWebSocketServer(
         } else if (message?.type === 'subscribe' && message.game === 'cricket') {
           (ws as AliveWebSocket & { subscribedGame?: string }).subscribedGame = 'cricket';
           if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'cricket:subscribed', serverTime: Date.now() }));
+          void getCricketLiveScoreSnapshot().then((scores) => {
+            if (scores.length && ws.readyState === WebSocket.OPEN && (ws as AliveWebSocket & { subscribedGame?: string }).subscribedGame === 'cricket') {
+              ws.send(JSON.stringify({ type: 'cricket:live_scores', scores, serverTime: Date.now(), snapshot: true }));
+            }
+          });
         } else if (message?.type === 'subscribe' && ['aviator', 'roulette', 'dice', 'dragon_tiger', 'andar_bahar'].includes(message.game)) {
           const game = message.game as RealtimeGame;
           (ws as AliveWebSocket & { subscribedGame?: RealtimeGame }).subscribedGame = game;
