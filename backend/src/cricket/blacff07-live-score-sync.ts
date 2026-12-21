@@ -192,13 +192,33 @@ async function markStaleLiveScores(): Promise<void> {
   if (!response.ok) throw new Error('CRICKET_LIVE_SCORE_STALE_MARK_STORAGE_HTTP_' + response.status);
 }
 
+const SCORE_DB_HEARTBEAT_MS = 30_000;
+const lastPersistedScoreState = new Map<string, { hash: string; persistedAt: number }>();
+
 async function persistLiveScores(rows: Row[]): Promise<void> {
   const config = parseSupabaseHttpsConfig();
   if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
   const { url, apiKey } = config.credentials;
-  // PostgREST bulk upserts require every object in a JSON array to have the same keys.
-  // Keep nullable score fields present as null instead of deleting keys per row.
-  const upsertRows = rows.map(row => ({ ...row, last_synced_at: new Date().toISOString() }));
+  const now = Date.now();
+  const changedRows = rows.filter((row) => {
+    const scoreState = {
+      status: row.status, tournament: row.tournament, format: row.format,
+      team_a: row.team_a, team_b: row.team_b, runs: row.runs, wickets: row.wickets,
+      overs: row.overs, legal_balls: row.legal_balls, run_rate: row.run_rate,
+      target: row.target, current_innings: row.current_innings,
+      batting_team: row.batting_team, bowling_team: row.bowling_team,
+      innings_scores: row.innings_scores || [], score_text: row.score_text,
+      scorecard_available: row.scorecard_available, scorecard_message: row.scorecard_message,
+    };
+    const hash = createHash('sha256').update(JSON.stringify(scoreState)).digest('hex');
+    const previous = lastPersistedScoreState.get(String(row.external_match_id));
+    return !previous || previous.hash !== hash || now - previous.persistedAt >= SCORE_DB_HEARTBEAT_MS;
+  });
+  if (!changedRows.length) return;
+  // Persist immediately when a score changes, with a 30-second heartbeat for unchanged live scores.
+  // This preserves provider freshness while avoiding a database write on every 3.5-second poll.
+  const syncedAt = new Date(now).toISOString();
+  const upsertRows = changedRows.map(row => ({ ...row, last_synced_at: syncedAt }));
   const response = await fetch(url + '/rest/v1/cricket_provider_live_scores?on_conflict=external_match_id', {
     method: 'POST',
     headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
@@ -209,7 +229,22 @@ async function persistLiveScores(rows: Row[]): Promise<void> {
     const detail = (await response.text().catch(() => '')).slice(0, 1200);
     throw new Error('CRICKET_LIVE_SCORE_STORAGE_HTTP_' + response.status + (detail ? ':' + detail : ''));
   }
-  const snapshots = rows.filter(row => row.runs !== null && row.wickets !== null).map(row => {
+  for (const row of changedRows) {
+    const scoreState = {
+      status: row.status, tournament: row.tournament, format: row.format,
+      team_a: row.team_a, team_b: row.team_b, runs: row.runs, wickets: row.wickets,
+      overs: row.overs, legal_balls: row.legal_balls, run_rate: row.run_rate,
+      target: row.target, current_innings: row.current_innings,
+      batting_team: row.batting_team, bowling_team: row.bowling_team,
+      innings_scores: row.innings_scores || [], score_text: row.score_text,
+      scorecard_available: row.scorecard_available, scorecard_message: row.scorecard_message,
+    };
+    lastPersistedScoreState.set(String(row.external_match_id), {
+      hash: createHash('sha256').update(JSON.stringify(scoreState)).digest('hex'),
+      persistedAt: now,
+    });
+  }
+  const snapshots = changedRows.filter(row => row.runs !== null && row.wickets !== null).map(row => {
     const payload = { status: row.status, current_innings: row.current_innings, runs: row.runs, wickets: row.wickets, overs: row.overs, legal_balls: row.legal_balls, target: row.target, score_text: row.score_text, innings_scores: row.innings_scores || [] };
     const hash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
     return { external_match_id: row.external_match_id, score_hash: hash, payload };
@@ -265,11 +300,12 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
   if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
   const { url, apiKey } = config.credentials;
   const updates = rows.filter(row => ['LIVE', 'COMPLETED', 'CANCELLED'].includes(String(row.status).toUpperCase()));
+  let updatedCount = 0;
   await Promise.all(updates.map(async row => {
     // Only provider-selected matches are visible to players; never create a player match implicitly.
     const matchId = String(row.external_match_id);
     const lookup = await fetch(
-      url + '/rest/v1/cricket_matches?select=current_innings,innings_scores&id=eq.' + encodeURIComponent(matchId) + '&limit=1',
+      url + '/rest/v1/cricket_matches?select=status,runs,wickets,legal_balls,current_innings,target,batting_team,bowling_team,innings_scores&id=eq.' + encodeURIComponent(matchId) + '&limit=1',
       { headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey }, signal: AbortSignal.timeout(10000) },
     );
     if (!lookup.ok) {
@@ -282,7 +318,7 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
     const providerInnings = Array.isArray(row.innings_scores) ? row.innings_scores : [];
     const currentInnings = row.current_innings === null ? Number(existingRows[0].current_innings || 1) : Math.min(2, Number(row.current_innings));
     const inningsScores = mergeInningsScores(previousInnings, providerInnings, currentInnings, row.status);
-    const patch: Row = { updated_at: new Date().toISOString(), status: row.status === 'CANCELLED' ? 'ABANDONED' : row.status };
+    const patch: Row = { status: row.status === 'CANCELLED' ? 'ABANDONED' : row.status };
     if (row.runs !== null && row.runs !== undefined) patch.runs = row.runs;
     if (row.wickets !== null && row.wickets !== undefined) patch.wickets = row.wickets;
     if (row.legal_balls !== null && row.legal_balls !== undefined) patch.legal_balls = row.legal_balls;
@@ -291,6 +327,12 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
     if (row.batting_team) patch.batting_team = row.batting_team;
     if (row.bowling_team) patch.bowling_team = row.bowling_team;
     if (inningsScores.length) patch.innings_scores = inningsScores;
+    const current = existingRows[0];
+    const changed = Object.entries(patch).filter(([key, value]) =>
+      JSON.stringify(current[key] ?? null) !== JSON.stringify(value ?? null));
+    if (!changed.length) return;
+    const changedPatch = Object.fromEntries(changed);
+    changedPatch.updated_at = new Date().toISOString();
     const response = await fetch(
       url + '/rest/v1/cricket_matches?id=eq.' + encodeURIComponent(matchId),
       {
@@ -301,7 +343,7 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
           'Content-Type': 'application/json',
           Prefer: 'return=minimal',
         },
-        body: JSON.stringify(patch),
+        body: JSON.stringify(changedPatch),
         signal: AbortSignal.timeout(12000),
       },
     );
@@ -309,8 +351,9 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
       const detail = (await response.text().catch(() => '')).slice(0, 1000);
       throw new Error('CRICKET_PLAYER_MATCH_SCORE_SYNC_HTTP_' + response.status + (detail ? ':' + detail : ''));
     }
+    updatedCount += 1;
   }));
-  return updates.length;
+  return updatedCount;
 }
 
 export interface CricketLiveScoreFanoutSinks {
