@@ -5,7 +5,7 @@ import { isProviderScoreLive, normalizeProviderMatchStatus } from './provider-li
 const now = Date.parse('2026-12-20T15:30:00.000Z');
 
 test('maps provider preview and upcoming labels to scheduled', () => {
-  for (const value of ['Preview', 'Upcoming', 'Upcoming Match', 'Scheduled', 'Not Started', 'Fixture']) {
+  for (const value of ['Preview', 'Upcoming', 'Upcoming Match', 'Scheduled', 'Not Started', 'Fixture', 'Only T20I - Preview', 'Final - Preview']) {
     assert.equal(normalizeProviderMatchStatus(value), 'SCHEDULED', value);
   }
 });
