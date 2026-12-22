@@ -586,6 +586,14 @@ export async function fanOutCricketLiveScores(
  * process-local cache. This also works after a server restart and detects DB
  * live rows that disappeared from the current provider snapshot.
  */
+export function hasProviderScoreEvidence(scorePayload: any): boolean {
+  const scoreData = unwrap(scorePayload);
+  return normalizeProviderMatchStatus(scoreData?.status) !== 'UNKNOWN' ||
+    (scoreData?.current_score !== null && scoreData?.current_score !== undefined && scoreData?.current_score !== '') ||
+    (scoreData?.runs !== null && scoreData?.runs !== undefined) ||
+    Array.isArray(scoreData?.innings) || Array.isArray(scoreData?.innings_scores);
+}
+
 export async function inspectCricketLiveScoreDatabaseSync(): Promise<{
   checked: number; missing: number; stale: number; mismatched: number;
   databaseOnly: number; databaseOnlyResolved: number; needsSync: boolean;
@@ -655,13 +663,7 @@ export async function inspectCricketLiveScoreDatabaseSync(): Promise<{
     if (!id) { databaseOnly += 1; continue; }
     try {
       const scorePayload: any = await requestBlacff07('match/score', id);
-      const scoreData = unwrap(scorePayload);
-      const hasProviderEvidence =
-        normalizeProviderMatchStatus(scoreData?.status) !== 'UNKNOWN' ||
-        scoreData?.current_score !== null && scoreData?.current_score !== undefined && scoreData?.current_score !== '' ||
-        scoreData?.runs !== null && scoreData?.runs !== undefined ||
-        Array.isArray(scoreData?.innings) || Array.isArray(scoreData?.innings_scores);
-      if (!hasProviderEvidence) {
+      if (!hasProviderScoreEvidence(scorePayload)) {
         databaseOnly += 1;
         continue;
       }
