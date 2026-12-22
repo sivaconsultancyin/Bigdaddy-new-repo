@@ -107,6 +107,10 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
   // state; cricket_matches stores fixture metadata and may lag between syncs.
   const cached=await getCricketLiveScoreSnapshot();
   const score:any=cached.find((item:any)=>String(item.matchId??item.external_match_id??'')===String(match.id));
+  // Do not keep generating automated prices from a provider snapshot whose
+  // LIVE status has expired or become terminal. Manual/admin score flow remains
+  // available for matches without a provider snapshot.
+  if(score && String(score.status || '').toUpperCase() !== 'LIVE')return false;
   const pickNumber=(liveValue:any,rowValue:any)=>liveValue!==null&&liveValue!==undefined&&liveValue!==''?Number(liveValue):Number(rowValue);
   const currentInnings=pickNumber(score?.currentInnings,match.current_innings);
   const target=score?.target??match.target??deriveCricketChaseTarget(score||{},currentInnings);
