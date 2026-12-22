@@ -24,7 +24,7 @@ import { footballRouter } from './backend/src/football/football.routes';
 import { blacff07CricketRouter } from './backend/src/cricket/blacff07-cricket.routes';
 import { getBlacff07Config } from './backend/src/cricket/blacff07-cricket-provider';
 import { syncBlacff07Fixtures } from './backend/src/cricket/blacff07-fixture-sync';
-import { cricketScoreEndpointForCycle, syncBlacff07LiveScores } from './backend/src/cricket/blacff07-live-score-sync';
+import { cricketScoreEndpointForCycle, inspectCricketLiveScoreDatabaseSync, syncBlacff07LiveScores } from './backend/src/cricket/blacff07-live-score-sync';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -175,9 +175,29 @@ async function startServer() {
     // Keep one cycle in flight; a slow provider response skips a tick rather
     // than overlapping requests or reordering the endpoint sequence.
     const liveScoreSyncTimer = webhookPushMode ? null : setInterval(() => void liveSync(), 3_500);
+    let databaseReconcileRunning = false;
+    const reconcileLiveScoreDatabase = async () => {
+      if (databaseReconcileRunning) return;
+      databaseReconcileRunning = true;
+      try {
+        const result = await inspectCricketLiveScoreDatabaseSync();
+        console.log('[cricket-provider] five-minute DB reconciliation check', result);
+        if (result.needsSync) {
+          console.warn('[cricket-provider] provider/DB score mismatch detected; requesting fresh provider sync');
+          await liveSync();
+        }
+      } catch (error) {
+        console.warn('[cricket-provider] five-minute DB reconciliation failed:', error instanceof Error ? error.message : String(error));
+      } finally {
+        databaseReconcileRunning = false;
+      }
+    };
+    const databaseReconcileTimer = setInterval(() => void reconcileLiveScoreDatabase(), 5 * 60 * 1000);
+    void reconcileLiveScoreDatabase();
     fixtureSyncTimer.unref();
     playerMatchPublishTimer.unref();
     liveScoreSyncTimer?.unref();
+    databaseReconcileTimer.unref();
   }
 
   const routers = [
