@@ -156,8 +156,8 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
     if(!exchangeId){
       const created=await supabaseRequest<any[]>('POST','exchange_markets?select=*',{
         id:randomUUID(),sport:'CRICKET',event_id:String(match.id),market_type:'MATCH_ODDS',
-        selection_a:snapshot.teamA,selection_b:snapshot.teamB,status:'IN_PLAY',enabled:true,event_status:'LIVE',
-        max_order_stake:'100000',max_market_liability:'500000',created_by:actorId,updated_at:new Date().toISOString()
+        selection_a:'A',selection_b:'B',status:'SUSPENDED',enabled:true,event_status:'LIVE',
+        max_order_stake:'10000000',max_market_liability:'50000000',created_by:actorId,updated_at:new Date().toISOString()
       },'return=representation');
       exchangeId=created?.[0]?.id;
     }
