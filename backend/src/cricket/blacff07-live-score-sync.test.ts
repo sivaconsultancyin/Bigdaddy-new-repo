@@ -204,7 +204,9 @@ test('a failed player match DB write also blocks UI broadcast', async () => {
 
 test('only reconciles DB-only matches when the provider returns real score or result evidence', () => {
   assert.equal(hasProviderScoreEvidence({ data: { status: 'Unknown', current_score: null } }), false);
+  assert.equal(hasProviderScoreEvidence({ data: { status: 'Unknown', current_score: {} } }), false);
   assert.equal(hasProviderScoreEvidence({ data: { status: 'Karnataka won by 6 wkts' } }), true);
+  assert.equal(hasProviderScoreEvidence({ data: { current_score: '225/4 (47.2 Ov)' } }), true);
   assert.equal(hasProviderScoreEvidence({ data: { current_score: { runs: 225, wickets: 4, overs: 47.2 } } }), true);
   assert.equal(hasProviderScoreEvidence({ data: { innings: [{ innings_number: 1, runs: 221, wickets: 10 }] } }), true);
 });
