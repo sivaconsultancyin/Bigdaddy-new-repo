@@ -489,8 +489,9 @@ cricketRouter.get('/matches', async (_req, res) => {
     const visible = (Array.isArray(rows) ? rows : []).filter((row:any) => {
       const score = scoreByMatchId.get(String(row.id));
       const innings = Array.isArray(score?.inningsScores) && score.inningsScores.length ? score.inningsScores : row.innings_scores;
-      if (isCompletedByProviderInnings(innings, score?.currentInnings ?? row.current_innings, row.format, row.result)) return false;
-      const status = String(row.status || '').toUpperCase();
+      const completedFromScore = isCompletedByProviderInnings(innings, score?.currentInnings ?? row.current_innings, row.format, row.result);
+      const status = completedFromScore ? 'COMPLETED' : String(row.status || '').toUpperCase();
+      if (['COMPLETED','ABANDONED','CANCELLED','NO_RESULT'].includes(status)) return true;
       if (['LIVE','INNINGS_BREAK'].includes(status)) return true;
       if (status !== 'SCHEDULED' || !row.match_date || !row.start_time) return false;
       const startsAt = scheduledFixtureStartAt(row);
