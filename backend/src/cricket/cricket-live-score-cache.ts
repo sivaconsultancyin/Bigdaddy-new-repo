@@ -3,7 +3,6 @@ import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 
 type CricketScore = Record<string, unknown>;
 const CACHE_KEY = 'bigdaddy:cricket:live-scores:v1';
-const CACHE_TTL_SECONDS = 30;
 const MAX_SNAPSHOT_BYTES = 512 * 1024;
 const SCORECARD_DATABASE_FALLBACK_MAX_AGE_SECONDS = 24 * 60 * 60;
 
@@ -72,6 +71,7 @@ function mergeIncomingScore(previous: CricketScore | undefined, incoming: Cricke
  * A score is replaced only when a newer provider row for that same match arrives.
  */
 export async function setCricketLiveScoreSnapshot(scores: CricketScore[]): Promise<void> {
+  if (memorySnapshotAt === 0) await getCricketLiveScoreSnapshot();
   const byId = new Map<string, CricketScore>(memorySnapshot.map((row) => [String(row.matchId), row]));
   for (const incoming of scores) {
     const id = String(incoming.matchId || '').trim();
@@ -174,7 +174,7 @@ export async function getCricketLiveScoreSnapshot(): Promise<CricketScore[]> {
   }
   const rows = await databaseFallbackPromise;
   if (client && await ensureRedisConnected(client)) {
-    try { await client.set(CACHE_KEY, JSON.stringify(rows), { EX: CACHE_TTL_SECONDS }); } catch { /* DB and memory remain available. */ }
+    try { await client.set(CACHE_KEY, JSON.stringify(rows)); } catch { /* DB and memory remain available. */ }
   }
   return rows;
 }
