@@ -48,3 +48,24 @@ export function isProviderScoreLive(
   const hasOvers = /\b\d+\.\d+\b/.test(String(row.overs || ''));
   return hasNumericScore || hasScoreText || hasOvers;
 }
+
+
+/** Terminal match states must never be moved back to LIVE by an older provider poll. */
+export function isTerminalProviderMatchStatus(value: unknown): boolean {
+  const status = normalizeProviderMatchStatus(value);
+  return status === 'COMPLETED' || status === 'CANCELLED';
+}
+
+/** Preserve the stored terminal status when a stale provider response is non-terminal. */
+export function preserveTerminalProviderMatchStatus(existingStatus: unknown, incomingStatus: unknown): string {
+  if (isTerminalProviderMatchStatus(existingStatus) && !isTerminalProviderMatchStatus(incomingStatus)) {
+    return String(existingStatus).trim().toUpperCase();
+  }
+  return String(incomingStatus ?? existingStatus ?? 'UNKNOWN').trim().toUpperCase();
+}
+
+
+/** Ignore a stale non-terminal provider poll after a match has reached a terminal state. */
+export function shouldIgnoreStaleProviderMatchUpdate(existingStatus: unknown, incomingStatus: unknown): boolean {
+  return isTerminalProviderMatchStatus(existingStatus) && !isTerminalProviderMatchStatus(incomingStatus);
+}
