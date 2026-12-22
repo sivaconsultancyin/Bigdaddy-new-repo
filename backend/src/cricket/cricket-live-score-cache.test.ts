@@ -84,3 +84,36 @@ test('empty or partial provider updates do not erase last known-good score field
     else process.env.REDIS_URL = previousRedisUrl;
   }
 });
+
+test('full batting and bowling scorecard is retained in cache and on partial updates', async () => {
+  const previousRedisUrl = process.env.REDIS_URL;
+  delete process.env.REDIS_URL;
+  resetCricketLiveScoreCacheForTests();
+  const scorecard = [{
+    innings_number: 1,
+    batting_team: 'India',
+    runs: 120,
+    wickets: 2,
+    overs: '15.0',
+    batting: [{ name: 'Batter One', runs: 55, balls: 34, fours: 6, sixes: 2, strike_rate: 161.76 }],
+    bowling: [{ name: 'Bowler One', overs: '3.0', maidens: 0, runs: 21, wickets: 1, economy: 7 }],
+    extras: 5,
+    extras_detail: { wides: 2, no_balls: 1, byes: 2, total: 5 },
+    fall_of_wickets: [{ wicket: 1, score: 70, over: '9.2', player: 'Batter Two' }],
+  }];
+  try {
+    await setCricketLiveScoreSnapshot([{ matchId: 'scorecard-match', inningsScores: scorecard, scorecard: scorecard, scorecardAvailable: true }]);
+    await setCricketLiveScoreSnapshot([{ matchId: 'scorecard-match', runs: 125, inningsScores: [], scorecard: [] }]);
+    const snapshot = await getCricketLiveScoreSnapshot();
+    assert.deepEqual(snapshot[0].inningsScores, scorecard);
+    assert.deepEqual(snapshot[0].scorecard, scorecard);
+    assert.equal(snapshot[0].scorecardAvailable, true);
+    assert.equal((snapshot[0].inningsScores as any[])[0].batting[0].name, 'Batter One');
+    assert.equal((snapshot[0].inningsScores as any[])[0].bowling[0].name, 'Bowler One');
+    assert.equal((snapshot[0].inningsScores as any[])[0].fall_of_wickets[0].score, 70);
+  } finally {
+    resetCricketLiveScoreCacheForTests();
+    if (previousRedisUrl === undefined) delete process.env.REDIS_URL;
+    else process.env.REDIS_URL = previousRedisUrl;
+  }
+});
