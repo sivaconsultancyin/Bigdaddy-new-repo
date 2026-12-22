@@ -619,7 +619,8 @@ export async function inspectCricketLiveScoreDatabaseSync(): Promise<{
     const stored = storedById.get(id);
     if (!stored) { missing += 1; continue; }
     const syncedAt = Date.parse(String(stored.last_synced_at || ''));
-    if (!Number.isFinite(syncedAt) || syncedAt < staleCutoff) stale += 1;
+    if (['LIVE', 'UNKNOWN'].includes(String(snapshot.status || '').toUpperCase()) &&
+        (!Number.isFinite(syncedAt) || syncedAt < staleCutoff)) stale += 1;
     const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
     const fieldsMatch =
       same(String(stored.status || '').toUpperCase(), String(snapshot.status || '').toUpperCase()) &&
