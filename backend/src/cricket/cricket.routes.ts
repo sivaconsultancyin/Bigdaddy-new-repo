@@ -145,7 +145,7 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
       p_back_odds_a:effective.backA,p_lay_odds_a:effective.layA,
       p_back_odds_b:effective.backB,p_lay_odds_b:effective.layB,
       p_betting_open:true,p_actor_id:actorId,p_margin_bps:marginBps,
-      p_fair_odds:fairOdds,p_effective_odds:effective,p_score_snapshot:snapshot
+      p_fair_odds:fairOdds,p_effective_odds:effective,p_score_snapshot:{...snapshot,probabilityA}
     });
     updated=true;
   }
