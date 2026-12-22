@@ -120,3 +120,60 @@ export function scoreDrivenFairOdds(probabilityA:number):{backA:number;backB:num
     backB:Math.round((1/(1-probabilityA)+Number.EPSILON)*100)/100,
   };
 }
+
+
+/** Normalize provider team codes and display names before comparing score snapshots. */
+export function normalizeCricketTeamName(value: unknown): string {
+  const raw = String(value ?? '').trim();
+  if (!raw) return '';
+  const key = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const aliases: Record<string, string> = {
+    BANW:'Bangladesh Women', BDW:'Bangladesh Women', NZW:'New Zealand Women',
+    INDW:'India Women', AUSW:'Australia Women', ENGW:'England Women',
+    RSAW:'South Africa Women', SAW:'South Africa Women', PAKW:'Pakistan Women',
+    SLW:'Sri Lanka Women', WIW:'West Indies Women', IREW:'Ireland Women',
+    ZIMW:'Zimbabwe Women', AFGW:'Afghanistan Women',
+    IND:'India', AUS:'Australia', ENG:'England', NZ:'New Zealand',
+    BAN:'Bangladesh', PAK:'Pakistan', SA:'South Africa', RSA:'South Africa',
+    SL:'Sri Lanka', WI:'West Indies', IRE:'Ireland', ZIM:'Zimbabwe',
+    AFG:'Afghanistan', NED:'Netherlands', SCO:'Scotland', UAE:'United Arab Emirates',
+    USA:'United States', NEP:'Nepal', OMAN:'Oman',
+    THAI:'Thailand', PHI:'Philippines', MLS:'Melbourne Stars',
+    BRH:'Brisbane Heat', MLR:'Melbourne Renegades', SS:'Sydney Sixers',
+    PS:'Perth Scorchers', HH:'Hobart Hurricanes', RCB:'Royal Challengers Bengaluru',
+  };
+  return aliases[key] || raw;
+}
+
+/** Provider probability can be a scalar fraction or a team1/team2 percentage object. */
+export function parseProviderTeamAWinProbability(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value > 0 && value < 1 ? value : null;
+  }
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed > 0 && parsed < 1 ? parsed : null;
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const first = Number(record.team1 ?? record.team_a ?? record.a);
+  const second = Number(record.team2 ?? record.team_b ?? record.b);
+  if (!Number.isFinite(first) || !Number.isFinite(second) || first < 0 || second < 0 || first + second <= 0) return null;
+  const probability = first / (first + second);
+  return probability > 0 && probability < 1 ? probability : null;
+}
+
+/** Derive a chase target from the prior innings when the provider omits target at top level. */
+export function deriveCricketChaseTarget(
+  score: { target?: unknown; inningsScores?: unknown; innings_scores?: unknown },
+  currentInnings: number,
+): number | null {
+  const direct = Number(score.target);
+  if (Number.isInteger(direct) && direct > 0) return direct;
+  if (currentInnings !== 2) return null;
+  const innings = Array.isArray(score.inningsScores) ? score.inningsScores
+    : Array.isArray(score.innings_scores) ? score.innings_scores : [];
+  const previous = innings.find((item: any) => Number(item?.innings_number ?? item?.inningsNumber ?? item?.innings) === 1);
+  const runs = Number(previous?.runs ?? previous?.total_runs);
+  return Number.isInteger(runs) && runs >= 0 ? runs + 1 : null;
+}

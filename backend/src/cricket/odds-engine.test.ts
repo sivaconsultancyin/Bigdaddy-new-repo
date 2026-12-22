@@ -59,3 +59,26 @@ test('first innings estimate moves with projected score and validates score snap
 test('score probabilities become reciprocal fair odds',()=>{
  assert.deepEqual(scoreDrivenFairOdds(0.8),{backA:1.25,backB:5});
 });
+
+
+import { deriveCricketChaseTarget, normalizeCricketTeamName, parseProviderTeamAWinProbability } from './odds-engine';
+
+test('provider win probability percentages are normalized for Team A',()=>{
+ assert.equal(parseProviderTeamAWinProbability({team1:3,team2:97,drawTiePercent:0}),0.03);
+ assert.equal(parseProviderTeamAWinProbability({team1:72,team2:28}),0.72);
+ assert.equal(parseProviderTeamAWinProbability(0.63),0.63);
+ assert.equal(parseProviderTeamAWinProbability({team1:0,team2:0}),null);
+});
+
+test('provider team codes normalize to scorecard team names',()=>{
+ assert.equal(normalizeCricketTeamName('RSAW'),'South Africa Women');
+ assert.equal(normalizeCricketTeamName('INDW'),'India Women');
+ assert.equal(normalizeCricketTeamName('THAI'),'Thailand');
+ assert.equal(normalizeCricketTeamName('Philippines'),'Philippines');
+});
+
+test('second innings target is recovered from the first innings score',()=>{
+ assert.equal(deriveCricketChaseTarget({inningsScores:[{innings_number:1,runs:378},{innings_number:2,runs:73}]},2),379);
+ assert.equal(deriveCricketChaseTarget({target:151,inningsScores:[]},2),151);
+ assert.equal(deriveCricketChaseTarget({inningsScores:[{innings_number:1,runs:150}]},1),null);
+});

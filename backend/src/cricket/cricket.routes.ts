@@ -6,7 +6,7 @@ import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 import { UserRole } from '../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../shared/src/constants';
 import { backendWalletService } from '../services/wallet.service';
-import { DEFAULT_MARKET_MARGIN_BPS, applyTwoWayMargin, calculateScoreDrivenWinProbability, priceFancyMarket, priceStandardMarket, scoreDrivenFairOdds } from './odds-engine';
+import { DEFAULT_MARKET_MARGIN_BPS, applyTwoWayMargin, calculateScoreDrivenWinProbability, deriveCricketChaseTarget, normalizeCricketTeamName, parseProviderTeamAWinProbability, priceFancyMarket, priceStandardMarket, scoreDrivenFairOdds } from './odds-engine';
 import { isCompletedByProviderInnings, isProviderScoreLive } from './provider-live-status';
 import { requestBlacff07 } from './blacff07-cricket-provider';
 import { fanOutCricketLiveScores, mergeProviderScorecardDetails, normalizeBlacff07LiveScore } from './blacff07-live-score-sync';
@@ -108,21 +108,22 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
   const cached=await getCricketLiveScoreSnapshot();
   const score:any=cached.find((item:any)=>String(item.matchId??item.external_match_id??'')===String(match.id));
   const pickNumber=(liveValue:any,rowValue:any)=>liveValue!==null&&liveValue!==undefined&&liveValue!==''?Number(liveValue):Number(rowValue);
+  const currentInnings=pickNumber(score?.currentInnings,match.current_innings);
+  const target=score?.target??match.target??deriveCricketChaseTarget(score||{},currentInnings);
   const snapshot={
     status:'LIVE',format:String(score?.matchFormat||match.format||'T20'),oversLimit:Number(match.overs_limit),
-    currentInnings:pickNumber(score?.currentInnings,match.current_innings),
+    currentInnings,
     runs:pickNumber(score?.runs,match.runs),wickets:pickNumber(score?.wickets,match.wickets),
     legalBalls:pickNumber(score?.legalBalls,match.legal_balls),
-    target:score?.target==null?(match.target==null?null:Number(match.target)):Number(score.target),
-    battingTeam:String(score?.battingTeam||match.batting_team||''),
-    bowlingTeam:String(score?.bowlingTeam||match.bowling_team||''),
-    teamA:String(match.team_a||''),teamB:String(match.team_b||''),
+    target:target==null?null:Number(target),
+    battingTeam:normalizeCricketTeamName(score?.battingTeam||match.batting_team||''),
+    bowlingTeam:normalizeCricketTeamName(score?.bowlingTeam||match.bowling_team||''),
+    teamA:normalizeCricketTeamName(match.team_a||''),teamB:normalizeCricketTeamName(match.team_b||''),
   };
   if(!Number.isFinite(snapshot.oversLimit)||snapshot.oversLimit<=0)return false;
-  let probabilityA:number;
-  const providerValue=Number(score?.raw_payload?.predictions?.win_probability??score?.winProbability);
-  if(Number.isFinite(providerValue)&&providerValue>0&&providerValue<1)probabilityA=providerValue;
-  else probabilityA=calculateScoreDrivenWinProbability(snapshot);
+  const providerProbability=score?.raw_payload?.predictions?.win_probability??score?.winProbability;
+  const providerValue=parseProviderTeamAWinProbability(providerProbability);
+  const probabilityA=providerValue??calculateScoreDrivenWinProbability(snapshot);
   const generated=scoreDrivenFairOdds(probabilityA);
   const matchId=encodeURIComponent(String(match.id));
   let [pricingRows,marketRows]=await Promise.all([
