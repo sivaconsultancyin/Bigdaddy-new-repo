@@ -595,7 +595,7 @@ export function hasProviderScoreEvidence(scorePayload: any): boolean {
   if (status === 'COMPLETED' || status === 'CANCELLED') return true;
 
   const current = scoreData?.current_score ?? scoreData?.score?.current_score ?? null;
-  if (typeof current === 'string' && /\\b\\d{1,4}\\s*[\\/-]\\s*\\d{1,2}\\b/.test(current)) return true;
+  if (typeof current === 'string' && /\b\d{1,4}\s*[\/-]\s*\d{1,2}\b/.test(current)) return true;
   if (current && typeof current === 'object') {
     const runs = Number(current.runs);
     const wickets = Number(current.wickets);
