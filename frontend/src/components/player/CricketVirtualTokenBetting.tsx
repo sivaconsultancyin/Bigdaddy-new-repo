@@ -40,7 +40,8 @@ export const CricketVirtualTokenBetting:React.FC<{matches:Match[]}>=({matches})=
  const {refreshWallet}=useAuth();
  const selected=useMemo(()=>matches.find(m=>m.id===selectedId)||null,[matches,selectedId]);
  const providerProbability=selected?normalizeProviderWinProbability(selected.winProbability,selected.teamA,selected.teamB):null;
- const inningsNumber=selected?.currentInnings??(selected?.inningsScores?.length?Math.max(...selected.inningsScores.map((score)=>Number(score.innings_number)||0)):null);
+ const inningsValue=selected?.currentInnings??(selected?.inningsScores?.length?Math.max(...selected.inningsScores.map((score)=>Number(score.innings_number)||0)):null);
+ const inningsNumber=inningsValue===null||inningsValue===undefined||inningsValue===''?null:Number(inningsValue);
  const inningsLabel=inningsNumber===1?'First Innings':inningsNumber===2?'Second Innings':null;
  const probabilityPoints=Array.isArray(selected?.probabilityTimeline)?selected!.probabilityTimeline.slice(-120).map((point:any)=>({
   ...point,
