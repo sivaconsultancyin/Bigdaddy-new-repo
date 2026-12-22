@@ -4,6 +4,7 @@ export type NormalizedProviderWinProbability = {
   lastUpdatedOver: number | null;
 };
 function finitePercent(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
   const parsed = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(parsed) && parsed >= 0 && parsed <= 100 ? parsed : null;
 }
