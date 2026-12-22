@@ -79,7 +79,7 @@ export function isCompletedByProviderInnings(
   result?: unknown,
 ): boolean {
   if (typeof result === 'string' && result.trim()) return true;
-  const matchFormat = String(format ?? '').toUpperCase().replace(/[\\s-]+/g, '_');
+  const matchFormat = String(format ?? '').toUpperCase().replace(/[\s-]+/g, '_');
   if (/TEST|FIRST_CLASS|FOUR_DAY|MULTI_DAY/.test(matchFormat)) return false;
   if (!Array.isArray(inningsScores) || inningsScores.length < 2) return false;
   const complete = inningsScores.every((innings: any) => innings && typeof innings === 'object'
