@@ -589,7 +589,8 @@ export async function fanOutCricketLiveScores(
 export async function inspectCricketLiveScoreDatabaseSync(): Promise<{
   checked: number; missing: number; stale: number; mismatched: number; needsSync: boolean;
 }> {
-  const snapshots = await getCricketLiveScoreSnapshot();
+  const snapshots = (await getCricketLiveScoreSnapshot()).filter((item: any) =>
+    isProviderScorePersistenceStatus(item.status));
   if (!snapshots.length) return { checked: 0, missing: 0, stale: 0, mismatched: 0, needsSync: false };
 
   const config = parseSupabaseHttpsConfig();
