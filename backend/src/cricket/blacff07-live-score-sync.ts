@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { isTerminalProviderMatchStatus, normalizeProviderMatchStatus, preserveTerminalProviderMatchStatus } from './provider-live-status';
+import { isTerminalProviderMatchStatus, normalizeProviderMatchStatus, preserveTerminalProviderMatchStatus, shouldIgnoreStaleProviderMatchUpdate } from './provider-live-status';
 import { getBlacff07Config, requestBlacff07 } from './blacff07-cricket-provider';
 import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 import { broadcastCricketLiveScores } from '../services/realtime-ws.service';
@@ -336,7 +336,25 @@ async function persistLiveScores(rows: Row[]): Promise<void> {
   // Scheduled/unknown fixture rows remain available to in-memory UI fan-out but
   // must not poison the whole Supabase bulk upsert with its status check constraint.
   const persistableRows = rows.filter((row) => isProviderScorePersistenceStatus(row.status));
-  const changedRows = persistableRows.filter((row) => {
+  // Protect the provider score cache too: a delayed LIVE payload must not overwrite a
+  // terminal status already persisted by a newer scorecard response.
+  const matchIds = [...new Set(persistableRows.map(row => String(row.external_match_id)))];
+  let existingStatusById = new Map<string, string>();
+  if (matchIds.length) {
+    const statusLookup = await fetch(
+      url + '/rest/v1/cricket_provider_live_scores?select=external_match_id,status&external_match_id=in.(' + matchIds.map(encodeURIComponent).join(',') + ')',
+      { headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey }, signal: AbortSignal.timeout(10000) },
+    );
+    if (!statusLookup.ok) {
+      const detail = (await statusLookup.text().catch(() => '')).slice(0, 800);
+      throw new Error('CRICKET_LIVE_SCORE_STATUS_LOOKUP_HTTP_' + statusLookup.status + (detail ? ':' + detail : ''));
+    }
+    const existingRows = await statusLookup.json() as Row[];
+    existingStatusById = new Map((Array.isArray(existingRows) ? existingRows : []).map(item => [String(item.external_match_id), String(item.status || '')]));
+  }
+  const statusSafeRows = persistableRows.filter(row =>
+    !shouldIgnoreStaleProviderMatchUpdate(existingStatusById.get(String(row.external_match_id)), row.status));
+  const changedRows = statusSafeRows.filter((row) => {
     const scoreState = {
       status: row.status, tournament: row.tournament, format: row.format,
       team_a: row.team_a, team_b: row.team_b, runs: row.runs, wickets: row.wickets,
@@ -454,7 +472,7 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
     if (!Array.isArray(existingRows) || !existingRows[0]) return;
     const current = existingRows[0];
     // A delayed /live response must not resurrect a match already completed or abandoned.
-    if (isTerminalProviderMatchStatus(current.status) && !isTerminalProviderMatchStatus(row.status)) return;
+    if (shouldIgnoreStaleProviderMatchUpdate(current.status, row.status)) return;
     const effectiveStatus = preserveTerminalProviderMatchStatus(current.status, row.status);
     const previousInnings = Array.isArray(current.innings_scores) ? current.innings_scores : [];
     const providerInnings = Array.isArray(row.innings_scores) ? row.innings_scores : [];
