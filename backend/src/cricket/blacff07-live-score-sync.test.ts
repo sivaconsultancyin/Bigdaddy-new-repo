@@ -160,21 +160,21 @@ test('uses the active innings teams when provider top-level team fields are stal
 });
 
 
-test('fans out the identical normalized response to UI and both DB destinations concurrently', async () => {
+test('persists the identical provider rows to both DB destinations before broadcasting to UI', async () => {
   const rows = [{ external_match_id: 'match-1', runs: 42, wickets: 1 }];
-  const started: string[] = [];
+  const order: string[] = [];
   const result = await fanOutCricketLiveScores(rows, {
-    broadcast: async received => { started.push('ui'); assert.equal(received, rows); return 3; },
-    persist: async received => { started.push('provider-db'); assert.equal(received, rows); },
-    syncPlayerMatches: async received => { started.push('player-db'); assert.equal(received, rows); return 1; },
+    broadcast: async received => { order.push('ui'); assert.equal(received, rows); return 3; },
+    persist: async received => { order.push('provider-db'); assert.equal(received, rows); },
+    syncPlayerMatches: async received => { order.push('player-db'); assert.equal(received, rows); return 1; },
   });
-  assert.deepEqual(started.sort(), ['player-db', 'provider-db', 'ui']);
+  assert.deepEqual(order, ['provider-db', 'player-db', 'ui']);
   assert.equal(result.uiClientsReached, 3);
   assert.equal(result.playerMatchesUpdated, 1);
   assert.deepEqual(result.failures, []);
 });
 
-test('a failed DB destination does not prevent the UI broadcast or other DB write', async () => {
+test('a failed provider DB write blocks UI broadcast so UI cannot get ahead of DB', async () => {
   const rows = [{ external_match_id: 'match-2', runs: 18, wickets: 0 }];
   const called: string[] = [];
   const result = await fanOutCricketLiveScores(rows, {
@@ -182,10 +182,23 @@ test('a failed DB destination does not prevent the UI broadcast or other DB writ
     persist: async () => { called.push('provider-db'); throw new Error('db unavailable'); },
     syncPlayerMatches: async () => { called.push('player-db'); return 0; },
   });
-  assert.deepEqual(called.sort(), ['player-db', 'provider-db', 'ui']);
-  assert.equal(result.uiClientsReached, 2);
+  assert.deepEqual(called, ['provider-db']);
+  assert.equal(result.uiClientsReached, 0);
   assert.equal(result.failures.length, 1);
   assert.match(result.failures[0], /provider_score_persistence:db unavailable/);
+});
+
+test('a failed player match DB write also blocks UI broadcast', async () => {
+  const rows = [{ external_match_id: 'match-3', runs: 20, wickets: 1 }];
+  const called: string[] = [];
+  const result = await fanOutCricketLiveScores(rows, {
+    broadcast: async () => { called.push('ui'); return 1; },
+    persist: async () => { called.push('provider-db'); },
+    syncPlayerMatches: async () => { called.push('player-db'); throw new Error('player db unavailable'); },
+  });
+  assert.deepEqual(called, ['provider-db', 'player-db']);
+  assert.equal(result.uiClientsReached, 0);
+  assert.match(result.failures[0], /player_match_persistence:player db unavailable/);
 });
 
 
