@@ -552,25 +552,90 @@ export async function fanOutCricketLiveScores(
     syncPlayerMatches: syncCreatedPlayerMatchScores,
   },
 ): Promise<{ uiClientsReached: number; playerMatchesUpdated: number; failures: string[] }> {
-  const labels = ['ui_broadcast', 'provider_score_persistence', 'player_match_persistence'];
-  const results = await Promise.allSettled([
-    Promise.resolve().then(() => sinks.broadcast(rows)),
-    Promise.resolve().then(() => sinks.persist(rows)),
-    Promise.resolve().then(() => sinks.syncPlayerMatches(rows)),
-  ]);
-  const failures: string[] = [];
-  results.forEach((result, index) => {
-    if (result.status === 'rejected') {
-      const detail = result.reason instanceof Error ? result.reason.message : String(result.reason);
-      failures.push(labels[index] + ':' + detail);
-      console.error('[cricket-provider] fan-out sink failed', labels[index], detail);
-    }
+  // Database is the source of truth for player display. Persist both DB
+  // destinations before publishing the same normalized rows to WebSocket UI.
+  try {
+    await sinks.persist(rows);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error('[cricket-provider] fan-out blocked before UI broadcast: provider DB persistence failed', detail);
+    return { uiClientsReached: 0, playerMatchesUpdated: 0, failures: ['provider_score_persistence:' + detail] };
+  }
+
+  let playerMatchesUpdated = 0;
+  try {
+    playerMatchesUpdated = Number(await sinks.syncPlayerMatches(rows)) || 0;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error('[cricket-provider] fan-out blocked before UI broadcast: player match persistence failed', detail);
+    return { uiClientsReached: 0, playerMatchesUpdated: 0, failures: ['player_match_persistence:' + detail] };
+  }
+
+  try {
+    const uiClientsReached = Number(await sinks.broadcast(rows)) || 0;
+    return { uiClientsReached, playerMatchesUpdated, failures: [] };
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error('[cricket-provider] WebSocket broadcast failed after DB persistence', detail);
+    return { uiClientsReached: 0, playerMatchesUpdated, failures: ['ui_broadcast:' + detail] };
+  }
+}
+
+/**
+ * Compare the latest in-process provider snapshot with Supabase every five
+ * minutes. Any missing, stale, or divergent DB row asks the scheduler to run
+ * a fresh provider poll; it never invents or copies a locally calculated score.
+ */
+export async function inspectCricketLiveScoreDatabaseSync(): Promise<{
+  checked: number; missing: number; stale: number; mismatched: number; needsSync: boolean;
+}> {
+  const snapshots = await getCricketLiveScoreSnapshot();
+  if (!snapshots.length) return { checked: 0, missing: 0, stale: 0, mismatched: 0, needsSync: false };
+
+  const config = parseSupabaseHttpsConfig();
+  if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
+  const { url, apiKey } = config.credentials;
+  const ids = [...new Set(snapshots.map((item: any) => String(item.matchId ?? item.external_match_id ?? '')).filter(Boolean))];
+  if (!ids.length) return { checked: 0, missing: 0, stale: 0, mismatched: 0, needsSync: false };
+
+  const query = 'select=external_match_id,status,runs,wickets,overs,legal_balls,run_rate,target,current_innings,innings_scores,score_text,scorecard_available,last_synced_at'
+    + '&external_match_id=in.(' + ids.map(encodeURIComponent).join(',') + ')';
+  const response = await fetch(url + '/rest/v1/cricket_provider_live_scores?' + query, {
+    headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, Accept: 'application/json' },
+    signal: AbortSignal.timeout(15000),
   });
-  return {
-    uiClientsReached: results[0].status === 'fulfilled' ? Number(results[0].value) || 0 : 0,
-    playerMatchesUpdated: results[2].status === 'fulfilled' ? Number(results[2].value) || 0 : 0,
-    failures,
-  };
+  if (!response.ok) {
+    const detail = (await response.text().catch(() => '')).slice(0, 1000);
+    throw new Error('CRICKET_LIVE_SCORE_RECONCILE_LOOKUP_HTTP_' + response.status + (detail ? ':' + detail : ''));
+  }
+
+  const storedRows = await response.json() as Row[];
+  const storedById = new Map<string, Row>((Array.isArray(storedRows) ? storedRows : [])
+    .map(row => [String(row.external_match_id), row] as [string, Row]));
+  const staleCutoff = Date.now() - 5 * 60 * 1000;
+  let missing = 0, stale = 0, mismatched = 0;
+  for (const snapshot of snapshots as Row[]) {
+    const id = String(snapshot.matchId ?? snapshot.external_match_id ?? '');
+    const stored = storedById.get(id);
+    if (!stored) { missing += 1; continue; }
+    const syncedAt = Date.parse(String(stored.last_synced_at || ''));
+    if (!Number.isFinite(syncedAt) || syncedAt < staleCutoff) stale += 1;
+    const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    const fieldsMatch =
+      same(String(stored.status || '').toUpperCase(), String(snapshot.status || '').toUpperCase()) &&
+      same(stored.runs, snapshot.runs) &&
+      same(stored.wickets, snapshot.wickets) &&
+      same(stored.overs == null ? null : String(stored.overs), snapshot.overs ?? null) &&
+      same(stored.legal_balls, snapshot.legalBalls ?? null) &&
+      same(stored.run_rate, snapshot.runRate ?? null) &&
+      same(stored.target, snapshot.target ?? null) &&
+      same(stored.current_innings, snapshot.currentInnings ?? null) &&
+      same(stored.score_text, snapshot.scoreText ?? null) &&
+      same(stored.scorecard_available, snapshot.scorecardAvailable ?? false) &&
+      same(stored.innings_scores || [], snapshot.inningsScores || []);
+    if (!fieldsMatch) mismatched += 1;
+  }
+  return { checked: snapshots.length, missing, stale, mismatched, needsSync: missing + stale + mismatched > 0 };
 }
 
 export type CricketScorePollEndpoint = 'match/live' | 'match/score';
