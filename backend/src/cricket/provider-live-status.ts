@@ -63,3 +63,9 @@ export function preserveTerminalProviderMatchStatus(existingStatus: unknown, inc
   }
   return String(incomingStatus ?? existingStatus ?? 'UNKNOWN').trim().toUpperCase();
 }
+
+
+/** Ignore a stale non-terminal provider poll after a match has reached a terminal state. */
+export function shouldIgnoreStaleProviderMatchUpdate(existingStatus: unknown, incomingStatus: unknown): boolean {
+  return isTerminalProviderMatchStatus(existingStatus) && !isTerminalProviderMatchStatus(incomingStatus);
+}
