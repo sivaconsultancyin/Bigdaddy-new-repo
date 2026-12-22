@@ -203,7 +203,6 @@ export function mergeProviderScorecardDetails(row: Row, previousSnapshot: Row | 
   const previousInnings = Array.isArray(previousSnapshot.innings_scores)
     ? previousSnapshot.innings_scores
     : Array.isArray(previousSnapshot.inningsScores) ? previousSnapshot.inningsScores : [];
-  if (!previousInnings.length) return { ...row, raw_payload: rawPayload };
   const incomingInnings = Array.isArray(row.innings_scores) ? row.innings_scores : [];
   const merged = new Map<number, Row>();
   for (const [index, value] of previousInnings.entries()) {
