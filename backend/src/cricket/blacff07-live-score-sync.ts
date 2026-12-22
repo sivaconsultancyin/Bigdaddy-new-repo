@@ -812,7 +812,13 @@ export async function syncBlacff07LiveScores(
   const previousSnapshots = await getCricketLiveScoreSnapshot().catch(() => []);
   const previousByMatchId = new Map<string, any>(previousSnapshots.map((snapshot: any) => [String(snapshot.matchId ?? snapshot.external_match_id ?? ''), snapshot] as [string, any]));
   const skipReasons: Record<string, number> = {};
-  for (const fixture of fixtures) {
+  // Bound provider fan-out: avoid serially waiting through retries for every
+  // live match, while keeping pressure on the free upstream API predictable.
+  const pendingFixtures = fixtures.slice();
+  const processFixture = async () => {
+    while (pendingFixtures.length) {
+    const fixture = pendingFixtures.shift();
+    if (!fixture) return;
     const id = textValue(fixture?.id, fixture?.match_id);
     if (!id || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) {
       const reason = 'missing_match_id';
@@ -862,7 +868,9 @@ export async function syncBlacff07LiveScores(
       skipReasons[reason] = (skipReasons[reason] || 0) + 1;
       console.warn('[cricket-provider] live fixture skipped', { matchId: id || null, reason, title: title.slice(0, 160), teamCount: teams.length });
     }
-  }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(5, pendingFixtures.length) }, () => processFixture()));
   const uniqueById = new Map<string, Row>();
   for (const row of normalized) uniqueById.set(row.external_match_id, row);
   const uniqueRows = [...uniqueById.values()];
