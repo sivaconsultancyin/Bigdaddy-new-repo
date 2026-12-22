@@ -61,20 +61,29 @@ function cricketFeedFormat(formatValue: unknown, tournamentValue: unknown): stri
   return raw || null;
 }
 
-function publicMatch(row: any) {
+function publicMatch(row: any, liveScore?: any) {
+  const predictions = liveScore?.raw_payload?.predictions || {};
   return {
     id: row.id, tournament: row.tournament, format: row.format, matchCategory: row.match_category || 'INTERNATIONAL',
     teamA: row.team_a, teamB: row.team_b, teamASquad:row.team_a_squad||row.team_a_players||[], teamBSquad:row.team_b_squad||row.team_b_players||[], venue: row.venue, matchDate: row.match_date, startTime: row.start_time,
     oversLimit: row.overs_limit, teamAPlayers: row.team_a_players || [], teamBPlayers: row.team_b_players || [],
     teamACaptain: row.team_a_captain, teamBCaptain: row.team_b_captain,
     teamAWicketkeeper: row.team_a_wicketkeeper, teamBWicketkeeper: row.team_b_wicketkeeper, status: row.status,
-    currentInnings: row.current_innings, runs: row.runs, wickets: row.wickets,
-    legalBalls: row.legal_balls, extras: row.extras, target: row.target,
-    inningsScores: Array.isArray(row.innings_scores) ? row.innings_scores : [],
-    result: row.result, battingTeam: row.batting_team, bowlingTeam: row.bowling_team,
+    currentInnings: liveScore?.currentInnings ?? row.current_innings,
+    runs: liveScore?.runs ?? row.runs, wickets: liveScore?.wickets ?? row.wickets,
+    legalBalls: liveScore?.legalBalls ?? row.legal_balls, runRate: liveScore?.runRate ?? null,
+    extras: row.extras, target: liveScore?.target ?? row.target,
+    inningsScores: Array.isArray(liveScore?.inningsScores) && liveScore.inningsScores.length ? liveScore.inningsScores
+      : Array.isArray(row.innings_scores) ? row.innings_scores : [],
+    result: row.result, battingTeam: liveScore?.battingTeam ?? row.batting_team, bowlingTeam: liveScore?.bowlingTeam ?? row.bowling_team,
+    winProbability: predictions.win_probability ?? liveScore?.winProbability ?? null,
+    probabilityTimeline: Array.isArray(predictions.probability_timeline) ? predictions.probability_timeline
+      : Array.isArray(liveScore?.probabilityTimeline) ? liveScore.probabilityTimeline : [],
+    ballByBall: Array.isArray(predictions.ball_by_ball) ? predictions.ball_by_ball
+      : Array.isArray(liveScore?.ballByBall) ? liveScore.ballByBall : [],
     tossWinner: row.toss_winner, tossDecision: row.toss_decision,
     striker: row.striker, nonStriker: row.non_striker, currentBowler: row.current_bowler,
-    updatedAt: row.updated_at,
+    updatedAt: liveScore?.updatedAt ?? row.updated_at,
   };
 }
 
@@ -479,7 +488,9 @@ cricketRouter.get('/matches', async (_req, res) => {
       const startsAt = scheduledFixtureStartAt(row);
       return startsAt !== null && isScheduledFixtureVisibleDuringStartGrace(row, now);
     });
-    return res.json({ matches: visible.map(publicMatch), playerWindowHours: 24 });
+    const cachedScores = await getCricketLiveScoreSnapshot();
+    const scoreByMatchId = new Map((cachedScores || []).map(score => [String(score.matchId), score]));
+    return res.json({ matches: visible.map((row:any) => publicMatch(row, scoreByMatchId.get(String(row.id)))), playerWindowHours: 24 });
   } catch (error: any) {
     return res.status(503).json({ error: error.message || 'CRICKET_SCORES_UNAVAILABLE' });
   }
