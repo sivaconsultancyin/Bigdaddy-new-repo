@@ -54,6 +54,7 @@
     "@capacitor/cli": "^7.4.3"
   },
   "overrides": {
-    "tar": "^8.0.5"
+    "tar": "^8.0.5",
+    "plist": "^5.0.1"
   }
 }
