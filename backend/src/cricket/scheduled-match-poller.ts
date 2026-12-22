@@ -7,9 +7,35 @@ export function scheduledFixtureStartAt(fixture: ScheduledFixtureTime): number |
   const match = time.match(/^(\d{2}):(\d{2})(?::(\d{2}))?$/);
   if (!match) return null;
   const hour = Number(match[1]), minute = Number(match[2]), second = Number(match[3] || 0);
-  if (hour > 23 || minute > 59 || second > 59 || String(fixture.time_zone || 'Asia/Kolkata') !== 'Asia/Kolkata') return null;
-  const parsed = Date.parse(date + 'T' + match[1] + ':' + match[2] + ':' + String(second).padStart(2, '0') + '+05:30');
-  return Number.isFinite(parsed) ? parsed : null;
+  const [year, month, day] = date.split('-').map(Number);
+  if (hour > 23 || minute > 59 || second > 59) return null;
+  const wallClockUtc = Date.UTC(year, month - 1, day, hour, minute, second);
+  const check = new Date(wallClockUtc);
+  if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) return null;
+  const timeZone = String(fixture.time_zone || 'Asia/Kolkata').trim();
+  try {
+    const formatter = new Intl.DateTimeFormat('en-GB', {
+      timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+    });
+    let candidate = wallClockUtc;
+    // Resolve the provider's local wall-clock time in its IANA timezone, including DST offsets.
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const parts = Object.fromEntries(formatter.formatToParts(new Date(candidate))
+        .filter(part => part.type !== 'literal').map(part => [part.type, Number(part.value)]));
+      const renderedUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+      const next = wallClockUtc - (renderedUtc - candidate);
+      if (next === candidate) break;
+      candidate = next;
+    }
+    const finalParts = Object.fromEntries(formatter.formatToParts(new Date(candidate))
+      .filter(part => part.type !== 'literal').map(part => [part.type, Number(part.value)]));
+    if (finalParts.year !== year || finalParts.month !== month || finalParts.day !== day ||
+        finalParts.hour !== hour || finalParts.minute !== minute || finalParts.second !== second) return null;
+    return candidate;
+  } catch {
+    return null;
+  }
 }
 export function isScheduledFixtureDueForProviderPoll(fixture: ScheduledFixtureTime, now = Date.now(), beforeStartMs = 10 * 60_000, afterStartMs = 6 * 60 * 60_000): boolean {
   const startsAt = scheduledFixtureStartAt(fixture);
