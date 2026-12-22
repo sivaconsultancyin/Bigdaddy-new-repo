@@ -350,7 +350,7 @@ async function persistLiveScores(rows: Row[]): Promise<void> {
       throw new Error('CRICKET_LIVE_SCORE_STATUS_LOOKUP_HTTP_' + statusLookup.status + (detail ? ':' + detail : ''));
     }
     const existingRows = await statusLookup.json() as Row[];
-    existingStatusById = new Map((Array.isArray(existingRows) ? existingRows : []).map(item => [String(item.external_match_id), String(item.status || '')]));
+    existingStatusById = new Map<string, string>((Array.isArray(existingRows) ? existingRows : []).map(item => [String(item.external_match_id), String(item.status || '')] as [string, string]));
   }
   const statusSafeRows = persistableRows.filter(row =>
     !shouldIgnoreStaleProviderMatchUpdate(existingStatusById.get(String(row.external_match_id)), row.status));
