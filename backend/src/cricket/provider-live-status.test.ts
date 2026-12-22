@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isProviderScoreLive, normalizeProviderMatchStatus } from './provider-live-status';
+import { isProviderScoreLive, normalizeProviderMatchStatus, preserveTerminalProviderMatchStatus } from './provider-live-status';
 
 const now = Date.parse('2026-12-20T15:30:00.000Z');
 
@@ -58,4 +58,21 @@ test('does not promote stale, scoreless, scheduled, or terminal rows to live', (
   assert.equal(isProviderScoreLive({
     status: 'COMPLETED', runs: 57, last_synced_at: '2026-12-20T15:29:00.000Z',
   }, now), false);
+});
+
+
+test('does not regress a completed player match when a stale live poll arrives', () => {
+  for (const stale of ['LIVE', 'IN_PROGRESS', 'SCHEDULED', 'UNKNOWN', '']) {
+    assert.equal(preserveTerminalProviderMatchStatus('COMPLETED', stale), 'COMPLETED', stale);
+  }
+});
+
+test('keeps abandoned and cancelled matches terminal against stale live polls', () => {
+  assert.equal(preserveTerminalProviderMatchStatus('ABANDONED', 'LIVE'), 'ABANDONED');
+  assert.equal(preserveTerminalProviderMatchStatus('CANCELLED', 'SCHEDULED'), 'CANCELLED');
+});
+
+test('allows a live match to transition to a provider terminal result', () => {
+  assert.equal(preserveTerminalProviderMatchStatus('LIVE', 'COMPLETED'), 'COMPLETED');
+  assert.equal(preserveTerminalProviderMatchStatus('LIVE', 'CANCELLED'), 'CANCELLED');
 });
