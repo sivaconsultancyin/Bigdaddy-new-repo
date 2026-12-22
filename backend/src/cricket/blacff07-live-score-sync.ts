@@ -588,7 +588,7 @@ export async function fanOutCricketLiveScores(
  */
 export async function inspectCricketLiveScoreDatabaseSync(): Promise<{
   checked: number; missing: number; stale: number; mismatched: number;
-  databaseOnly: number; needsSync: boolean;
+  databaseOnly: number; databaseOnlyResolved: number; needsSync: boolean;
 }> {
   const snapshots = (await getCricketLiveScoreSnapshot()).filter((item: any) =>
     ['LIVE', 'UNKNOWN'].includes(String(item.status ?? '').toUpperCase()));
@@ -599,7 +599,7 @@ export async function inspectCricketLiveScoreDatabaseSync(): Promise<{
   // Query Supabase independently of the in-memory/Redis snapshot. Restrict
   // reconciliation to active/unknown matches; terminal rows are immutable
   // against stale live polls and are handled by the normal result sync.
-  const query = 'select=external_match_id,status,runs,wickets,overs,legal_balls,run_rate,target,current_innings,innings_scores,score_text,scorecard_available,last_synced_at'
+  const query = 'select=external_match_id,status,team_a,team_b,tournament,format,match_date,venue,runs,wickets,overs,legal_balls,run_rate,target,current_innings,innings_scores,score_text,scorecard_available,last_synced_at'
     + '&status=in.(LIVE,UNKNOWN)&order=last_synced_at.asc&limit=1000';
   const response = await fetch(url + '/rest/v1/cricket_provider_live_scores?' + query, {
     headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, Accept: 'application/json' },
@@ -643,15 +643,70 @@ export async function inspectCricketLiveScoreDatabaseSync(): Promise<{
   }
 
   // A DB row still marked LIVE/UNKNOWN but absent from the current Provider
-  // snapshot may have ended or been removed upstream; force a fresh full
-  // live-matches poll so status/result can be reconciled rather than hiding it.
-  for (const id of storedById.keys()) {
-    if (!snapshotById.has(id)) databaseOnly += 1;
+  // list must be checked by its own match score endpoint. The full live list
+  // alone cannot resolve matches that have disappeared from that list.
+  const databaseOnlyRows = [...storedById.entries()]
+    .filter(([id]) => !snapshotById.has(id))
+    .map(([, row]) => row);
+  const resolvedRows: Row[] = [];
+  let databaseOnlyResolved = 0;
+  for (const stored of databaseOnlyRows) {
+    const id = String(stored.external_match_id || '');
+    if (!id) { databaseOnly += 1; continue; }
+    try {
+      const scorePayload: any = await requestBlacff07('match/score', id);
+      const scoreData = unwrap(scorePayload);
+      const hasProviderEvidence =
+        normalizeProviderMatchStatus(scoreData?.status) !== 'UNKNOWN' ||
+        scoreData?.current_score !== null && scoreData?.current_score !== undefined && scoreData?.current_score !== '' ||
+        scoreData?.runs !== null && scoreData?.runs !== undefined ||
+        Array.isArray(scoreData?.innings) || Array.isArray(scoreData?.innings_scores);
+      if (!hasProviderEvidence) {
+        databaseOnly += 1;
+        continue;
+      }
+      const fixture = {
+        id,
+        status: stored.status,
+        team_a: stored.team_a,
+        team_b: stored.team_b,
+        tournament: stored.tournament,
+        match_format: stored.format,
+        match_date: stored.match_date,
+        venue: stored.venue,
+      };
+      const normalized = normalizeBlacff07LiveScore(fixture, scorePayload);
+      if (!normalized) {
+        databaseOnly += 1;
+        continue;
+      }
+      resolvedRows.push(mergeProviderScorecardDetails(normalized, snapshotById.get(id) || stored));
+    } catch (error) {
+      databaseOnly += 1;
+      console.warn('[cricket-provider] DB-only match score lookup failed', {
+        matchId: id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  if (resolvedRows.length) {
+    const fanout = await fanOutCricketLiveScores(resolvedRows);
+    if (fanout.failures.length) {
+      databaseOnly += resolvedRows.length;
+      console.warn('[cricket-provider] DB-only match reconciliation persistence failed', fanout.failures);
+    } else {
+      databaseOnlyResolved = resolvedRows.length;
+      console.info('[cricket-provider] DB-only matches reconciled by match score endpoint', {
+        resolved: databaseOnlyResolved,
+        playerMatchesUpdated: fanout.playerMatchesUpdated,
+        uiClientsReached: fanout.uiClientsReached,
+      });
+    }
   }
 
   return {
     checked: snapshots.length + storedById.size,
-    missing, stale, mismatched, databaseOnly,
+    missing, stale, mismatched, databaseOnly, databaseOnlyResolved,
     needsSync: missing + stale + mismatched + databaseOnly > 0,
   };
 }
