@@ -17,6 +17,9 @@ const SCHEDULED_STATUSES = new Set(['UPCOMING', 'UPCOMING_MATCH', 'PREVIEW', 'SC
 export function normalizeProviderMatchStatus(value: unknown): ProviderMatchStatus {
   const status = String(value || '').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '');
   if (!status) return 'UNKNOWN';
+  // Cricbuzz-style result strings are often returned in the status field,
+  // e.g. "Karnataka won by 6 wkts" rather than the literal "Complete".
+  if (/(?:^|_)WON_BY(?:_|$)/.test(status) || /(?:^|_)MATCH_(?:TIED|DRAWN)(?:_|$)/.test(status)) return 'COMPLETED';
   if (TERMINAL_STATUSES.has(status) || /(?:^|_)(?:COMPLETED|COMPLETE|FINISHED|RESULT|CANCELLED|CANCELED|ABANDONED|NO_RESULT|WASHED_OUT)(?:_|$)/.test(status)) {
     return /CANCEL|ABANDON|NO_RESULT|WASHED_OUT/.test(status) ? 'CANCELLED'
       : /COMPLETED|COMPLETE|FINISHED|RESULT/.test(status) ? 'COMPLETED' : 'UNKNOWN';

@@ -17,6 +17,10 @@ test('maps explicit provider live and terminal labels', () => {
   assert.equal(normalizeProviderMatchStatus('Complete'), 'COMPLETED');
   assert.equal(normalizeProviderMatchStatus('Match Finished'), 'COMPLETED');
   assert.equal(normalizeProviderMatchStatus('Abandoned'), 'CANCELLED');
+  assert.equal(normalizeProviderMatchStatus('Karnataka won by 6 wkts'), 'COMPLETED');
+  assert.equal(normalizeProviderMatchStatus('India Women won by 8 runs'), 'COMPLETED');
+  assert.equal(normalizeProviderMatchStatus('Match tied'), 'COMPLETED');
+  assert.equal(normalizeProviderMatchStatus('Match drawn'), 'COMPLETED');
 });
 
 test('keeps explicit provider live states live without requiring score evidence', () => {
