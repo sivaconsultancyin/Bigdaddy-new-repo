@@ -103,22 +103,26 @@ function publicMatch(row: any, liveScore?: any) {
  */
 async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-odds-engine'):Promise<boolean> {
   if(!match||String(match.status).toUpperCase()!=='LIVE')return false;
+  // Provider live-score cache is the authoritative source for ball-by-ball
+  // state; cricket_matches stores fixture metadata and may lag between syncs.
+  const cached=await getCricketLiveScoreSnapshot();
+  const score:any=cached.find((item:any)=>String(item.matchId??item.external_match_id??'')===String(match.id));
+  const pickNumber=(liveValue:any,rowValue:any)=>liveValue!==null&&liveValue!==undefined&&liveValue!==''?Number(liveValue):Number(rowValue);
   const snapshot={
-    status:'LIVE',format:String(match.format||'T20'),oversLimit:Number(match.overs_limit),
-    currentInnings:Number(match.current_innings),runs:Number(match.runs),wickets:Number(match.wickets),
-    legalBalls:Number(match.legal_balls),target:match.target==null?null:Number(match.target),
-    battingTeam:String(match.batting_team||''),bowlingTeam:String(match.bowling_team||''),
+    status:'LIVE',format:String(score?.matchFormat||match.format||'T20'),oversLimit:Number(match.overs_limit),
+    currentInnings:pickNumber(score?.currentInnings,match.current_innings),
+    runs:pickNumber(score?.runs,match.runs),wickets:pickNumber(score?.wickets,match.wickets),
+    legalBalls:pickNumber(score?.legalBalls,match.legal_balls),
+    target:score?.target==null?(match.target==null?null:Number(match.target)):Number(score.target),
+    battingTeam:String(score?.battingTeam||match.batting_team||''),
+    bowlingTeam:String(score?.bowlingTeam||match.bowling_team||''),
     teamA:String(match.team_a||''),teamB:String(match.team_b||''),
   };
   if(!Number.isFinite(snapshot.oversLimit)||snapshot.oversLimit<=0)return false;
   let probabilityA:number;
-  try {
-    const cached=await getCricketLiveScoreSnapshot();
-    const score:any=cached.find((item:any)=>String(item.matchId??item.external_match_id??'')===String(match.id));
-    const providerValue=Number(score?.raw_payload?.predictions?.win_probability??score?.winProbability);
-    probabilityA=Number.isFinite(providerValue)&&providerValue>0&&providerValue<1
-      ? providerValue : calculateScoreDrivenWinProbability(snapshot);
-  } catch { probabilityA=calculateScoreDrivenWinProbability(snapshot); }
+  const providerValue=Number(score?.raw_payload?.predictions?.win_probability??score?.winProbability);
+  if(Number.isFinite(providerValue)&&providerValue>0&&providerValue<1)probabilityA=providerValue;
+  else probabilityA=calculateScoreDrivenWinProbability(snapshot);
   const generated=scoreDrivenFairOdds(probabilityA);
   const matchId=encodeURIComponent(String(match.id));
   let [pricingRows,marketRows]=await Promise.all([
