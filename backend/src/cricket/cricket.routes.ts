@@ -7,7 +7,7 @@ import { UserRole } from '../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../shared/src/constants';
 import { backendWalletService } from '../services/wallet.service';
 import { DEFAULT_MARKET_MARGIN_BPS, calculateScoreDrivenWinProbability, priceFancyMarket, priceStandardMarket, scoreDrivenFairOdds } from './odds-engine';
-import { isProviderScoreLive } from './provider-live-status';
+import { isCompletedByProviderInnings, isProviderScoreLive } from './provider-live-status';
 import { requestBlacff07 } from './blacff07-cricket-provider';
 import { fanOutCricketLiveScores, mergeProviderScorecardDetails, normalizeBlacff07LiveScore } from './blacff07-live-score-sync';
 import { getCricketLiveScoreSnapshot } from './cricket-live-score-cache';
@@ -63,18 +63,21 @@ function cricketFeedFormat(formatValue: unknown, tournamentValue: unknown): stri
 
 function publicMatch(row: any, liveScore?: any) {
   const predictions = liveScore?.raw_payload?.predictions || {};
+  const inningsScores = Array.isArray(liveScore?.inningsScores) && liveScore.inningsScores.length ? liveScore.inningsScores
+    : Array.isArray(row.innings_scores) ? row.innings_scores : [];
+  const status = isCompletedByProviderInnings(inningsScores, liveScore?.currentInnings ?? row.current_innings, row.format, row.result)
+    ? 'COMPLETED' : row.status;
   return {
     id: row.id, tournament: row.tournament, format: row.format, matchCategory: row.match_category || 'INTERNATIONAL',
     teamA: row.team_a, teamB: row.team_b, teamASquad:row.team_a_squad||row.team_a_players||[], teamBSquad:row.team_b_squad||row.team_b_players||[], venue: row.venue, matchDate: row.match_date, startTime: row.start_time,
     oversLimit: row.overs_limit, teamAPlayers: row.team_a_players || [], teamBPlayers: row.team_b_players || [],
     teamACaptain: row.team_a_captain, teamBCaptain: row.team_b_captain,
-    teamAWicketkeeper: row.team_a_wicketkeeper, teamBWicketkeeper: row.team_b_wicketkeeper, status: row.status,
+    teamAWicketkeeper: row.team_a_wicketkeeper, teamBWicketkeeper: row.team_b_wicketkeeper, status,
     currentInnings: liveScore?.currentInnings ?? row.current_innings,
     runs: liveScore?.runs ?? row.runs, wickets: liveScore?.wickets ?? row.wickets,
     legalBalls: liveScore?.legalBalls ?? row.legal_balls, runRate: liveScore?.runRate ?? null,
     extras: row.extras, target: liveScore?.target ?? row.target,
-    inningsScores: Array.isArray(liveScore?.inningsScores) && liveScore.inningsScores.length ? liveScore.inningsScores
-      : Array.isArray(row.innings_scores) ? row.innings_scores : [],
+    inningsScores,
     result: row.result, battingTeam: liveScore?.battingTeam ?? row.batting_team, bowlingTeam: liveScore?.bowlingTeam ?? row.bowling_team,
     winProbability: predictions.win_probability ?? liveScore?.winProbability ?? null,
     probabilityTimeline: Array.isArray(predictions.probability_timeline) ? predictions.probability_timeline
@@ -481,15 +484,19 @@ cricketRouter.get('/matches', async (_req, res) => {
     // Provider publication runs on backend timers; player reads are read-only.
     const rows = await supabaseRequest<any[]>('GET', 'cricket_matches?select=*&source_name=eq.blacff07%2Fcricket-api&order=match_date.asc,start_time.asc&limit=1000');
     const now = Date.now();
+    const cachedScores = await getCricketLiveScoreSnapshot();
+    const scoreByMatchId = new Map((cachedScores || []).map(score => [String(score.matchId), score]));
     const visible = (Array.isArray(rows) ? rows : []).filter((row:any) => {
-      const status = String(row.status || '').toUpperCase();
+      const score = scoreByMatchId.get(String(row.id));
+      const innings = Array.isArray(score?.inningsScores) && score.inningsScores.length ? score.inningsScores : row.innings_scores;
+      const completedFromScore = isCompletedByProviderInnings(innings, score?.currentInnings ?? row.current_innings, row.format, row.result);
+      const status = completedFromScore ? 'COMPLETED' : String(row.status || '').toUpperCase();
+      if (['COMPLETED','ABANDONED','CANCELLED','NO_RESULT'].includes(status)) return true;
       if (['LIVE','INNINGS_BREAK'].includes(status)) return true;
       if (status !== 'SCHEDULED' || !row.match_date || !row.start_time) return false;
       const startsAt = scheduledFixtureStartAt(row);
       return startsAt !== null && isScheduledFixtureVisibleDuringStartGrace(row, now);
     });
-    const cachedScores = await getCricketLiveScoreSnapshot();
-    const scoreByMatchId = new Map((cachedScores || []).map(score => [String(score.matchId), score]));
     return res.json({ matches: visible.map((row:any) => publicMatch(row, scoreByMatchId.get(String(row.id)))), playerWindowHours: 24 });
   } catch (error: any) {
     return res.status(503).json({ error: error.message || 'CRICKET_SCORES_UNAVAILABLE' });

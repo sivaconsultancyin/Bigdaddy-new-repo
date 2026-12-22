@@ -360,3 +360,31 @@ test('merges ball-by-ball graph history by event ID without duplicating provider
   assert.equal(merged.raw_payload.predictions.probability_timeline.length, 1);
   assert.deepEqual(merged.raw_payload.predictions.win_probability, { status: 'estimated', probabilities: { A: 55, B: 45 } });
 });
+
+
+test('marks stale LIVE provider matches completed when both limited-overs innings are complete', () => {
+  const result = normalizeBlacff07LiveScore({
+    id: '167457', status: 'Live', match_format: 'League/Domestic', teams: ['Melbourne Stars', 'Adelaide Strikers'],
+  }, { data: {
+    status: 'Live', current_innings: 2,
+    current_score: { team: 'Adelaide Strikers', runs: 152, wickets: 5, overs: 18.1 },
+    innings: [
+      { innings_number: 1, batting_team: 'Melbourne Stars', runs: 149, wickets: 10, overs: '19.5', completed: true },
+      { innings_number: 2, batting_team: 'Adelaide Strikers', runs: 152, wickets: 5, overs: '18.1', completed: true },
+    ],
+  } });
+  assert.equal(result?.status, 'COMPLETED');
+});
+
+test('does not infer a completed Test match from only two completed innings', () => {
+  const result = normalizeBlacff07LiveScore({
+    id: 'test-1', status: 'Live', match_format: 'Test', teams: ['India', 'Australia'],
+  }, { data: {
+    status: 'Live', current_innings: 2,
+    innings: [
+      { innings_number: 1, batting_team: 'India', runs: 300, wickets: 10, overs: '90.0', completed: true },
+      { innings_number: 2, batting_team: 'Australia', runs: 250, wickets: 10, overs: '80.0', completed: true },
+    ],
+  } });
+  assert.equal(result?.status, 'LIVE');
+});

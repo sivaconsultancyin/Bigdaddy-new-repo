@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isProviderScoreLive, normalizeProviderMatchStatus, preserveTerminalProviderMatchStatus, shouldIgnoreStaleProviderMatchUpdate } from './provider-live-status';
+import { isCompletedByProviderInnings, isProviderScoreLive, normalizeProviderMatchStatus, preserveTerminalProviderMatchStatus, shouldIgnoreStaleProviderMatchUpdate } from './provider-live-status';
 
 const now = Date.parse('2026-12-20T15:30:00.000Z');
 
@@ -85,4 +85,17 @@ test('ignores stale non-terminal provider updates for terminal matches', () => {
   assert.equal(shouldIgnoreStaleProviderMatchUpdate('ABANDONED', 'LIVE'), true);
   assert.equal(shouldIgnoreStaleProviderMatchUpdate('LIVE', 'COMPLETED'), false);
   assert.equal(shouldIgnoreStaleProviderMatchUpdate('COMPLETED', 'COMPLETED'), false);
+});
+
+
+test('recognizes completed limited-overs innings even when the top-level provider status is stale LIVE', () => {
+  const innings = [
+    { innings_number: 1, completed: true, runs: 149, wickets: 10 },
+    { innings_number: 2, completed: true, runs: 152, wickets: 5 },
+  ];
+  assert.equal(isCompletedByProviderInnings(innings, 2, 'T20', null), true);
+  assert.equal(isCompletedByProviderInnings(innings, 2, 'ODI', null), true);
+  assert.equal(isCompletedByProviderInnings(innings, 3, 'Test', null), false);
+  assert.equal(isCompletedByProviderInnings([{ completed: true }, { completed: false }], 2, 'T20', null), false);
+  assert.equal(isCompletedByProviderInnings([], 2, 'T20', 'Team won by 5 wickets'), true);
 });
