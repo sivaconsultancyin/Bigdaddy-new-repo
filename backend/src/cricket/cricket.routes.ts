@@ -114,7 +114,7 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
   let probabilityA:number;
   try {
     const cached=await getCricketLiveScoreSnapshot();
-    const score=cached.find((item:any)=>String(item.matchId??item.external_match_id??'')===String(match.id));
+    const score:any=cached.find((item:any)=>String(item.matchId??item.external_match_id??'')===String(match.id));
     const providerValue=Number(score?.raw_payload?.predictions?.win_probability??score?.winProbability);
     probabilityA=Number.isFinite(providerValue)&&providerValue>0&&providerValue<1
       ? providerValue : calculateScoreDrivenWinProbability(snapshot);
