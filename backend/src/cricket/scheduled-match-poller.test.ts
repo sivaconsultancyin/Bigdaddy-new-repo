@@ -14,9 +14,20 @@ test('keeps scheduled card visible during provider-start grace period', () => {
   assert.equal(isScheduledFixtureVisibleDuringStartGrace(fixture, start + 30 * 60_000), true);
   assert.equal(isScheduledFixtureVisibleDuringStartGrace(fixture, start + 7 * 60 * 60_000), false);
 });
-test('rejects missing/invalid times and unknown zones', () => {
+test('converts local fixture times in international IANA time zones', () => {
+  assert.equal(
+    scheduledFixtureStartAt({ match_date: '2026-12-22', start_time: '18:30:00', time_zone: 'Europe/London' }),
+    Date.parse('2026-12-22T18:30:00Z'),
+  );
+  assert.equal(
+    scheduledFixtureStartAt({ match_date: '2026-07-22', start_time: '18:30:00', time_zone: 'Europe/London' }),
+    Date.parse('2026-07-22T17:30:00Z'),
+  );
+});
+test('rejects missing/invalid times, calendar dates, and unknown zones', () => {
   assert.equal(scheduledFixtureStartAt({ match_date: '2026-12-22', start_time: null }), null);
   assert.equal(scheduledFixtureStartAt({ match_date: '2026-12-22', start_time: '25:99:00' }), null);
+  assert.equal(scheduledFixtureStartAt({ match_date: '2026-02-30', start_time: '18:30:00' }), null);
   assert.equal(scheduledFixtureStartAt({ ...fixture, time_zone: 'Unknown/Zone' }), null);
 });
 test('provider LIVE status is enough before the first ball', () => assert.equal(hasProviderLiveScoreEvidence({ status: 'LIVE', runs: 0, wickets: 0, legal_balls: 0 }), true));
