@@ -203,7 +203,6 @@ export function mergeProviderScorecardDetails(row: Row, previousSnapshot: Row | 
   const previousInnings = Array.isArray(previousSnapshot.innings_scores)
     ? previousSnapshot.innings_scores
     : Array.isArray(previousSnapshot.inningsScores) ? previousSnapshot.inningsScores : [];
-  if (!previousInnings.length) return { ...row, raw_payload: rawPayload };
   const incomingInnings = Array.isArray(row.innings_scores) ? row.innings_scores : [];
   const merged = new Map<number, Row>();
   for (const [index, value] of previousInnings.entries()) {
@@ -234,16 +233,37 @@ export function mergeProviderScorecardDetails(row: Row, previousSnapshot: Row | 
       extras: value?.extras ?? old.extras ?? null,
     });
   }
-  const priorAvailable = previousSnapshot.scorecard_available === true || previousSnapshot.scorecardAvailable === true;
   const innings = [...merged.values()].sort((a, b) => Number(a.innings_number) - Number(b.innings_number));
+  const hasPlayerRows = innings.some((item) =>
+    (Array.isArray(item.batting) && item.batting.length > 0) ||
+    (Array.isArray(item.bowling) && item.bowling.length > 0) ||
+    (Array.isArray(item.live_batting) && item.live_batting.length > 0) ||
+    (Array.isArray(item.live_bowling) && item.live_bowling.length > 0));
+  const priorAvailable = previousSnapshot.scorecard_available === true ||
+    previousSnapshot.scorecardAvailable === true || hasPlayerRows;
+  const preserve = (incoming: unknown, previous: unknown) =>
+    incoming !== null && incoming !== undefined && incoming !== '' ? incoming : previous ?? null;
+  const scorecardAvailable = row.scorecard_available === true || priorAvailable || hasPlayerRows;
   return {
     ...row,
+    // A transient 404/503 often normalizes to an empty score payload. Keep the
+    // last known score values instead of replacing a useful snapshot with nulls.
+    runs: preserve(row.runs, previousSnapshot.runs),
+    wickets: preserve(row.wickets, previousSnapshot.wickets),
+    overs: preserve(row.overs, previousSnapshot.overs),
+    legal_balls: preserve(row.legal_balls, previousSnapshot.legal_balls ?? previousSnapshot.legalBalls),
+    run_rate: preserve(row.run_rate, previousSnapshot.run_rate ?? previousSnapshot.runRate),
+    target: preserve(row.target, previousSnapshot.target),
+    current_innings: preserve(row.current_innings, previousSnapshot.current_innings ?? previousSnapshot.currentInnings),
+    score_text: row.score_text && row.score_text !== 'Score not available'
+      ? row.score_text : previousSnapshot.score_text ?? previousSnapshot.scoreText ?? row.score_text,
+    batting_team: preserve(row.batting_team, previousSnapshot.batting_team ?? previousSnapshot.battingTeam),
+    bowling_team: preserve(row.bowling_team, previousSnapshot.bowling_team ?? previousSnapshot.bowlingTeam),
     raw_payload: rawPayload,
     innings_scores: innings,
-    scorecard_available: row.scorecard_available === true || priorAvailable,
-    scorecard_status: row.scorecard_available === true || priorAvailable
-      ? 'available' : row.scorecard_status,
-    scorecard_message: row.scorecard_message || (priorAvailable ? null : row.scorecard_message),
+    scorecard_available: scorecardAvailable,
+    scorecard_status: scorecardAvailable ? 'available' : row.scorecard_status,
+    scorecard_message: scorecardAvailable ? null : row.scorecard_message,
   };
 }
 export function normalizeBlacff07LiveScore(fixture: Row, scorePayload: any): Row | null {
