@@ -5,6 +5,20 @@ type CricketScore = Record<string, unknown>;
 const CACHE_KEY = 'bigdaddy:cricket:live-scores:v1';
 const MAX_SNAPSHOT_BYTES = 5 * 1024 * 1024;
 const SCORECARD_DATABASE_FALLBACK_MAX_AGE_SECONDS = 24 * 60 * 60;
+const LIVE_SCORE_STALE_AFTER_MS = 3 * 60 * 1000;
+
+/**
+ * Preserve last-known scorecard values, but never present an old LIVE status
+ * as current. The database stale-score job uses the same three-minute window.
+ */
+function downgradeStaleLiveScores(rows: CricketScore[], now = Date.now()): CricketScore[] {
+  return rows.map((row) => {
+    if (String(row.status ?? '').toUpperCase() !== 'LIVE') return row;
+    const timestamp = Date.parse(String(row.updatedAt ?? row.last_synced_at ?? ''));
+    if (!Number.isFinite(timestamp) || now - timestamp <= LIVE_SCORE_STALE_AFTER_MS) return row;
+    return { ...row, status: 'UNKNOWN' };
+  });
+}
 
 let memorySnapshot: CricketScore[] = [];
 let memorySnapshotAt = 0;
@@ -145,8 +159,14 @@ export async function getCricketLiveScoreSnapshot(): Promise<CricketScore[]> {
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed)) {
-          memorySnapshot = parsed.slice(0, 200);
+          const refreshed = downgradeStaleLiveScores(parsed.slice(0, 200));
+          memorySnapshot = refreshed;
           memorySnapshotAt = Date.now();
+          // Persist status downgrade so another process/reconnect cannot keep
+          // showing an expired LIVE marker from the old Redis value.
+          if (JSON.stringify(parsed) !== JSON.stringify(refreshed)) {
+            await client.set(CACHE_KEY, JSON.stringify(refreshed));
+          }
           return memorySnapshot;
         }
       }
@@ -156,7 +176,10 @@ export async function getCricketLiveScoreSnapshot(): Promise<CricketScore[]> {
   }
   // Keep the last known-good in-process snapshot indefinitely; an empty or
   // temporarily unavailable provider response must never erase cached scores.
-  if (memorySnapshotAt > 0) return memorySnapshot;
+  if (memorySnapshotAt > 0) {
+    memorySnapshot = downgradeStaleLiveScores(memorySnapshot);
+    return memorySnapshot;
+  }
   if (!databaseFallbackPromise) {
     databaseFallbackPromise = loadSnapshotFromDatabase()
       .then((rows) => {
@@ -173,7 +196,8 @@ export async function getCricketLiveScoreSnapshot(): Promise<CricketScore[]> {
       })
       .finally(() => { databaseFallbackPromise = null; });
   }
-  const rows = await databaseFallbackPromise;
+  const rows = downgradeStaleLiveScores(await databaseFallbackPromise);
+  memorySnapshot = rows;
   if (client && await ensureRedisConnected(client)) {
     try { await client.set(CACHE_KEY, JSON.stringify(rows)); } catch { /* DB and memory remain available. */ }
   }
