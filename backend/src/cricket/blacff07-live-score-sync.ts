@@ -582,25 +582,25 @@ export async function fanOutCricketLiveScores(
 }
 
 /**
- * Compare the latest in-process provider snapshot with Supabase every five
- * minutes. Any missing, stale, or divergent DB row asks the scheduler to run
- * a fresh provider poll; it never invents or copies a locally calculated score.
+ * Reconcile every active Provider score row against Supabase, not just the
+ * process-local cache. This also works after a server restart and detects DB
+ * live rows that disappeared from the current provider snapshot.
  */
 export async function inspectCricketLiveScoreDatabaseSync(): Promise<{
-  checked: number; missing: number; stale: number; mismatched: number; needsSync: boolean;
+  checked: number; missing: number; stale: number; mismatched: number;
+  databaseOnly: number; needsSync: boolean;
 }> {
   const snapshots = (await getCricketLiveScoreSnapshot()).filter((item: any) =>
     isProviderScorePersistenceStatus(item.status));
-  if (!snapshots.length) return { checked: 0, missing: 0, stale: 0, mismatched: 0, needsSync: false };
-
   const config = parseSupabaseHttpsConfig();
   if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
   const { url, apiKey } = config.credentials;
-  const ids = [...new Set(snapshots.map((item: any) => String(item.matchId ?? item.external_match_id ?? '')).filter(Boolean))];
-  if (!ids.length) return { checked: 0, missing: 0, stale: 0, mismatched: 0, needsSync: false };
 
+  // Query Supabase independently of the in-memory/Redis snapshot. Restrict
+  // reconciliation to active/unknown matches; terminal rows are immutable
+  // against stale live polls and are handled by the normal result sync.
   const query = 'select=external_match_id,status,runs,wickets,overs,legal_balls,run_rate,target,current_innings,innings_scores,score_text,scorecard_available,last_synced_at'
-    + '&external_match_id=in.(' + ids.map(encodeURIComponent).join(',') + ')';
+    + '&status=in.(LIVE,UNKNOWN)&order=last_synced_at.asc&limit=1000';
   const response = await fetch(url + '/rest/v1/cricket_provider_live_scores?' + query, {
     headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, Accept: 'application/json' },
     signal: AbortSignal.timeout(15000),
@@ -613,16 +613,20 @@ export async function inspectCricketLiveScoreDatabaseSync(): Promise<{
   const storedRows = await response.json() as Row[];
   const storedById = new Map<string, Row>((Array.isArray(storedRows) ? storedRows : [])
     .map(row => [String(row.external_match_id), row] as [string, Row]));
+  const snapshotById = new Map<string, Row>((snapshots as Row[])
+    .map(row => [String(row.matchId ?? row.external_match_id ?? ''), row] as [string, Row])
+    .filter(([id]) => Boolean(id)));
   const staleCutoff = Date.now() - 5 * 60 * 1000;
-  let missing = 0, stale = 0, mismatched = 0;
+  let missing = 0, stale = 0, mismatched = 0, databaseOnly = 0;
+  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
   for (const snapshot of snapshots as Row[]) {
     const id = String(snapshot.matchId ?? snapshot.external_match_id ?? '');
+    if (!id) continue;
     const stored = storedById.get(id);
     if (!stored) { missing += 1; continue; }
     const syncedAt = Date.parse(String(stored.last_synced_at || ''));
-    if (['LIVE', 'UNKNOWN'].includes(String(snapshot.status || '').toUpperCase()) &&
-        (!Number.isFinite(syncedAt) || syncedAt < staleCutoff)) stale += 1;
-    const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    if (!Number.isFinite(syncedAt) || syncedAt < staleCutoff) stale += 1;
     const fieldsMatch =
       same(String(stored.status || '').toUpperCase(), String(snapshot.status || '').toUpperCase()) &&
       same(stored.runs, snapshot.runs) &&
@@ -637,7 +641,19 @@ export async function inspectCricketLiveScoreDatabaseSync(): Promise<{
       same(stored.innings_scores || [], snapshot.inningsScores || []);
     if (!fieldsMatch) mismatched += 1;
   }
-  return { checked: snapshots.length, missing, stale, mismatched, needsSync: missing + stale + mismatched > 0 };
+
+  // A DB row still marked LIVE/UNKNOWN but absent from the current Provider
+  // snapshot may have ended or been removed upstream; force a fresh full
+  // live-matches poll so status/result can be reconciled rather than hiding it.
+  for (const id of storedById.keys()) {
+    if (!snapshotById.has(id)) databaseOnly += 1;
+  }
+
+  return {
+    checked: snapshots.length + storedById.size,
+    missing, stale, mismatched, databaseOnly,
+    needsSync: missing + stale + mismatched + databaseOnly > 0,
+  };
 }
 
 export type CricketScorePollEndpoint = 'match/live' | 'match/score';
