@@ -435,7 +435,7 @@ async function autoPublishPlayerWindowFixtures(): Promise<void> {
     const rawTime = String(fixture.start_time || '').trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !rawTime) continue;
     const startsAt = scheduledFixtureStartAt(fixture);
-    if (!Number.isFinite(startsAt) || startsAt < now || startsAt > end) continue;
+    if (startsAt === null || startsAt < now || startsAt > end) continue;
     const externalId = String(fixture.external_match_id || String(fixture.fixture_key || '').slice('blacff07-'.length));
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(externalId)) continue;
     const row = {
