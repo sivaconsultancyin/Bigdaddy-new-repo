@@ -588,10 +588,18 @@ export async function fanOutCricketLiveScores(
  */
 export function hasProviderScoreEvidence(scorePayload: any): boolean {
   const scoreData = unwrap(scorePayload);
-  return normalizeProviderMatchStatus(scoreData?.status) !== 'UNKNOWN' ||
-    (scoreData?.current_score !== null && scoreData?.current_score !== undefined && scoreData?.current_score !== '') ||
-    (scoreData?.runs !== null && scoreData?.runs !== undefined) ||
-    Array.isArray(scoreData?.innings) || Array.isArray(scoreData?.innings_scores);
+  if (normalizeProviderMatchStatus(scoreData?.status) !== 'UNKNOWN') return true;
+  const current = scoreData?.current_score ?? scoreData?.score?.current_score ?? null;
+  if (typeof current === 'string' && /\\b\\d{1,4}\\s*[\\/-]\\s*\\d{1,2}\\b/.test(current)) return true;
+  if (current && typeof current === 'object') {
+    const runs = Number(current.runs);
+    const wickets = Number(current.wickets);
+    if ((Number.isInteger(runs) && runs >= 0) || (Number.isInteger(wickets) && wickets >= 0 && wickets <= 10)) return true;
+  }
+  const directRuns = scoreData?.runs ?? scoreData?.total_runs;
+  if (directRuns !== null && directRuns !== undefined && directRuns !== '' && Number.isFinite(Number(directRuns))) return true;
+  return (Array.isArray(scoreData?.innings) && scoreData.innings.length > 0) ||
+    (Array.isArray(scoreData?.innings_scores) && scoreData.innings_scores.length > 0);
 }
 
 export async function inspectCricketLiveScoreDatabaseSync(): Promise<{
