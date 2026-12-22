@@ -3,7 +3,7 @@ import { isTerminalProviderMatchStatus, normalizeProviderMatchStatus, preserveTe
 import { getBlacff07Config, requestBlacff07 } from './blacff07-cricket-provider';
 import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 import { broadcastCricketLiveScores } from '../services/realtime-ws.service';
-import { getCricketLiveScoreSnapshot } from './cricket-live-score-cache';
+import { getCricketLiveScoreSnapshot, setCricketLiveScoreSnapshot } from './cricket-live-score-cache';
 
 type Row = Record<string, any>;
 const SOURCE_NAME = 'blacff07/cricket-api';
@@ -569,6 +569,41 @@ export async function fanOutCricketLiveScores(
     const detail = error instanceof Error ? error.message : String(error);
     console.error('[cricket-provider] fan-out blocked before UI broadcast: player match persistence failed', detail);
     return { uiClientsReached: 0, playerMatchesUpdated: 0, failures: ['player_match_persistence:' + detail] };
+  }
+
+  // Refresh the durable/in-process cache after DB writes and before the UI
+  // broadcast, so a reconnecting client always sees the latest persisted score.
+  try {
+    await setCricketLiveScoreSnapshot(rows.map((row) => ({
+      matchId: String(row.external_match_id),
+      status: String(row.status || 'UNKNOWN').toUpperCase(),
+      runs: Number.isInteger(row.runs) ? row.runs : null,
+      wickets: Number.isInteger(row.wickets) ? row.wickets : null,
+      overs: row.overs == null ? null : String(row.overs),
+      legalBalls: Number.isInteger(row.legal_balls) ? row.legal_balls : null,
+      runRate: Number.isFinite(Number(row.run_rate)) ? Number(row.run_rate) : null,
+      target: Number.isInteger(row.target) ? row.target : null,
+      currentInnings: Number.isInteger(row.current_innings) ? row.current_innings : null,
+      // Keep the complete provider scorecard (batting, bowling, extras, FOW)
+      // in the cache, not only the compact live score fields.
+      inningsScores: Array.isArray(row.innings_scores) ? row.innings_scores : [],
+      scorecard: Array.isArray(row.innings_scores) ? row.innings_scores : [],
+      raw_payload: row.raw_payload && typeof row.raw_payload === 'object' ? row.raw_payload : null,
+      scoreText: String(row.score_text || 'Score not available'),
+      battingTeam: row.batting_team || null,
+      bowlingTeam: row.bowling_team || null,
+      scorecardAvailable: row.scorecard_available === true,
+      scorecardMessage: row.scorecard_message || null,
+      matchFormat: row.raw_payload?.predictions?.match_format || row.format || null,
+      winProbability: row.raw_payload?.predictions?.win_probability || null,
+      ballByBall: Array.isArray(row.raw_payload?.predictions?.ball_by_ball) ? row.raw_payload.predictions.ball_by_ball : [],
+      probabilityTimeline: Array.isArray(row.raw_payload?.predictions?.probability_timeline) ? row.raw_payload.predictions.probability_timeline : [],
+      updatedAt: row.last_synced_at || new Date().toISOString(),
+    })));
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error('[cricket-provider] cache refresh failed after DB persistence; UI broadcast blocked', detail);
+    return { uiClientsReached: 0, playerMatchesUpdated, failures: ['score_cache:' + detail] };
   }
 
   try {

@@ -8,6 +8,10 @@ import { SYSTEM_WALLETS } from '../../../shared/src/constants';
 import { backendWalletService } from '../services/wallet.service';
 import { DEFAULT_MARKET_MARGIN_BPS, calculateScoreDrivenWinProbability, priceFancyMarket, priceStandardMarket, scoreDrivenFairOdds } from './odds-engine';
 import { isProviderScoreLive } from './provider-live-status';
+import { requestBlacff07 } from './blacff07-cricket-provider';
+import { fanOutCricketLiveScores, mergeProviderScorecardDetails, normalizeBlacff07LiveScore } from './blacff07-live-score-sync';
+import { getCricketLiveScoreSnapshot } from './cricket-live-score-cache';
+import { hasProviderLiveScoreEvidence, isScheduledFixtureDueForProviderPoll, isScheduledFixtureVisibleDuringStartGrace, scheduledFixtureStartAt } from './scheduled-match-poller';
 import { broadcastExchangeEvent } from '../services/realtime-ws.service';
 
 export const cricketRouter = Router();
@@ -356,6 +360,62 @@ async function autoPublishProviderLiveMatches(): Promise<void> {
   }
 }
 
+/**
+ * Poll upcoming fixtures directly by Provider match ID near scheduled start.
+ * Countdown never changes status: only Provider status or real score progress does.
+ */
+export async function syncCricketScheduledMatchesNearStart(): Promise<{ due: number; polled: number; live: number; failures: number }> {
+  const yesterday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() - 24 * 60 * 60 * 1000));
+  const tomorrow = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + 24 * 60 * 60 * 1000));
+  const fixtures = await supabaseRequest<any[]>('GET',
+    `cricket_fixtures?select=fixture_key,tournament,format,team_a,team_b,match_date,start_time,time_zone,venue,status&source_name=eq.blacff07%2Fcricket-api&status=in.(SCHEDULED,LIVE,UNKNOWN)&match_date=gte.${yesterday}&match_date=lte.${tomorrow}&order=match_date.asc,start_time.asc&limit=1000`);
+  const dueFixtures = (fixtures || []).filter((fixture: any) => isScheduledFixtureDueForProviderPoll(fixture));
+  // Keep the provider request budget bounded while rotating through the entire due set.
+  // A fixed first-40 slice starves later fixtures whenever more than 40 are due.
+  const batchSize = 40;
+  const rotation = dueFixtures.length > batchSize
+    ? (Math.floor(Date.now() / (15 * 1000)) * batchSize) % dueFixtures.length
+    : 0;
+  const due = dueFixtures.length > batchSize
+    ? [...dueFixtures.slice(rotation), ...dueFixtures.slice(0, rotation)].slice(0, batchSize)
+    : dueFixtures;
+  if (!due.length) return { due: 0, polled: 0, live: 0, failures: 0 };
+  const previousSnapshots = await getCricketLiveScoreSnapshot().catch(() => []);
+  const previousById = new Map<string, any>(previousSnapshots.map((snapshot: any) => [String(snapshot.matchId ?? snapshot.external_match_id ?? ''), snapshot]));
+  let polled = 0, live = 0, failures = 0;
+  for (let offset = 0; offset < due.length; offset += 5) {
+    await Promise.all(due.slice(offset, offset + 5).map(async (fixture: any) => {
+      const key = String(fixture.fixture_key || '');
+      const id = key.startsWith('blacff07-') ? key.slice('blacff07-'.length) : '';
+      if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) return;
+      polled += 1;
+      try {
+        const providerFixture = {
+          id, match_id: id, title: String(fixture.team_a || '') + ' vs ' + String(fixture.team_b || ''),
+          teams: [fixture.team_a, fixture.team_b], match_format: fixture.format, format: fixture.format,
+          tournament: fixture.tournament, match_date: fixture.match_date, venue: fixture.venue, status: 'SCHEDULED',
+        };
+        const payload = await requestBlacff07('match/live', id);
+        let row = normalizeBlacff07LiveScore(providerFixture, payload);
+        if (!row || !hasProviderLiveScoreEvidence(row)) return;
+        if (['UNKNOWN', 'SCHEDULED'].includes(String(row.status).toUpperCase())) row.status = 'LIVE';
+        row = mergeProviderScorecardDetails(row, previousById.get(id));
+        const result = await fanOutCricketLiveScores([row]);
+        if (result.failures.length) {
+          failures += result.failures.length;
+          console.warn('[cricket-provider] scheduled-start score persistence failed', { matchId: id, failures: result.failures });
+          return;
+        }
+        live += 1;
+      } catch (error) {
+        failures += 1;
+        console.warn('[cricket-provider] scheduled-start provider poll failed', { matchId: id, reason: error instanceof Error ? error.message : String(error) });
+      }
+    }));
+  }
+  return { due: due.length, polled, live, failures };
+}
+
 async function autoPublishPlayerWindowFixtures(): Promise<void> {
   const now = Date.now();
   const end = now + 24 * 60 * 60 * 1000;
@@ -374,10 +434,8 @@ async function autoPublishPlayerWindowFixtures(): Promise<void> {
     const date = String(fixture.match_date || '');
     const rawTime = String(fixture.start_time || '').trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !rawTime) continue;
-    const startsAt = /T/.test(rawTime)
-      ? Date.parse(rawTime)
-      : Date.parse(`${date}T${rawTime.slice(0,8)}+05:30`);
-    if (!Number.isFinite(startsAt) || startsAt < now || startsAt > end) continue;
+    const startsAt = scheduledFixtureStartAt(fixture);
+    if (startsAt === null || startsAt < now || startsAt > end) continue;
     const externalId = String(fixture.external_match_id || String(fixture.fixture_key || '').slice('blacff07-'.length));
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(externalId)) continue;
     const row = {
@@ -385,7 +443,7 @@ async function autoPublishPlayerWindowFixtures(): Promise<void> {
       tournament: String(fixture.tournament || 'Cricket').slice(0,120), format,
       match_category: ['DOMESTIC','LEAGUE'].includes(String(fixture.category || '').toUpperCase()) ? 'DOMESTIC' : 'INTERNATIONAL',
       team_a: teamA, team_b: teamB, venue: String(fixture.venue || 'To be confirmed').slice(0,160),
-      match_date: date, start_time: rawTime,
+      match_date: date, start_time: rawTime, time_zone: fixture.time_zone || 'Asia/Kolkata',
       overs_limit: format === 'ODI' ? 50 : format === 'T20' ? 20 : format === 'LEAGUE' ? 20 : 0,
       team_a_squad: [], team_b_squad: [], team_a_players: [], team_b_players: [],
       status: 'SCHEDULED', current_innings: 1, runs: 0, wickets: 0, legal_balls: 0,
@@ -414,15 +472,12 @@ cricketRouter.get('/matches', async (_req, res) => {
     // Provider publication runs on backend timers; player reads are read-only.
     const rows = await supabaseRequest<any[]>('GET', 'cricket_matches?select=*&source_name=eq.blacff07%2Fcricket-api&order=match_date.asc,start_time.asc&limit=1000');
     const now = Date.now();
-    const end = now + 24 * 60 * 60 * 1000;
     const visible = (Array.isArray(rows) ? rows : []).filter((row:any) => {
       const status = String(row.status || '').toUpperCase();
       if (['LIVE','INNINGS_BREAK'].includes(status)) return true;
       if (status !== 'SCHEDULED' || !row.match_date || !row.start_time) return false;
-      const rawTime = String(row.start_time).trim();
-      const startsAt = /T/.test(rawTime) ? Date.parse(rawTime) :
-        Date.parse(`${row.match_date}T${rawTime.slice(0,8)}+05:30`);
-      return Number.isFinite(startsAt) && startsAt >= now && startsAt <= end;
+      const startsAt = scheduledFixtureStartAt(row);
+      return startsAt !== null && isScheduledFixtureVisibleDuringStartGrace(row, now);
     });
     return res.json({ matches: visible.map(publicMatch), playerWindowHours: 24 });
   } catch (error: any) {

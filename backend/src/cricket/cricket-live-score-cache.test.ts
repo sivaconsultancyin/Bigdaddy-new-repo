@@ -35,3 +35,85 @@ test('empty live score snapshots are cached to avoid repeated fallback reads', a
     else process.env.REDIS_URL = previousRedisUrl;
   }
 });
+
+test('incremental provider updates preserve other matches and replace only the updated match', async () => {
+  const previousRedisUrl = process.env.REDIS_URL;
+  delete process.env.REDIS_URL;
+  resetCricketLiveScoreCacheForTests();
+  try {
+    await setCricketLiveScoreSnapshot([
+      { matchId: 'match-a', status: 'LIVE', runs: 42, wickets: 1, overs: '5.0', scoreText: '42/1' },
+      { matchId: 'match-b', status: 'LIVE', runs: 80, wickets: 2, overs: '10.0', scoreText: '80/2' },
+    ] as any);
+    await setCricketLiveScoreSnapshot([
+      { matchId: 'match-a', status: 'LIVE', runs: 51, wickets: 1, overs: '6.0', scoreText: '51/1' },
+    ] as any);
+    const snapshot = await getCricketLiveScoreSnapshot();
+    assert.equal(snapshot.length, 2);
+    assert.equal(snapshot.find((row) => row.matchId === 'match-a')?.runs, 51);
+    assert.equal(snapshot.find((row) => row.matchId === 'match-b')?.runs, 80);
+  } finally {
+    resetCricketLiveScoreCacheForTests();
+    if (previousRedisUrl === undefined) delete process.env.REDIS_URL;
+    else process.env.REDIS_URL = previousRedisUrl;
+  }
+});
+
+test('empty or partial provider updates do not erase last known-good score fields', async () => {
+  const previousRedisUrl = process.env.REDIS_URL;
+  delete process.env.REDIS_URL;
+  resetCricketLiveScoreCacheForTests();
+  try {
+    await setCricketLiveScoreSnapshot([
+      { matchId: 'match-a', status: 'LIVE', runs: 51, wickets: 1, overs: '6.0', scoreText: '51/1', inningsScores: [{ inningsNumber: 1, runs: 51 }] },
+    ] as any);
+    await setCricketLiveScoreSnapshot([]);
+    await setCricketLiveScoreSnapshot([
+      { matchId: 'match-a', status: 'LIVE', runs: 58, wickets: null, overs: null, scoreText: '', inningsScores: [] },
+    ] as any);
+    const snapshot = await getCricketLiveScoreSnapshot();
+    assert.equal(snapshot.length, 1);
+    assert.equal(snapshot[0].runs, 58);
+    assert.equal(snapshot[0].wickets, 1);
+    assert.equal(snapshot[0].overs, '6.0');
+    assert.equal(snapshot[0].scoreText, '51/1');
+    assert.deepEqual(snapshot[0].inningsScores, [{ inningsNumber: 1, runs: 51 }]);
+  } finally {
+    resetCricketLiveScoreCacheForTests();
+    if (previousRedisUrl === undefined) delete process.env.REDIS_URL;
+    else process.env.REDIS_URL = previousRedisUrl;
+  }
+});
+
+test('full batting and bowling scorecard is retained in cache and on partial updates', async () => {
+  const previousRedisUrl = process.env.REDIS_URL;
+  delete process.env.REDIS_URL;
+  resetCricketLiveScoreCacheForTests();
+  const scorecard = [{
+    innings_number: 1,
+    batting_team: 'India',
+    runs: 120,
+    wickets: 2,
+    overs: '15.0',
+    batting: [{ name: 'Batter One', runs: 55, balls: 34, fours: 6, sixes: 2, strike_rate: 161.76 }],
+    bowling: [{ name: 'Bowler One', overs: '3.0', maidens: 0, runs: 21, wickets: 1, economy: 7 }],
+    extras: 5,
+    extras_detail: { wides: 2, no_balls: 1, byes: 2, total: 5 },
+    fall_of_wickets: [{ wicket: 1, score: 70, over: '9.2', player: 'Batter Two' }],
+  }];
+  try {
+    await setCricketLiveScoreSnapshot([{ matchId: 'scorecard-match', inningsScores: scorecard, scorecard: scorecard, scorecardAvailable: true }]);
+    await setCricketLiveScoreSnapshot([{ matchId: 'scorecard-match', runs: 125, inningsScores: [], scorecard: [] }]);
+    const snapshot = await getCricketLiveScoreSnapshot();
+    assert.deepEqual(snapshot[0].inningsScores, scorecard);
+    assert.deepEqual(snapshot[0].scorecard, scorecard);
+    assert.equal(snapshot[0].scorecardAvailable, true);
+    assert.equal((snapshot[0].inningsScores as any[])[0].batting[0].name, 'Batter One');
+    assert.equal((snapshot[0].inningsScores as any[])[0].bowling[0].name, 'Bowler One');
+    assert.equal((snapshot[0].inningsScores as any[])[0].fall_of_wickets[0].score, 70);
+  } finally {
+    resetCricketLiveScoreCacheForTests();
+    if (previousRedisUrl === undefined) delete process.env.REDIS_URL;
+    else process.env.REDIS_URL = previousRedisUrl;
+  }
+});

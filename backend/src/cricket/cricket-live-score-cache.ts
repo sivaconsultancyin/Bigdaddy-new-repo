@@ -3,8 +3,7 @@ import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 
 type CricketScore = Record<string, unknown>;
 const CACHE_KEY = 'bigdaddy:cricket:live-scores:v1';
-const CACHE_TTL_SECONDS = 30;
-const MAX_SNAPSHOT_BYTES = 512 * 1024;
+const MAX_SNAPSHOT_BYTES = 5 * 1024 * 1024;
 const SCORECARD_DATABASE_FALLBACK_MAX_AGE_SECONDS = 24 * 60 * 60;
 
 let memorySnapshot: CricketScore[] = [];
@@ -47,8 +46,39 @@ async function ensureRedisConnected(client: RedisClientType): Promise<boolean> {
   return client.isReady;
 }
 
+function mergeIncomingScore(previous: CricketScore | undefined, incoming: CricketScore): CricketScore {
+  if (!previous) return incoming;
+  const merged: Record<string, any> = { ...previous };
+  for (const [key, value] of Object.entries(incoming as Record<string, any>)) {
+    if (value === null || value === undefined || value === '') continue;
+    if (Array.isArray(value) && value.length === 0 && Array.isArray(merged[key]) && merged[key].length > 0) continue;
+    if (key === 'raw_payload' && value && typeof value === 'object' && !Array.isArray(value)) {
+      const oldPayload = merged.raw_payload && typeof merged.raw_payload === 'object' ? merged.raw_payload : {};
+      merged.raw_payload = { ...oldPayload, ...value };
+      if (oldPayload.predictions && (!value.predictions || Object.keys(value.predictions).length === 0)) {
+        merged.raw_payload.predictions = oldPayload.predictions;
+      }
+      continue;
+    }
+    merged[key] = value;
+  }
+  return merged as CricketScore;
+}
+
+/**
+ * Provider updates are incremental: merge by match ID and never clear other
+ * cached matches because a poll returned only one match or an empty response.
+ * A score is replaced only when a newer provider row for that same match arrives.
+ */
 export async function setCricketLiveScoreSnapshot(scores: CricketScore[]): Promise<void> {
-  memorySnapshot = scores.slice(0, 200);
+  if (memorySnapshotAt === 0) await getCricketLiveScoreSnapshot();
+  const byId = new Map<string, CricketScore>(memorySnapshot.map((row) => [String(row.matchId), row]));
+  for (const incoming of scores) {
+    const id = String(incoming.matchId || '').trim();
+    if (!id) continue;
+    byId.set(id, mergeIncomingScore(byId.get(id), incoming));
+  }
+  memorySnapshot = Array.from(byId.values()).slice(-200);
   memorySnapshotAt = Date.now();
   const client = getRedisClient();
   if (!client || !(await ensureRedisConnected(client))) return;
@@ -58,7 +88,9 @@ export async function setCricketLiveScoreSnapshot(scores: CricketScore[]): Promi
       console.warn('[cricket-cache] Snapshot exceeded size limit; retained in memory only');
       return;
     }
-    await client.set(CACHE_KEY, value, { EX: CACHE_TTL_SECONDS });
+    // No short TTL: keep the last known-good provider scores until the next
+    // provider update replaces the corresponding match in this snapshot.
+    await client.set(CACHE_KEY, value);
   } catch (error) {
     console.warn('[cricket-cache] Redis write failed; retained in memory:', error instanceof Error ? error.message : String(error));
   }
@@ -90,6 +122,7 @@ async function loadSnapshotFromDatabase(): Promise<CricketScore[]> {
     target: Number.isInteger(row.target) ? row.target : null,
     currentInnings: Number.isInteger(row.current_innings) ? row.current_innings : null,
     inningsScores: Array.isArray(row.innings_scores) ? row.innings_scores : [],
+    scorecard: Array.isArray(row.innings_scores) ? row.innings_scores : [],
     scoreText: String(row.score_text || 'Score not available'),
     battingTeam: row.batting_team || null,
     bowlingTeam: row.bowling_team || null,
@@ -105,7 +138,6 @@ async function loadSnapshotFromDatabase(): Promise<CricketScore[]> {
 }
 
 export async function getCricketLiveScoreSnapshot(): Promise<CricketScore[]> {
-  if (memorySnapshotAt > 0 && Date.now() - memorySnapshotAt < CACHE_TTL_SECONDS * 1000) return memorySnapshot;
   const client = getRedisClient();
   if (client && await ensureRedisConnected(client)) {
     try {
@@ -119,9 +151,12 @@ export async function getCricketLiveScoreSnapshot(): Promise<CricketScore[]> {
         }
       }
     } catch (error) {
-      console.warn('[cricket-cache] Redis read failed; trying database fallback:', error instanceof Error ? error.message : String(error));
+      console.warn('[cricket-cache] Redis read failed; using last known-good snapshot:', error instanceof Error ? error.message : String(error));
     }
   }
+  // Keep the last known-good in-process snapshot indefinitely; an empty or
+  // temporarily unavailable provider response must never erase cached scores.
+  if (memorySnapshotAt > 0) return memorySnapshot;
   if (!databaseFallbackPromise) {
     databaseFallbackPromise = loadSnapshotFromDatabase()
       .then((rows) => {
@@ -140,7 +175,7 @@ export async function getCricketLiveScoreSnapshot(): Promise<CricketScore[]> {
   }
   const rows = await databaseFallbackPromise;
   if (client && await ensureRedisConnected(client)) {
-    try { await client.set(CACHE_KEY, JSON.stringify(rows), { EX: CACHE_TTL_SECONDS }); } catch { /* DB and memory remain available. */ }
+    try { await client.set(CACHE_KEY, JSON.stringify(rows)); } catch { /* DB and memory remain available. */ }
   }
   return rows;
 }
