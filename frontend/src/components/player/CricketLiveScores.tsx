@@ -24,13 +24,14 @@ export const CricketLiveScores:React.FC = () => {
           if (!previous) return match;
           return {
             ...match,
-            status: previous.status, runs: previous.runs, wickets: previous.wickets,
-            legalBalls: previous.legalBalls, currentInnings: previous.currentInnings,
-            battingTeam: previous.battingTeam, bowlingTeam: previous.bowlingTeam,
-            target: previous.target, inningsScores: previous.inningsScores,
-            matchFormat: previous.matchFormat, winProbability: previous.winProbability,
-            ballByBall: previous.ballByBall, probabilityTimeline: previous.probabilityTimeline,
-            updatedAt: previous.updatedAt,
+            status: match.status || previous.status, runs: match.runs ?? previous.runs, wickets: match.wickets ?? previous.wickets,
+            legalBalls: match.legalBalls ?? previous.legalBalls, currentInnings: match.currentInnings ?? previous.currentInnings,
+            battingTeam: match.battingTeam ?? previous.battingTeam, bowlingTeam: match.bowlingTeam ?? previous.bowlingTeam,
+            target: match.target ?? previous.target, inningsScores: Array.isArray(match.inningsScores) && match.inningsScores.length ? match.inningsScores : previous.inningsScores,
+            matchFormat: match.matchFormat ?? previous.matchFormat, winProbability: match.winProbability ?? previous.winProbability,
+            ballByBall: Array.isArray(match.ballByBall) && match.ballByBall.length ? match.ballByBall : previous.ballByBall,
+            probabilityTimeline: Array.isArray(match.probabilityTimeline) && match.probabilityTimeline.length ? match.probabilityTimeline : previous.probabilityTimeline,
+            updatedAt: match.updatedAt ?? previous.updatedAt,
           };
         });
       });
