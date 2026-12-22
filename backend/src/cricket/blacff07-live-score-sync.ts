@@ -588,20 +588,34 @@ export async function fanOutCricketLiveScores(
  */
 export function hasProviderScoreEvidence(scorePayload: any): boolean {
   const scoreData = unwrap(scorePayload);
-  if (normalizeProviderMatchStatus(scoreData?.status) !== 'UNKNOWN') return true;
+  // A terminal result is authoritative evidence; LIVE/UNKNOWN status alone is
+  // not. The score endpoint can return only a status envelope while the score
+  // card is temporarily unavailable, and that must not resolve a DB-only row.
+  const status = normalizeProviderMatchStatus(scoreData?.status);
+  if (status === 'COMPLETED' || status === 'CANCELLED') return true;
+
   const current = scoreData?.current_score ?? scoreData?.score?.current_score ?? null;
-  if (typeof current === 'string' && /\b\d{1,4}\s*[\/-]\s*\d{1,2}\b/.test(current)) return true;
+  if (typeof current === 'string' && /\\b\\d{1,4}\\s*[\\/-]\\s*\\d{1,2}\\b/.test(current)) return true;
   if (current && typeof current === 'object') {
     const runs = Number(current.runs);
     const wickets = Number(current.wickets);
-    if ((Number.isInteger(runs) && runs >= 0) || (Number.isInteger(wickets) && wickets >= 0 && wickets <= 10)) return true;
+    if (Number.isInteger(runs) && runs >= 0 && Number.isInteger(wickets) && wickets >= 0 && wickets <= 10) return true;
   }
-  const directRuns = scoreData?.runs ?? scoreData?.total_runs;
-  if (directRuns !== null && directRuns !== undefined && directRuns !== '' && Number.isFinite(Number(directRuns))) return true;
-  return (Array.isArray(scoreData?.innings) && scoreData.innings.length > 0) ||
-    (Array.isArray(scoreData?.innings_scores) && scoreData.innings_scores.length > 0);
-}
 
+  const directRunsValue = scoreData?.runs ?? scoreData?.total_runs;
+  const directWicketsValue = scoreData?.wickets ?? scoreData?.total_wickets;
+  const directRuns = directRunsValue === null || directRunsValue === undefined || directRunsValue === '' ? Number.NaN : Number(directRunsValue);
+  const directWickets = directWicketsValue === null || directWicketsValue === undefined || directWicketsValue === '' ? Number.NaN : Number(directWicketsValue);
+  if (Number.isInteger(directRuns) && directRuns >= 0 && Number.isInteger(directWickets) && directWickets >= 0 && directWickets <= 10) return true;
+
+  const innings = Array.isArray(scoreData?.innings) ? scoreData.innings
+    : Array.isArray(scoreData?.innings_scores) ? scoreData.innings_scores : [];
+  return innings.some((item: any) => {
+    const runs = Number(item?.runs ?? item?.total_runs);
+    const wickets = Number(item?.wickets);
+    return Number.isInteger(runs) && runs >= 0 && Number.isInteger(wickets) && wickets >= 0 && wickets <= 10;
+  });
+}
 export async function inspectCricketLiveScoreDatabaseSync(): Promise<{
   checked: number; missing: number; stale: number; mismatched: number;
   databaseOnly: number; databaseOnlyResolved: number; needsSync: boolean;
