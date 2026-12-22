@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { normalizeProviderMatchStatus } from './provider-live-status';
+import { isTerminalProviderMatchStatus, normalizeProviderMatchStatus, preserveTerminalProviderMatchStatus } from './provider-live-status';
 import { getBlacff07Config, requestBlacff07 } from './blacff07-cricket-provider';
 import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 import { broadcastCricketLiveScores } from '../services/realtime-ws.service';
@@ -452,12 +452,16 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
     }
     const existingRows = await lookup.json() as Row[];
     if (!Array.isArray(existingRows) || !existingRows[0]) return;
-    const previousInnings = Array.isArray(existingRows[0].innings_scores) ? existingRows[0].innings_scores : [];
+    const current = existingRows[0];
+    // A delayed /live response must not resurrect a match already completed or abandoned.
+    if (isTerminalProviderMatchStatus(current.status) && !isTerminalProviderMatchStatus(row.status)) return;
+    const effectiveStatus = preserveTerminalProviderMatchStatus(current.status, row.status);
+    const previousInnings = Array.isArray(current.innings_scores) ? current.innings_scores : [];
     const providerInnings = Array.isArray(row.innings_scores) ? row.innings_scores : [];
-    const currentInnings = normalizePlayerMatchInnings(row.current_innings, existingRows[0].current_innings);
-    const inningsScores = mergeInningsScores(previousInnings, providerInnings, currentInnings, row.status);
+    const currentInnings = normalizePlayerMatchInnings(row.current_innings, current.current_innings);
+    const inningsScores = mergeInningsScores(previousInnings, providerInnings, currentInnings, effectiveStatus);
     const patch: Row = {
-      status: row.status === 'CANCELLED' ? 'ABANDONED' : row.status,
+      status: effectiveStatus === 'CANCELLED' ? 'ABANDONED' : effectiveStatus,
       current_innings: currentInnings,
     };
     if (row.runs !== null && row.runs !== undefined) patch.runs = row.runs;
@@ -467,14 +471,13 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
     if (row.batting_team) patch.batting_team = row.batting_team;
     if (row.bowling_team) patch.bowling_team = row.bowling_team;
     if (inningsScores.length) patch.innings_scores = inningsScores;
-    const current = existingRows[0];
     const changed = Object.entries(patch).filter(([key, value]) =>
       JSON.stringify(current[key] ?? null) !== JSON.stringify(value ?? null));
     if (!changed.length) return;
     const changedPatch = Object.fromEntries(changed);
     changedPatch.updated_at = new Date().toISOString();
     const response = await fetch(
-      url + '/rest/v1/cricket_matches?id=eq.' + encodeURIComponent(matchId),
+      url + '/rest/v1/cricket_matches?id=eq.' + encodeURIComponent(matchId) + (current.status == null ? '&status=is.null' : '&status=eq.' + encodeURIComponent(String(current.status))),
       {
         method: 'PATCH',
         headers: {
