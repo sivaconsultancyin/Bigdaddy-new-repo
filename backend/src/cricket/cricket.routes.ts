@@ -368,7 +368,7 @@ export async function syncCricketScheduledMatchesNearStart(): Promise<{ due: num
   const yesterday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() - 24 * 60 * 60 * 1000));
   const tomorrow = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + 24 * 60 * 60 * 1000));
   const fixtures = await supabaseRequest<any[]>('GET',
-    `cricket_fixtures?select=fixture_key,tournament,format,team_a,team_b,match_date,start_time,time_zone,venue,status&source_name=eq.blacff07%2Fcricket-api&status=eq.SCHEDULED&match_date=gte.${yesterday}&match_date=lte.${tomorrow}&order=match_date.asc,start_time.asc&limit=1000`);
+    `cricket_fixtures?select=fixture_key,tournament,format,team_a,team_b,match_date,start_time,time_zone,venue,status&source_name=eq.blacff07%2Fcricket-api&status=in.(SCHEDULED,LIVE,UNKNOWN)&match_date=gte.${yesterday}&match_date=lte.${tomorrow}&order=match_date.asc,start_time.asc&limit=1000`);
   const due = (fixtures || []).filter((fixture: any) => isScheduledFixtureDueForProviderPoll(fixture)).slice(0, 40);
   if (!due.length) return { due: 0, polled: 0, live: 0, failures: 0 };
   const previousSnapshots = await getCricketLiveScoreSnapshot().catch(() => []);
