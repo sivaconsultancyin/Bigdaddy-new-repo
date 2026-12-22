@@ -666,39 +666,49 @@ export async function inspectCricketLiveScoreDatabaseSync(): Promise<{
     .map(([, row]) => row);
   const resolvedRows: Row[] = [];
   let databaseOnlyResolved = 0;
-  for (const stored of databaseOnlyRows) {
-    const id = String(stored.external_match_id || '');
-    if (!id) { databaseOnly += 1; continue; }
-    try {
-      const scorePayload: any = await requestBlacff07('match/score', id);
-      if (!hasProviderScoreEvidence(scorePayload)) {
+  // Keep upstream requests bounded after a restart with a large DB-only set.
+  // Five concurrent match lookups avoid a long serial queue without flooding
+  // the free provider service; unprocessed rows remain eligible next cycle.
+  const pendingDatabaseOnly = databaseOnlyRows.slice();
+  const reconcileWorker = async () => {
+    while (pendingDatabaseOnly.length) {
+      const stored = pendingDatabaseOnly.shift();
+      if (!stored) return;
+      const id = String(stored.external_match_id || '');
+      if (!id) { databaseOnly += 1; continue; }
+      try {
+        const scorePayload: any = await requestBlacff07('match/score', id);
+        if (!hasProviderScoreEvidence(scorePayload)) {
+          databaseOnly += 1;
+          continue;
+        }
+        const fixture = {
+          id,
+          status: stored.status,
+          team_a: stored.team_a,
+          team_b: stored.team_b,
+          tournament: stored.tournament,
+          match_format: stored.format,
+          match_date: stored.match_date,
+          venue: stored.venue,
+        };
+        const normalized = normalizeBlacff07LiveScore(fixture, scorePayload);
+        if (!normalized) {
+          databaseOnly += 1;
+          continue;
+        }
+        resolvedRows.push(mergeProviderScorecardDetails(normalized, snapshotById.get(id) || stored));
+      } catch (error) {
         databaseOnly += 1;
-        continue;
+        console.warn('[cricket-provider] DB-only match score lookup failed', {
+          matchId: id,
+          error: error instanceof Error ? error.message : String(error),
+        });
       }
-      const fixture = {
-        id,
-        status: stored.status,
-        team_a: stored.team_a,
-        team_b: stored.team_b,
-        tournament: stored.tournament,
-        match_format: stored.format,
-        match_date: stored.match_date,
-        venue: stored.venue,
-      };
-      const normalized = normalizeBlacff07LiveScore(fixture, scorePayload);
-      if (!normalized) {
-        databaseOnly += 1;
-        continue;
-      }
-      resolvedRows.push(mergeProviderScorecardDetails(normalized, snapshotById.get(id) || stored));
-    } catch (error) {
-      databaseOnly += 1;
-      console.warn('[cricket-provider] DB-only match score lookup failed', {
-        matchId: id,
-        error: error instanceof Error ? error.message : String(error),
-      });
     }
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(5, pendingDatabaseOnly.length) }, () => reconcileWorker()));
+  databaseOnly += Math.max(0, databaseOnlyRows.length - resolvedRows.length - databaseOnly);
   if (resolvedRows.length) {
     const fanout = await fanOutCricketLiveScores(resolvedRows);
     if (fanout.failures.length) {
