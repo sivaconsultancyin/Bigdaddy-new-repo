@@ -69,3 +69,22 @@ export function preserveTerminalProviderMatchStatus(existingStatus: unknown, inc
 export function shouldIgnoreStaleProviderMatchUpdate(existingStatus: unknown, incomingStatus: unknown): boolean {
   return isTerminalProviderMatchStatus(existingStatus) && !isTerminalProviderMatchStatus(incomingStatus);
 }
+
+
+/** A stale LIVE label must not keep a limited-overs match active after both innings are complete. */
+export function isCompletedByProviderInnings(
+  inningsScores: unknown,
+  currentInnings?: unknown,
+  format?: unknown,
+  result?: unknown,
+): boolean {
+  if (typeof result === 'string' && result.trim()) return true;
+  const matchFormat = String(format ?? '').toUpperCase().replace(/[\\s-]+/g, '_');
+  if (/TEST|FIRST_CLASS|FOUR_DAY|MULTI_DAY/.test(matchFormat)) return false;
+  if (!Array.isArray(inningsScores) || inningsScores.length < 2) return false;
+  const complete = inningsScores.every((innings: any) => innings && typeof innings === 'object'
+    && (innings.completed === true || innings.is_completed === true || innings.isCompleted === true));
+  if (!complete) return false;
+  const current = Number(currentInnings);
+  return !Number.isFinite(current) || current <= inningsScores.length;
+}
