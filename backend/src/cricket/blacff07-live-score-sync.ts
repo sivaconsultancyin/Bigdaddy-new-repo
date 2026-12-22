@@ -591,7 +591,7 @@ export async function inspectCricketLiveScoreDatabaseSync(): Promise<{
   databaseOnly: number; needsSync: boolean;
 }> {
   const snapshots = (await getCricketLiveScoreSnapshot()).filter((item: any) =>
-    isProviderScorePersistenceStatus(item.status));
+    ['LIVE', 'UNKNOWN'].includes(String(item.status ?? '').toUpperCase()));
   const config = parseSupabaseHttpsConfig();
   if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
   const { url, apiKey } = config.credentials;
