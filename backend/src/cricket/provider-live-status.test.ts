@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isProviderScoreLive, normalizeProviderMatchStatus, preserveTerminalProviderMatchStatus } from './provider-live-status';
+import { isProviderScoreLive, normalizeProviderMatchStatus, preserveTerminalProviderMatchStatus, shouldIgnoreStaleProviderMatchUpdate } from './provider-live-status';
 
 const now = Date.parse('2026-12-20T15:30:00.000Z');
 
@@ -75,4 +75,14 @@ test('keeps abandoned and cancelled matches terminal against stale live polls', 
 test('allows a live match to transition to a provider terminal result', () => {
   assert.equal(preserveTerminalProviderMatchStatus('LIVE', 'COMPLETED'), 'COMPLETED');
   assert.equal(preserveTerminalProviderMatchStatus('LIVE', 'CANCELLED'), 'CANCELLED');
+});
+
+
+test('ignores stale non-terminal provider updates for terminal matches', () => {
+  for (const stale of ['LIVE', 'IN_PROGRESS', 'SCHEDULED', 'UNKNOWN', '']) {
+    assert.equal(shouldIgnoreStaleProviderMatchUpdate('COMPLETED', stale), true, stale);
+  }
+  assert.equal(shouldIgnoreStaleProviderMatchUpdate('ABANDONED', 'LIVE'), true);
+  assert.equal(shouldIgnoreStaleProviderMatchUpdate('LIVE', 'COMPLETED'), false);
+  assert.equal(shouldIgnoreStaleProviderMatchUpdate('COMPLETED', 'COMPLETED'), false);
 });
