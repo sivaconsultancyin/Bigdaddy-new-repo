@@ -3,7 +3,7 @@ import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 
 type CricketScore = Record<string, unknown>;
 const CACHE_KEY = 'bigdaddy:cricket:live-scores:v1';
-const MAX_SNAPSHOT_BYTES = 512 * 1024;
+const MAX_SNAPSHOT_BYTES = 5 * 1024 * 1024;
 const SCORECARD_DATABASE_FALLBACK_MAX_AGE_SECONDS = 24 * 60 * 60;
 
 let memorySnapshot: CricketScore[] = [];
@@ -122,6 +122,7 @@ async function loadSnapshotFromDatabase(): Promise<CricketScore[]> {
     target: Number.isInteger(row.target) ? row.target : null,
     currentInnings: Number.isInteger(row.current_innings) ? row.current_innings : null,
     inningsScores: Array.isArray(row.innings_scores) ? row.innings_scores : [],
+    scorecard: Array.isArray(row.innings_scores) ? row.innings_scores : [],
     scoreText: String(row.score_text || 'Score not available'),
     battingTeam: row.batting_team || null,
     bowlingTeam: row.bowling_team || null,
