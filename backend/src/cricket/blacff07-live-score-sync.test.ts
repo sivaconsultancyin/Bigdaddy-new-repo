@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cricketScoreEndpointForCycle, fanOutCricketLiveScores, isProviderScorePersistenceStatus, mergeProviderScorecardDetails, normalizeBlacff07LiveScore, normalizePlayerMatchInnings } from './blacff07-live-score-sync';
+import { cricketScoreEndpointForCycle, fanOutCricketLiveScores, hasProviderScoreEvidence, isProviderScorePersistenceStatus, mergeProviderScorecardDetails, normalizeBlacff07LiveScore, normalizePlayerMatchInnings } from './blacff07-live-score-sync';
 
 test('normalizes an available live score without changing team identity', () => {
   const result = normalizeBlacff07LiveScore({
@@ -201,6 +201,13 @@ test('a failed player match DB write also blocks UI broadcast', async () => {
   assert.match(result.failures[0], /player_match_persistence:player db unavailable/);
 });
 
+
+test('only reconciles DB-only matches when the provider returns real score or result evidence', () => {
+  assert.equal(hasProviderScoreEvidence({ data: { status: 'Unknown', current_score: null } }), false);
+  assert.equal(hasProviderScoreEvidence({ data: { status: 'Karnataka won by 6 wkts' } }), true);
+  assert.equal(hasProviderScoreEvidence({ data: { current_score: { runs: 225, wickets: 4, overs: 47.2 } } }), true);
+  assert.equal(hasProviderScoreEvidence({ data: { innings: [{ innings_number: 1, runs: 221, wickets: 10 }] } }), true);
+});
 
 test('alternates live and score endpoints on successive polling cycles', () => {
   assert.deepEqual(
