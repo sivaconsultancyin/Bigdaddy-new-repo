@@ -63,8 +63,8 @@ jobs:
       - name: Install dependencies
         run: npm install --include=dev
 
-      - name: Apply non-breaking dependency security fixes
-        run: npm audit fix
+      - name: Verify patched plist dependency
+        run: npm ls plist
 
       - name: Dependency security audit
         run: npm audit --audit-level=high
