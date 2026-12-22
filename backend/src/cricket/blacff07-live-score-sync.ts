@@ -584,7 +584,11 @@ export async function fanOutCricketLiveScores(
       runRate: Number.isFinite(Number(row.run_rate)) ? Number(row.run_rate) : null,
       target: Number.isInteger(row.target) ? row.target : null,
       currentInnings: Number.isInteger(row.current_innings) ? row.current_innings : null,
+      // Keep the complete provider scorecard (batting, bowling, extras, FOW)
+      // in the cache, not only the compact live score fields.
       inningsScores: Array.isArray(row.innings_scores) ? row.innings_scores : [],
+      scorecard: Array.isArray(row.innings_scores) ? row.innings_scores : [],
+      raw_payload: row.raw_payload && typeof row.raw_payload === 'object' ? row.raw_payload : null,
       scoreText: String(row.score_text || 'Score not available'),
       battingTeam: row.batting_team || null,
       bowlingTeam: row.bowling_team || null,
