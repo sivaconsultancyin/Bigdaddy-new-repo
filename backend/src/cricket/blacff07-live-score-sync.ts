@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { isTerminalProviderMatchStatus, normalizeProviderMatchStatus, preserveTerminalProviderMatchStatus, shouldIgnoreStaleProviderMatchUpdate } from './provider-live-status';
+import { isCompletedByProviderInnings, isTerminalProviderMatchStatus, normalizeProviderMatchStatus, preserveTerminalProviderMatchStatus, shouldIgnoreStaleProviderMatchUpdate } from './provider-live-status';
 import { getBlacff07Config, requestBlacff07 } from './blacff07-cricket-provider';
 import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 import { broadcastCricketLiveScores } from '../services/realtime-ws.service';
@@ -282,7 +282,7 @@ export function normalizeBlacff07LiveScore(fixture: Row, scorePayload: any): Row
   const descriptiveStatus = normalizeProviderMatchStatus(textValue(fixture?.tournament, fixture?.series_name, fixture?.title));
   // Prefer the per-match score endpoint, then fixture status, then descriptive
   // provider labels such as "Only T20I - Preview". Never promote Preview to LIVE.
-  const status = scoreStatus !== 'UNKNOWN' ? scoreStatus
+  let status = scoreStatus !== 'UNKNOWN' ? scoreStatus
     : fixtureStatus !== 'UNKNOWN' ? fixtureStatus
     : descriptiveStatus;
   const format = textValue(fixture?.match_format, fixture?.format).toUpperCase().replace(/\s+/g, '_') || 'UNKNOWN';
@@ -300,6 +300,10 @@ export function normalizeBlacff07LiveScore(fixture: Row, scorePayload: any): Row
         ? suppliedBowling : opponent,
     };
   });
+  const providerResult = textValue(scoreData?.result, scoreData?.match_result, scoreData?.result_text, fixture?.result);
+  if (status === 'LIVE' && isCompletedByProviderInnings(inningsScores, score.current_innings, format, providerResult)) {
+    status = 'COMPLETED';
+  }
   const activeInnings = inningsScores.find((item: Row) => Number(item.innings_number) === Number(score.current_innings))
     || inningsScores[inningsScores.length - 1];
   const battingTeam = textValue(activeInnings?.batting_team, score.batting_team) || null;
