@@ -485,6 +485,15 @@ function mergeInningsScores(previous: unknown, incoming: unknown, currentInnings
   return [...merged.values()].sort((a, b) => Number(a.innings_number) - Number(b.innings_number));
 }
 
+function canonicalProviderMatchFormat(value: unknown): string {
+  const raw = String(value || 'UNKNOWN').toUpperCase().replace(/\\s+/g, '_');
+  if (/TEST|FIRST_CLASS|FOUR_DAY/.test(raw)) return 'TEST';
+  if (/ODI|LIST_A|ONE_DAY/.test(raw)) return 'ODI';
+  if (/T20|TWENTY20/.test(raw)) return 'T20';
+  if (/LEAGUE|DOMESTIC/.test(raw)) return 'LEAGUE';
+  return raw.replace(/[^A-Z0-9_]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 40) || 'UNKNOWN';
+}
+
 async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
   const config = parseSupabaseHttpsConfig();
   if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
@@ -504,7 +513,7 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
     }
     const existingRows = await lookup.json() as Row[];
     if (!Array.isArray(existingRows) || !existingRows[0]) {
-      const format = String(row.format || 'UNKNOWN').toUpperCase().replace(/[^A-Z0-9_]/g, '_').slice(0, 40);
+      const format = canonicalProviderMatchFormat(row.format);
       const status = ['IN_PROGRESS','LIVE'].includes(String(row.status).toUpperCase()) ? 'LIVE'
         : String(row.status).toUpperCase() === 'INNINGS_BREAK' ? 'INNINGS_BREAK'
         : ['COMPLETED','FINISHED','RESULT','NO_RESULT'].includes(String(row.status).toUpperCase()) ? 'COMPLETED'
@@ -513,8 +522,9 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
         id: matchId, source_name: SOURCE_NAME, external_match_id: matchId,
         tournament: row.tournament || 'Cricket', format,
         team_a: row.team_a, team_b: row.team_b, status,
-        match_date: row.match_date, venue: row.venue || '',
-        overs_limit: format === 'ODI' ? 50 : format === 'T20' ? 20 : format === 'LEAGUE' ? 20 : 0,
+        match_date: row.match_date || null, start_time: row.start_time || null,
+        time_zone: row.time_zone || 'Asia/Kolkata', venue: row.venue || '',
+        overs_limit: format === 'ODI' ? 50 : format === 'T20' || format === 'LEAGUE' ? 20 : 0,
         match_category: 'INTERNATIONAL', current_innings: normalizePlayerMatchInnings(row.current_innings, 1),
         runs: Number.isInteger(row.runs) ? row.runs : 0,
         wickets: Number.isInteger(row.wickets) ? row.wickets : 0,
