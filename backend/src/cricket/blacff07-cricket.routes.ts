@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { UserRole } from '../../../shared/src/types';
@@ -17,7 +17,7 @@ const MAX_WEBHOOK_CLOCK_SKEW_SECONDS = 300;
  * authentication rather than player/admin JWT; the provider is a service.
  */
 blacff07CricketRouter.post('/webhook', async (req, res) => {
-  const requestId = String(res.getHeader('X-Request-Id') || 'unavailable');
+  const requestId = String(req.get('x-request-id') || randomUUID());
   console.info('[cricket-webhook] request received', { requestId, contentLength: req.get('content-length') || 'unknown' });
   const secret = String(process.env.CRICKET_BLACFF07_WEBHOOK_SECRET || '').trim();
   if (!secret) return res.status(503).json({ error: 'CRICKET_WEBHOOK_NOT_CONFIGURED' });
