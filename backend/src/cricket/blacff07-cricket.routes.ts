@@ -79,7 +79,7 @@ blacff07CricketRouter.post('/webhook', async (req, res) => {
     return res.status(422).json({ error: 'CRICKET_WEBHOOK_MATCH_INVALID' });
   }
 
-  console.info('[cricket-webhook] payload validated', { requestId, matchId: rowSafeMatchId(normalizedRow.external_match_id) });
+  console.info('[cricket-webhook] payload validated', { requestId, matchId: normalizedRow.external_match_id });
 
   try {
     const previousSnapshots = await getCricketLiveScoreSnapshot().catch(() => []);
