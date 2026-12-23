@@ -489,10 +489,10 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
   const config = parseSupabaseHttpsConfig();
   if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
   const { url, apiKey } = config.credentials;
-  const updates = rows.filter(row => ['LIVE', 'COMPLETED', 'CANCELLED'].includes(String(row.status).toUpperCase()));
+  const updates = rows.filter(row => ['LIVE', 'INNINGS_BREAK', 'COMPLETED', 'CANCELLED', 'CANCELED', 'ABANDONED'].includes(String(row.status).toUpperCase()));
   let updatedCount = 0;
   await Promise.all(updates.map(async row => {
-    // Only provider-selected matches are visible to players; never create a player match implicitly.
+    // Persist provider matches into the canonical player feed; never mutate manually created admin matches.
     const matchId = String(row.external_match_id);
     const lookup = await fetch(
       url + '/rest/v1/cricket_matches?select=id,source_name,status,runs,wickets,legal_balls,current_innings,target,batting_team,bowling_team,innings_scores&id=eq.' + encodeURIComponent(matchId) + '&limit=1',
@@ -541,6 +541,8 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
       return;
     }
     const current = existingRows[0];
+    // Provider sync must not overwrite a manually-created Cricket Admin match.
+    if (String(current.source_name || '') !== SOURCE_NAME) return;
     // A delayed /live response must not resurrect a match already completed or abandoned.
     if (shouldIgnoreStaleProviderMatchUpdate(current.status, row.status)) return;
     const effectiveStatus = preserveTerminalProviderMatchStatus(current.status, row.status);
