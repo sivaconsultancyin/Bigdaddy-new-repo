@@ -536,7 +536,10 @@ export async function syncCricketProviderLiveMatches(): Promise<void> {
 cricketRouter.get('/matches', async (_req, res) => {
   try {
     // Provider publication runs on backend timers; player reads are read-only.
-    const rows = await supabaseRequest<any[]>('GET', 'cricket_matches?select=*&source_name=eq.blacff07%2Fcricket-api&order=match_date.asc,start_time.asc&limit=1000');
+    const [rows, providerCompletedRows] = await Promise.all([
+      supabaseRequest<any[]>('GET', 'cricket_matches?select=*&source_name=eq.blacff07%2Fcricket-api&order=match_date.asc,start_time.asc&limit=1000'),
+      supabaseRequest<any[]>('GET', 'cricket_provider_live_scores?select=external_match_id,tournament,format,team_a,team_b,match_date,venue,status,score_text,runs,wickets,overs,legal_balls,run_rate,target,current_innings,batting_team,bowling_team,innings_scores,result,last_synced_at&status=eq.COMPLETED&order=last_synced_at.desc&limit=500'),
+    ]);
     const now = Date.now();
     const cachedScores = await getCricketLiveScoreSnapshot();
     const scoreByMatchId = new Map((cachedScores || []).map(score => [String(score.matchId), score]));
@@ -551,7 +554,27 @@ cricketRouter.get('/matches', async (_req, res) => {
       const startsAt = scheduledFixtureStartAt(row);
       return startsAt !== null && isScheduledFixtureVisibleDuringStartGrace(row, now);
     });
-    return res.json({ matches: visible.map((row:any) => publicMatch(row, scoreByMatchId.get(String(row.id)))), playerWindowHours: 24 });
+    const playerMatches = visible.map((row:any) => publicMatch(row, scoreByMatchId.get(String(row.id))));
+    const knownIds = new Set(playerMatches.map((match:any) => String(match.id)));
+    for (const completed of providerCompletedRows || []) {
+      const id = String(completed.external_match_id || '');
+      if (!id || knownIds.has(id) || !completed.team_a || !completed.team_b) continue;
+      const format = cricketFeedFormat(completed.format, completed.tournament);
+      if (!format) continue;
+      playerMatches.push(publicMatch({
+        id, source_name:'blacff07/cricket-api', tournament:completed.tournament || 'Cricket',
+        format, match_category:'INTERNATIONAL', team_a:completed.team_a, team_b:completed.team_b,
+        venue:completed.venue, match_date:completed.match_date, start_time:null,
+        overs_limit:format==='ODI'?50:/^(T20|LEAGUE)$/.test(format)?20:null,
+        status:'COMPLETED', current_innings:completed.current_innings, runs:completed.runs,
+        wickets:completed.wickets, legal_balls:completed.legal_balls, target:completed.target,
+        batting_team:completed.batting_team, bowling_team:completed.bowling_team,
+        innings_scores:Array.isArray(completed.innings_scores)?completed.innings_scores:[],
+        result:completed.result, updated_at:completed.last_synced_at,
+      }));
+      knownIds.add(id);
+    }
+    return res.json({ matches: playerMatches, playerWindowHours: 24 });
   } catch (error: any) {
     return res.status(503).json({ error: error.message || 'CRICKET_SCORES_UNAVAILABLE' });
   }
