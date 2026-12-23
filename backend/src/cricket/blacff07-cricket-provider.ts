@@ -6,8 +6,11 @@ export interface Blacff07Config {
 }
 
 export function getBlacff07Config(env: NodeJS.ProcessEnv = process.env): Blacff07Config {
-  const rawBase = String(env.CRICKET_BLACFF07_API_BASE_URL || '').trim();
-  const enabled = String(env.CRICKET_BLACFF07_PROVIDER_ENABLED || '').toLowerCase() === 'true';
+  // Canonical names describe the deployed BigDaddy Cricbuzz scraper. Keep the
+  // legacy BLACFF07 keys as fallbacks so existing Render deployments keep working.
+  const rawBase = String(env.CRICKET_API_BASE_URL || env.CRICKET_BLACFF07_API_BASE_URL || '').trim();
+  const enabledValue = env.CRICKET_API_PROVIDER_ENABLED ?? env.CRICKET_BLACFF07_PROVIDER_ENABLED;
+  const enabled = String(enabledValue || '').toLowerCase() === 'true';
   if (!rawBase) return { enabled: false, baseUrl: '' };
   let parsed: URL;
   try { parsed = new URL(rawBase); } catch { return { enabled: false, baseUrl: '' }; }
