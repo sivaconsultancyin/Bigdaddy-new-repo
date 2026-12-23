@@ -197,8 +197,20 @@ async function startServer() {
       try {
         const result = await inspectCricketLiveScoreDatabaseSync();
         console.log('[cricket-provider] five-minute DB reconciliation check', result);
+        if (result.stale > 0) {
+          console.warn('[cricket-provider] stale provider score snapshots detected; waiting for the regular live-score poll', {
+            stale: result.stale,
+            mismatched: result.mismatched,
+            missing: result.missing,
+            databaseOnly: result.databaseOnly,
+          });
+        }
         if (result.needsSync) {
-          console.warn('[cricket-provider] provider/DB score mismatch detected; requesting fresh provider sync');
+          console.warn('[cricket-provider] actionable provider/DB reconciliation drift detected; requesting fresh provider sync', {
+            missing: result.missing,
+            mismatched: result.mismatched,
+            databaseOnly: result.databaseOnly,
+          });
           await liveSync();
         }
       } catch (error) {
