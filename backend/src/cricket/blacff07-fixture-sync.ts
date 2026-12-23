@@ -88,6 +88,71 @@ export function normalizeBlacff07Fixture(row: AnyRecord): AnyRecord | null {
   };
 }
 
+export function toCanonicalPlayerMatch(fixture: AnyRecord): AnyRecord | null {
+  const id = String(fixture.fixture_key || '').startsWith('blacff07-')
+    ? String(fixture.fixture_key).slice('blacff07-'.length) : '';
+  if (!id || !fixture.team_a || !fixture.team_b || !fixture.match_date || !fixture.format) return null;
+  const rawFormat = String(fixture.format).toUpperCase();
+  const format = /TEST|FIRST_CLASS|FOUR_DAY/.test(rawFormat) ? 'TEST'
+    : /ODI|LIST_A|ONE_DAY/.test(rawFormat) ? 'ODI'
+    : /T20|TWENTY20/.test(rawFormat) ? 'T20'
+    : /LEAGUE|DOMESTIC/.test(rawFormat) ? 'LEAGUE'
+    : rawFormat.replace(/[^A-Z0-9_]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
+  const rawStatus = String(fixture.status || 'SCHEDULED').toUpperCase();
+  const status = ['LIVE','IN_PROGRESS'].includes(rawStatus) ? 'LIVE'
+    : ['INNINGS_BREAK'].includes(rawStatus) ? 'INNINGS_BREAK'
+    : ['COMPLETED','COMPLETE','FINISHED','RESULT','NO_RESULT'].includes(rawStatus) ? 'COMPLETED'
+    : ['ABANDONED','CANCELLED','CANCELED'].includes(rawStatus) ? 'ABANDONED' : 'SCHEDULED';
+  return {
+    id, source_name: 'blacff07/cricket-api', external_match_id: id,
+    tournament: String(fixture.tournament || 'Cricket'), format,
+    team_a: fixture.team_a, team_b: fixture.team_b, status,
+    match_date: fixture.match_date, start_time: fixture.start_time,
+    time_zone: fixture.time_zone || 'Asia/Kolkata', venue: fixture.venue || 'To be confirmed',
+    overs_limit: format === 'ODI' ? 50 : format === 'T20' || format === 'LEAGUE' ? 20 : 0,
+    match_category: ['DOMESTIC','LEAGUE'].includes(String(fixture.category || '').toUpperCase()) ? 'DOMESTIC' : 'INTERNATIONAL',
+    current_innings: 1, runs: 0, wickets: 0, legal_balls: 0, extras: 0,
+    created_by: 'system:cricket-provider', updated_by: 'system:cricket-provider',
+    updated_at: new Date().toISOString(),
+  };
+}
+
+async function saveCanonicalPlayerMatches(fixtures: AnyRecord[]): Promise<number> {
+  const config = parseSupabaseHttpsConfig();
+  if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
+  const { url, apiKey } = config.credentials;
+  const normalized = fixtures.map(toCanonicalPlayerMatch).filter((row): row is AnyRecord => Boolean(row));
+  if (!normalized.length) return 0;
+  const ids = normalized.map(row => String(row.id));
+  const lookup = await fetch(url + '/rest/v1/cricket_matches?select=id,status&id=in.(' + ids.map(encodeURIComponent).join(',') + ')', {
+    headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, Accept: 'application/json' },
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!lookup.ok) throw new Error('CRICKET_CANONICAL_MATCH_LOOKUP_HTTP_' + lookup.status);
+  const existing = await lookup.json() as AnyRecord[];
+  const existingById = new Map((existing || []).map(row => [String(row.id), String(row.status || '').toUpperCase()]));
+  // Fixture refreshes may update schedule metadata but must never downgrade a
+  // live or terminal match back to SCHEDULED or erase its score.
+  const safeRows = normalized.filter(row => {
+    const status = existingById.get(String(row.id));
+    return !status || status === 'SCHEDULED';
+  });
+  for (let i = 0; i < safeRows.length; i += 100) {
+    const response = await fetch(url + '/rest/v1/cricket_matches?on_conflict=id', {
+      method: 'POST',
+      headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=minimal', Accept: 'application/json' },
+      body: JSON.stringify(safeRows.slice(i, i + 100)),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) {
+      const detail = (await response.text().catch(() => '')).slice(0, 1000);
+      throw new Error('CRICKET_CANONICAL_MATCH_UPSERT_HTTP_' + response.status + (detail ? ':' + detail : ''));
+    }
+  }
+  return safeRows.length;
+}
+
 async function saveFixtures(rows: AnyRecord[]): Promise<void> {
   const config = parseSupabaseHttpsConfig();
   if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
@@ -197,6 +262,7 @@ export async function syncBlacff07Fixtures(): Promise<{ fetched: number; saved: 
     }
   }
   for (let i = 0; i < normalized.length; i += 100) await saveFixtures(normalized.slice(i, i + 100));
+  const canonicalMatchesSaved = await saveCanonicalPlayerMatches(normalized);
   const removed = await reconcileProviderFixtures(normalized.map(row => String(row.fixture_key)));
-  return { fetched: all.length, saved: normalized.length, skipped: all.length - normalized.length, pages, removed, skipReasons, skipSamples };
+  return { fetched: all.length, saved: normalized.length, canonicalMatchesSaved, skipped: all.length - normalized.length, pages, removed, skipReasons, skipSamples };
 }
