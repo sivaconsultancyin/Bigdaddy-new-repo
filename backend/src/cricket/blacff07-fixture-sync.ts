@@ -187,7 +187,7 @@ async function saveCanonicalCompletedProviderMatches(): Promise<number> {
   }).filter(Boolean) as AnyRecord[];
   if (!rows.length) return 0;
   const ids = rows.map(row => String(row.id));
-  const lookup = await fetch(url + '/rest/v1/cricket_matches?select=id,status&id=in.(' + ids.map(encodeURIComponent).join(',') + ')', {
+  const lookup = await fetch(url + '/rest/v1/cricket_matches?select=id,status,source_name&id=in.(' + ids.map(encodeURIComponent).join(',') + ')', {
     headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, Accept: 'application/json' },
     signal: AbortSignal.timeout(12000),
   });
