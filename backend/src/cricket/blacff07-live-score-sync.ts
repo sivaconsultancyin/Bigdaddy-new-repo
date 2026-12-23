@@ -760,6 +760,16 @@ export function hasProviderScoreEvidence(scorePayload: any): boolean {
     return Number.isInteger(runs) && runs >= 0 && Number.isInteger(wickets) && wickets >= 0 && wickets <= 10;
   });
 }
+/** Only actionable drift should trigger another provider-wide live sync. Staleness is
+ * reported separately: a cached row can age out when no matches are live, and
+ * repeatedly polling the full feed cannot refresh a match that has left it.
+ */
+export function shouldRequestProviderSync(counts: {
+  missing: number; mismatched: number; databaseOnly: number;
+}): boolean {
+  return counts.missing + counts.mismatched + counts.databaseOnly > 0;
+}
+
 export async function inspectCricketLiveScoreDatabaseSync(): Promise<{
   checked: number; missing: number; stale: number; mismatched: number;
   databaseOnly: number; databaseOnlyResolved: number; needsSync: boolean;
@@ -885,7 +895,7 @@ export async function inspectCricketLiveScoreDatabaseSync(): Promise<{
   return {
     checked: snapshots.length + storedById.size,
     missing, stale, mismatched, databaseOnly, databaseOnlyResolved,
-    needsSync: missing + stale + mismatched + databaseOnly > 0,
+    needsSync: shouldRequestProviderSync({ missing, mismatched, databaseOnly }),
   };
 }
 
