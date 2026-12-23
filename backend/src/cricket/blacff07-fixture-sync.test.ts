@@ -152,3 +152,13 @@ test('canonical fixture mapping preserves terminal states and provider formats',
   assert.equal(toCanonicalPlayerMatch({ ...base, status: 'LIVE' })?.status, 'LIVE');
   assert.equal(toCanonicalPlayerMatch({ ...base, format: 'HUNDRED_BALL', status: 'SCHEDULED' })?.overs_limit, 0);
 });
+
+test('allows live and completed canonical provider matches when provider omits match date', () => {
+  const base = {
+    fixture_key: 'blacff07-179280', tournament: 'Live Series', format: 'T20',
+    team_a: 'Team A', team_b: 'Team B', match_date: null,
+  };
+  assert.equal(toCanonicalPlayerMatch({ ...base, status: 'LIVE' })?.match_date, null);
+  assert.equal(toCanonicalPlayerMatch({ ...base, status: 'COMPLETED' })?.status, 'COMPLETED');
+  assert.equal(toCanonicalPlayerMatch({ ...base, status: 'SCHEDULED' }), null);
+});
