@@ -66,6 +66,7 @@ function effectivePlayerMatchStatus(row: any, liveScore?: any): string {
     : Array.isArray(row.innings_scores) ? row.innings_scores : [];
   if (isCompletedByProviderInnings(inningsScores, liveScore?.currentInnings ?? row.current_innings, row.format, row.result)) return 'COMPLETED';
   const providerStatus = String(liveScore?.status || '').toUpperCase();
+  if (providerStatus === 'UNKNOWN' && ['LIVE','INNINGS_BREAK'].includes(String(row.status || '').toUpperCase())) return 'UNKNOWN';
   if (['LIVE','IN_PROGRESS'].includes(providerStatus)) return 'LIVE';
   if (providerStatus === 'INNINGS_BREAK') return 'INNINGS_BREAK';
   if (['COMPLETED','FINISHED','RESULT','NO_RESULT'].includes(providerStatus)) return 'COMPLETED';
