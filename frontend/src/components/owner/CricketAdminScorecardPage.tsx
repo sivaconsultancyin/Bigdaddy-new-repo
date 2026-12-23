@@ -2,7 +2,7 @@ import React,{useEffect,useMemo,useState} from 'react';
 import {ApiClient} from '../../api/client';
 import {ArrowLeft,RefreshCw,Radio} from 'lucide-react';
 
-type MatchInfo={fixtureKey:string;tournament:string;format:string;teamA:string;teamB:string;scoreText?:string|null;overs?:string|null;matchId?:string|null};
+type MatchInfo={fixtureKey:string;tournament:string;format:string;teamA:string;teamB:string;scoreText?:string|null;overs?:string|null;matchId?:string|null;status?:string|null};
 type PlayerRow=Record<string,any>;
 const obj=(v:any):any=>v&&typeof v==='object'&&!Array.isArray(v)?v:{};
 const unwrap=(v:any):any=>{let value=obj(v);for(let i=0;i<3&&value.data&&typeof value.data==='object';i++)value=obj(value.data);return value;};
@@ -29,7 +29,7 @@ function playerRows(arr:any[],kind:'bat'|'bowl'){
  }).filter(r=>validPlayer(r.name));
 }
 
-export const CricketAdminScorecardPage:React.FC<{match:MatchInfo;onBack:()=>void}>=({match,onBack})=>{
+export const CricketAdminScorecardPage:React.FC<{match:MatchInfo;onBack:()=>void;audience?:'ADMIN'|'PLAYER'}>=({match,onBack,audience='ADMIN'})=>{
  const [score,setScore]=useState<any>(null),[live,setLive]=useState<any>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true),[page,setPage]=useState<'live'|'scorecard'>('live');
  const id=match.matchId||match.fixtureKey.replace(/^blacff07-/,'');
  useEffect(()=>{
@@ -41,8 +41,9 @@ export const CricketAdminScorecardPage:React.FC<{match:MatchInfo;onBack:()=>void
    }catch(e:any){if(active)setError(e?.message||'Scorecard unavailable');}
    finally{if(active)setLoading(false);}
   };
-  void load();const timer=window.setInterval(()=>void load(),5000);
-  return()=>{active=false;window.clearInterval(timer);};
+  void load();const completed=String(match.status||'').toUpperCase()==='COMPLETED';
+  const timer=completed?undefined:window.setInterval(()=>void load(),5000);
+  return()=>{active=false;if(timer!==undefined)window.clearInterval(timer);};
  },[id]);
 
  const root=obj(score),liveResponse=obj(live);
@@ -83,14 +84,14 @@ export const CricketAdminScorecardPage:React.FC<{match:MatchInfo;onBack:()=>void
  </div></div>;
 
  return <div className="min-h-full space-y-0 bg-zinc-950 pb-24 text-white">
-  <header className="flex items-center gap-3 border-b border-zinc-800 bg-zinc-950 px-3 py-3"><button onClick={onBack} className="rounded-lg border border-zinc-800 p-2 text-zinc-300"><ArrowLeft className="h-4 w-4"/></button><div className="min-w-0 flex-1"><p className="text-[10px] font-bold text-emerald-300">CRICKET ADMIN · LIVE SCORECARD</p><h2 className="truncate text-sm font-bold">{match.teamA} vs {match.teamB}</h2></div><button onClick={()=>{setLoading(true);void Promise.all([ApiClient.getBlacff07MatchScore(id),ApiClient.getBlacff07MatchLiveScore(id).catch(()=>null)]).then(([s,l])=>{setScore(unwrap(s));setLive(l?unwrap(l):null);setError('');}).catch((e:any)=>setError(e?.message||'Scorecard unavailable')).finally(()=>setLoading(false));}} className="rounded-lg border border-zinc-800 p-2 text-emerald-300"><RefreshCw className="h-4 w-4"/></button></header>
+  <header className="flex items-center gap-3 border-b border-zinc-800 bg-zinc-950 px-3 py-3"><button onClick={onBack} className="rounded-lg border border-zinc-800 p-2 text-zinc-300"><ArrowLeft className="h-4 w-4"/></button><div className="min-w-0 flex-1"><p className="text-[10px] font-bold text-emerald-300">{audience==='PLAYER'?'PLAYER · MATCH DETAILS':String(match.status||'').toUpperCase()==='COMPLETED'?'CRICKET ADMIN · COMPLETED MATCH':'CRICKET ADMIN · LIVE SCORECARD'}</p><h2 className="truncate text-sm font-bold">{match.teamA} vs {match.teamB}</h2></div><button onClick={()=>{setLoading(true);void Promise.all([ApiClient.getBlacff07MatchScore(id),ApiClient.getBlacff07MatchLiveScore(id).catch(()=>null)]).then(([s,l])=>{setScore(unwrap(s));setLive(l?unwrap(l):null);setError('');}).catch((e:any)=>setError(e?.message||'Scorecard unavailable')).finally(()=>setLoading(false));}} className="rounded-lg border border-zinc-800 p-2 text-emerald-300"><RefreshCw className="h-4 w-4"/></button></header>
   <nav className="grid grid-cols-2 gap-2 border-b border-zinc-800 bg-zinc-950 px-3 py-2">
    <button type="button" onClick={()=>setPage('live')} className={`rounded-lg px-3 py-2 text-xs font-bold ${page==='live'?'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/40':'bg-zinc-900 text-zinc-400'}`}>Live Score</button>
    <button type="button" onClick={()=>setPage('scorecard')} className={`rounded-lg px-3 py-2 text-xs font-bold ${page==='scorecard'?'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/40':'bg-zinc-900 text-zinc-400'}`}>Score Card</button>
   </nav>
   {page==='live'?<>
    <section className="border-b border-zinc-800 px-4 py-4">
-    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[13px]"><span><span className="text-zinc-400">CRR</span> <b className="ml-1 text-zinc-100">{display(normalized.runRate,'—').replace(/^CRR:\\s*/i,'')}</b></span><span><span className="text-zinc-400">TARGET</span> <b className="ml-1 text-amber-300">{display(normalized.target)}</b></span><span><span className="text-zinc-400">REQ</span> <b className="ml-1 text-zinc-100">{display(normalized.requiredRate)}</b></span><span className="ml-auto flex items-center gap-1 text-[11px] font-semibold text-emerald-400"><Radio className="h-3 w-3"/> LIVE</span></div>
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[13px]"><span><span className="text-zinc-400">CRR</span> <b className="ml-1 text-zinc-100">{display(normalized.runRate,'—').replace(/^CRR:\\s*/i,'')}</b></span><span><span className="text-zinc-400">TARGET</span> <b className="ml-1 text-amber-300">{display(normalized.target)}</b></span><span><span className="text-zinc-400">REQ</span> <b className="ml-1 text-zinc-100">{display(normalized.requiredRate)}</b></span><span className="ml-auto flex items-center gap-1 text-[11px] font-semibold text-emerald-400"><Radio className="h-3 w-3"/> {String(match.status||'').toUpperCase()==='COMPLETED'?'COMPLETED':'LIVE'}</span></div>
     <p className="mt-3 text-xl font-black text-zinc-100">{scoreText}</p><p className="mt-1 text-[11px] text-zinc-400">{display(normalized.title,match.format)} · {display(normalized.overs,'')} Ov</p>
     {normalized.update&&<p className="mt-1 text-[11px] text-zinc-300">{display(normalized.update,'')}</p>}
    </section>
@@ -109,6 +110,6 @@ export const CricketAdminScorecardPage:React.FC<{match:MatchInfo;onBack:()=>void
    {normalized.bat.length>0&&<><p className="px-3 pt-3 text-[10px] font-bold uppercase tracking-wide text-emerald-300">Batting</p>{showRows(normalized.bat,'bat')}</>}
    {normalized.bowl.length>0&&<div className="border-t border-zinc-800"><p className="px-3 pt-3 text-[10px] font-bold uppercase tracking-wide text-emerald-300">Bowling</p>{showRows(normalized.bowl,'bowl')}</div>}
   </section>}
-  {page==='scorecard'&&!innings.length&&!normalized.bat.length&&!normalized.bowl.length&&<section className="px-4 py-5 text-xs text-zinc-400">{loading?'Waiting for provider scorecard…':'Provider has not supplied player scorecard fields yet. Live score will continue refreshing every 5 seconds.'}</section>}
+  {page==='scorecard'&&!innings.length&&!normalized.bat.length&&!normalized.bowl.length&&<section className="px-4 py-5 text-xs text-zinc-400">{loading?'Waiting for provider scorecard…':'Provider has not supplied player scorecard fields yet. Available score details are shown above.'}</section>}
  </div>;
 };
