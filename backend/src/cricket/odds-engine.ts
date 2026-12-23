@@ -55,19 +55,27 @@ export type CricketScoreSnapshot = {
   teamA:string; teamB:string;
 };
 
-/**
- * Score-only estimate for a live two-team match. It is a transparent heuristic,
- * not a guarantee or a feed of external results. Probability is always for Team A.
- */
-export function calculateScoreDrivenWinProbability(score:CricketScoreSnapshot):number {
+export function validateCricketScoreSnapshot(score:CricketScoreSnapshot):void {
   const overs=Number(score.oversLimit), innings=Number(score.currentInnings);
   const runs=Number(score.runs), wickets=Number(score.wickets), balls=Number(score.legalBalls);
   if(!Number.isFinite(overs)||overs<=0||!Number.isInteger(innings)||![1,2].includes(innings)||
     !Number.isFinite(runs)||runs<0||!Number.isInteger(wickets)||wickets<0||wickets>10||
-    !Number.isFinite(balls)||balls<0||balls>overs*6||!score.teamA||!score.teamB||
+    !Number.isFinite(balls)||balls<0||balls>overs*6||!score.teamA||!score.teamB||score.teamA===score.teamB||
     !score.battingTeam||!score.bowlingTeam||score.battingTeam===score.bowlingTeam||
     ![score.teamA,score.teamB].includes(score.battingTeam)||![score.teamA,score.teamB].includes(score.bowlingTeam))
     throw new Error('INVALID_CRICKET_SCORE_SNAPSHOT');
+  if(innings===2&&(!Number.isInteger(Number(score.target))||Number(score.target)<=0))
+    throw new Error('CRICKET_TARGET_REQUIRED_FOR_SECOND_INNINGS');
+}
+
+/**
+ * Legacy transparent score heuristic retained for offline diagnostics/tests only.
+ * Production automatic odds consume Provider-native win probability.
+ */
+export function calculateScoreDrivenWinProbability(score:CricketScoreSnapshot):number {
+  validateCricketScoreSnapshot(score);
+  const overs=Number(score.oversLimit), innings=Number(score.currentInnings);
+  const runs=Number(score.runs), wickets=Number(score.wickets), balls=Number(score.legalBalls);
   const isT20=overs<=20;
   const baseRunRate=isT20?8.15:5.35;
   const battingIsA=score.battingTeam===score.teamA;
@@ -138,7 +146,9 @@ export function normalizeCricketTeamName(value: unknown): string {
     SL:'Sri Lanka', WI:'West Indies', IRE:'Ireland', ZIM:'Zimbabwe',
     AFG:'Afghanistan', NED:'Netherlands', SCO:'Scotland', UAE:'United Arab Emirates',
     USA:'United States', NEP:'Nepal', OMAN:'Oman',
-    THAI:'Thailand', PHI:'Philippines', MLS:'Melbourne Stars',
+    THAI:'Thailand', PHI:'Philippines', UZ:'Uzbekistan', UZB:'Uzbekistan',
+    ADS:'Adelaide Strikers', SYT:'Sydney Thunder', RCBNG:'Real Challengers Bengaluru', PGF:'Punjab Golden Fighters',
+    MLS:'Melbourne Stars',
     BRH:'Brisbane Heat', MLR:'Melbourne Renegades', SS:'Sydney Sixers',
     PS:'Perth Scorchers', HH:'Hobart Hurricanes', RCB:'Royal Challengers Bengaluru',
   };
@@ -146,7 +156,7 @@ export function normalizeCricketTeamName(value: unknown): string {
 }
 
 /** Provider probability can be a scalar fraction or a team1/team2 percentage object. */
-export function parseProviderTeamAWinProbability(value: unknown): number | null {
+export function parseProviderTeamAWinProbability(value: unknown, teamA?: string, teamB?: string): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) {
     return value > 0 && value < 1 ? value : null;
   }
@@ -156,8 +166,10 @@ export function parseProviderTeamAWinProbability(value: unknown): number | null 
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
-  const first = Number(record.team1 ?? record.team_a ?? record.a);
-  const second = Number(record.team2 ?? record.team_b ?? record.b);
+  const probabilities = record.probabilities && typeof record.probabilities === 'object' && !Array.isArray(record.probabilities)
+    ? record.probabilities as Record<string, unknown> : {};
+  const first = Number(probabilities[teamA || ''] ?? probabilities.team1 ?? probabilities.team_a ?? record.team1 ?? record.team_a ?? record.a);
+  const second = Number(probabilities[teamB || ''] ?? probabilities.team2 ?? probabilities.team_b ?? record.team2 ?? record.team_b ?? record.b);
   if (!Number.isFinite(first) || !Number.isFinite(second) || first < 0 || second < 0 || first + second <= 0) return null;
   const probability = first / (first + second);
   return probability > 0 && probability < 1 ? probability : null;

@@ -4,6 +4,7 @@ import { getBlacff07Config, requestBlacff07 } from './blacff07-cricket-provider'
 import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 import { broadcastCricketLiveScores } from '../services/realtime-ws.service';
 import { getCricketLiveScoreSnapshot, setCricketLiveScoreSnapshot } from './cricket-live-score-cache';
+import { hasCricketMarketActivity } from './provider-match-reconciliation';
 
 type Row = Record<string, any>;
 const SOURCE_NAME = 'blacff07/cricket-api';
@@ -20,6 +21,8 @@ const TEAM_NAME_ALIASES: Record<string, string> = {
   PAK: 'Pakistan', SA: 'South Africa', RSA: 'South Africa', SL: 'Sri Lanka', WI: 'West Indies',
   IRE: 'Ireland', ZIM: 'Zimbabwe', AFG: 'Afghanistan', NED: 'Netherlands', SCO: 'Scotland',
   UAE: 'United Arab Emirates', USA: 'United States', NEP: 'Nepal', OMAN: 'Oman',
+  ADS: 'Adelaide Strikers', SYT: 'Sydney Thunder',
+  RCBNG: 'Real Challengers Bengaluru', PGF: 'Punjab Golden Fighters',
 };
 function resolveTeamAlias(value: unknown): string {
   const raw = textValue(value);
@@ -91,7 +94,7 @@ function scoreFields(payload: any): Row {
   const runRate = Number.isFinite(runRateRaw) && runRateRaw >= 0 ? runRateRaw : null;
   const rawTarget = data?.target ?? score?.target;
   const targetRaw = rawTarget === undefined || rawTarget === null || rawTarget === '' ? Number.NaN : Number(rawTarget);
-  const target = Number.isInteger(targetRaw) && targetRaw > 0 ? targetRaw : null;
+  let target = Number.isInteger(targetRaw) && targetRaw > 0 ? targetRaw : null;
   const rawInnings = data?.current_innings ?? data?.innings_number ?? score?.innings;
   const inningsRaw = rawInnings === undefined || rawInnings === null || rawInnings === '' ? Number.NaN : Number(rawInnings);
   const explicitCurrent = Number.isInteger(inningsRaw) && inningsRaw >= 1 && inningsRaw <= 4 ? inningsRaw : null;
@@ -126,6 +129,13 @@ function scoreFields(payload: any): Row {
     };
   }).filter((item: Row) => item.runs !== null && item.wickets !== null && item.batting_team);
   const currentInnings = explicitCurrent ?? (inningsScores.length ? inningsScores[inningsScores.length - 1].innings_number : null);
+  // Some provider scorecards omit the top-level chase target. Recover it from
+  // the first innings total before the normalized snapshot reaches the odds engine.
+  if (target === null && currentInnings === 2) {
+    const firstInnings = inningsScores.find((item: Row) => Number(item.innings_number) === 1);
+    const firstInningsRuns = Number(firstInnings?.runs);
+    if (Number.isInteger(firstInningsRuns) && firstInningsRuns >= 0) target = firstInningsRuns + 1;
+  }
   // The compact /live endpoint may return only the current batters/bowlers. Keep
   // them as a partial innings until /score supplies the complete innings array.
   if (!inningsScores.length && (Array.isArray(data?.batting) || Array.isArray(data?.bowling))) {
@@ -295,7 +305,12 @@ export function normalizeBlacff07LiveScore(fixture: Row, scorePayload: any): Row
   let status = scoreStatus !== 'UNKNOWN' ? scoreStatus
     : fixtureStatus !== 'UNKNOWN' ? fixtureStatus
     : descriptiveStatus;
-  const format = textValue(fixture?.match_format, fixture?.format).toUpperCase().replace(/\s+/g, '_') || 'UNKNOWN';
+  const rawFormat = textValue(fixture?.match_format, fixture?.format).toUpperCase().replace(/\s+/g, '_') || 'UNKNOWN';
+  const formatEvidence = rawFormat + ' ' + String(fixture?.title || '') + ' ' + String(fixture?.tournament || '') + ' ' + String(fixture?.series_name || '');
+  const format = /\bT20I?\b|TWENTY20|BIG\s+BASH|SUPER\s+SMASH/i.test(formatEvidence) ? 'T20'
+    : /\bODI\b|LIST[\s_-]?A|ONE[\s_-]?DAY/i.test(formatEvidence) ? 'ODI'
+    : /\bTEST\b|FIRST[\s_-]?CLASS|FOUR[\s_-]?DAY|MULTI[\s_-]?DAY|RED[\s_-]?BALL/i.test(formatEvidence) ? 'TEST'
+    : rawFormat;
   // The provider's top-level batting/bowling fields can lag behind the innings
   // array at an innings transition. Prefer the innings matching current_innings,
   // then derive the bowling side from the two fixture teams to prevent same-team UI.
@@ -335,7 +350,7 @@ export function normalizeBlacff07LiveScore(fixture: Row, scorePayload: any): Row
       fixture,
       score: scorePayload,
       predictions: {
-        match_format: textValue(scoreData?.match_format, fixture?.match_format, fixture?.format) || null,
+        match_format: format,
         win_probability: scoreData?.win_probability && typeof scoreData.win_probability === 'object' ? scoreData.win_probability : null,
         ball_by_ball: Array.isArray(scoreData?.ball_by_ball) ? scoreData.ball_by_ball : [],
         probability_timeline: Array.isArray(scoreData?.probability_timeline) ? scoreData.probability_timeline : [],
@@ -494,6 +509,26 @@ function canonicalProviderMatchFormat(value: unknown): string {
   return raw.replace(/[^A-Z0-9_]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 40) || 'UNKNOWN';
 }
 
+export function providerCanonicalMatchMetadata(row: Row): Row {
+  const patch: Row = {};
+  const teamA = textValue(row?.team_a);
+  const teamB = textValue(row?.team_b);
+  if (teamA && teamB && teamA.toLowerCase() !== teamB.toLowerCase()
+    && !/^tbc$/i.test(teamA) && !/^tbc$/i.test(teamB)) {
+    patch.team_a = teamA;
+    patch.team_b = teamB;
+  }
+  const format = canonicalProviderMatchFormat(row?.format);
+  if (format !== 'UNKNOWN') {
+    patch.format = format;
+    patch.overs_limit = format === 'ODI' ? 50 : format === 'T20' || format === 'LEAGUE' ? 20 : 0;
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(row?.match_date || ''))) patch.match_date = row.match_date;
+  const venue = textValue(row?.venue);
+  if (venue && !/^(?:to be confirmed|tbc|unknown)$/i.test(venue)) patch.venue = venue;
+  return patch;
+}
+
 async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
   const config = parseSupabaseHttpsConfig();
   if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
@@ -503,8 +538,9 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
   await Promise.all(updates.map(async row => {
     // Persist provider matches into the canonical player feed; never mutate manually created admin matches.
     const matchId = String(row.external_match_id);
+    if (canonicalProviderMatchFormat(row.format) === 'TEST') return;
     const lookup = await fetch(
-      url + '/rest/v1/cricket_matches?select=id,source_name,status,runs,wickets,legal_balls,current_innings,target,batting_team,bowling_team,innings_scores&id=eq.' + encodeURIComponent(matchId) + '&limit=1',
+      url + '/rest/v1/cricket_matches?select=id,source_name,status,team_a,team_b,format,match_date,venue,runs,wickets,legal_balls,current_innings,target,batting_team,bowling_team,innings_scores&id=eq.' + encodeURIComponent(matchId) + '&limit=1',
       { headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey }, signal: AbortSignal.timeout(10000) },
     );
     if (!lookup.ok) {
@@ -560,7 +596,18 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
     const providerInnings = Array.isArray(row.innings_scores) ? row.innings_scores : [];
     const currentInnings = normalizePlayerMatchInnings(row.current_innings, current.current_innings);
     const inningsScores = mergeInningsScores(previousInnings, providerInnings, currentInnings, effectiveStatus);
+    const metadataPatch = providerCanonicalMatchMetadata(row);
+    const teamOrFormatChanged = ['team_a','team_b','format','overs_limit'].some(key =>
+      metadataPatch[key] !== undefined && JSON.stringify(metadataPatch[key]) !== JSON.stringify(current[key] ?? null));
+    if (teamOrFormatChanged && await hasCricketMarketActivity(url, apiKey, matchId)) {
+      // Never change A/B identity or match format after odds, orders or bets exist.
+      delete metadataPatch.team_a;
+      delete metadataPatch.team_b;
+      delete metadataPatch.format;
+      delete metadataPatch.overs_limit;
+    }
     const patch: Row = {
+      ...metadataPatch,
       status: effectiveStatus === 'CANCELLED' ? 'ABANDONED' : effectiveStatus,
       current_innings: currentInnings,
     };
@@ -638,6 +685,8 @@ export async function fanOutCricketLiveScores(
   try {
     await setCricketLiveScoreSnapshot(rows.map((row) => ({
       matchId: String(row.external_match_id),
+      teamA: row.team_a || null,
+      teamB: row.team_b || null,
       status: String(row.status || 'UNKNOWN').toUpperCase(),
       runs: Number.isInteger(row.runs) ? row.runs : null,
       wickets: Number.isInteger(row.wickets) ? row.wickets : null,
@@ -660,7 +709,7 @@ export async function fanOutCricketLiveScores(
       winProbability: row.raw_payload?.predictions?.win_probability || null,
       ballByBall: Array.isArray(row.raw_payload?.predictions?.ball_by_ball) ? row.raw_payload.predictions.ball_by_ball : [],
       probabilityTimeline: Array.isArray(row.raw_payload?.predictions?.probability_timeline) ? row.raw_payload.predictions.probability_timeline : [],
-      updatedAt: row.last_synced_at || new Date().toISOString(),
+      updatedAt: row.last_synced_at || null,
     })));
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);

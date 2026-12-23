@@ -1,6 +1,7 @@
 import { getBlacff07Config, requestBlacff07 } from './blacff07-cricket-provider';
 import { normalizeProviderMatchStatus } from './provider-live-status';
 import { parseSupabaseHttpsConfig } from '../db/supabase-https';
+import { hasCricketMarketActivity } from './provider-match-reconciliation';
 
 type AnyRecord = Record<string, any>;
 
@@ -45,6 +46,12 @@ function venueName(row: AnyRecord): string | null {
   return direct?String(direct).trim():null;
 }
 
+export function isTestCricketMatch(formatValue: unknown, tournamentValue: unknown = ''): boolean {
+  const evidence = String(formatValue || '') + ' ' + String(tournamentValue || '');
+  if (/\bT20I?\b|TWENTY20|BIG\s+BASH|SUPER\s+SMASH|\bODI\b|LIST[\s_-]?A|ONE[\s_-]?DAY/i.test(evidence)) return false;
+  return /\bTEST\b|FIRST[\s_-]?CLASS|FOUR[\s_-]?DAY|MULTI[\s_-]?DAY|RED[\s_-]?BALL/i.test(evidence);
+}
+
 function indiaDateKey(now = new Date()): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -65,11 +72,15 @@ export function normalizeBlacff07Fixture(row: AnyRecord): AnyRecord | null {
   const matchDate = toDate(scheduleValue);
   const startValue = firstValue(row.start_time,row.startTime,row.start_timestamp,row.startTimestamp,row.match_start_time,row.matchStartTime,row.match_start_timestamp,row.matchStartTimestamp,row.start,row.timestamp);
   const rawFormat = String(row.match_format ?? row.format ?? '').trim().toUpperCase().replace(/\s+/g,'_');
+  const formatEvidence = rawFormat + ' ' + title + ' ' + String(row.tournament ?? row.series_name ?? row.competition ?? row.event_name ?? '');
   if (!id || !matchDate || !teamA || !teamB || teamA.toUpperCase()==='TBC' || teamB.toUpperCase()==='TBC') return null;
-  // Preserve provider-supplied formats instead of maintaining a limited-overs allowlist.
-  // This includes Tests, First-Class/Four-Day, List A, T10, franchise leagues and future formats.
-  if (!rawFormat) return null;
-  const format = rawFormat.includes('LEAGUE') || rawFormat.includes('DOMESTIC') ? 'LEAGUE'
+  // Prefer explicit limited-overs evidence in the fixture title when the provider
+  // mislabels a T20I as TEST. Otherwise preserve the Provider's original format.
+  if (!rawFormat && !/\bT20I?\b|\bODI\b|\bTEST\b/i.test(formatEvidence)) return null;
+  const format = /\bT20I?\b|TWENTY20|BIG\s+BASH|SUPER\s+SMASH/i.test(formatEvidence) ? 'T20'
+    : /\bODI\b|LIST[\s_-]?A|ONE[\s_-]?DAY/i.test(formatEvidence) ? 'ODI'
+    : /\bTEST\b|FIRST[\s_-]?CLASS|FOUR[\s_-]?DAY|MULTI[\s_-]?DAY|RED[\s_-]?BALL/i.test(formatEvidence) ? 'TEST'
+    : rawFormat.includes('LEAGUE') || rawFormat.includes('DOMESTIC') ? 'LEAGUE'
     : rawFormat.replace(/[^A-Z0-9_]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
   const providerStatus = normalizeProviderMatchStatus(row.status);
   // The upcoming endpoint is a scheduled-fixture feed; unknown labels there
@@ -93,9 +104,10 @@ export function toCanonicalPlayerMatch(fixture: AnyRecord): AnyRecord | null {
     ? String(fixture.fixture_key).slice('blacff07-'.length) : '';
   if (!id || !fixture.team_a || !fixture.team_b || !fixture.format) return null;
   const rawFormat = String(fixture.format).toUpperCase();
-  const format = /TEST|FIRST_CLASS|FOUR_DAY/.test(rawFormat) ? 'TEST'
-    : /ODI|LIST_A|ONE_DAY/.test(rawFormat) ? 'ODI'
-    : /T20|TWENTY20/.test(rawFormat) ? 'T20'
+  const formatEvidence = rawFormat + ' ' + String(fixture.tournament || '');
+  const format = /\bT20I?\b|TWENTY20|BIG\s+BASH|SUPER\s+SMASH/i.test(formatEvidence) ? 'T20'
+    : /\bODI\b|LIST[\s_-]?A|ONE[\s_-]?DAY/i.test(formatEvidence) ? 'ODI'
+    : /\bTEST\b|FIRST[\s_-]?CLASS|FOUR[\s_-]?DAY|MULTI[\s_-]?DAY|RED[\s_-]?BALL/i.test(formatEvidence) ? 'TEST'
     : /LEAGUE|DOMESTIC/.test(rawFormat) ? 'LEAGUE'
     : rawFormat.replace(/[^A-Z0-9_]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
   const rawStatus = String(fixture.status || 'SCHEDULED').toUpperCase();
@@ -125,19 +137,43 @@ async function saveCanonicalPlayerMatches(fixtures: AnyRecord[]): Promise<number
   const normalized = fixtures.map(toCanonicalPlayerMatch).filter((row): row is AnyRecord => Boolean(row));
   if (!normalized.length) return 0;
   const ids = normalized.map(row => String(row.id));
-  const lookup = await fetch(url + '/rest/v1/cricket_matches?select=id,status,source_name&id=in.(' + ids.map(encodeURIComponent).join(',') + ')', {
+  const lookup = await fetch(url + '/rest/v1/cricket_matches?select=id,status,source_name,tournament,match_date,start_time,venue,team_a,team_b,format,overs_limit&id=in.(' + ids.map(encodeURIComponent).join(',') + ')', {
     headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, Accept: 'application/json' },
     signal: AbortSignal.timeout(12000),
   });
   if (!lookup.ok) throw new Error('CRICKET_CANONICAL_MATCH_LOOKUP_HTTP_' + lookup.status);
   const existing = await lookup.json() as AnyRecord[];
-  const existingById = new Map<string, { status: string; sourceName: string }>((existing || []).map(row => [String(row.id), { status: String(row.status || '').toUpperCase(), sourceName: String(row.source_name || '') }] as [string, { status: string; sourceName: string }]));
+  const existingById = new Map<string, AnyRecord>((existing || []).map(row => [String(row.id), row]));
   // Fixture refreshes may update schedule metadata but must never downgrade a
   // live or terminal match back to SCHEDULED or erase its score.
-  const safeRows = normalized.filter(row => {
-    const existing = existingById.get(String(row.id));
-    return !existing || (existing.sourceName === 'blacff07/cricket-api' && existing.status === 'SCHEDULED');
-  });
+  const safeRows: AnyRecord[] = [];
+  for (const row of normalized) {
+    const current = existingById.get(String(row.id));
+    if (current && (String(current.source_name || '') !== 'blacff07/cricket-api'
+      || String(current.status || '').toUpperCase() !== 'SCHEDULED')) continue;
+    if (!current) {
+      safeRows.push(row);
+      continue;
+    }
+    const merged: AnyRecord = {
+      ...row,
+      tournament: current.tournament || row.tournament,
+      format: row.format === 'UNKNOWN' ? current.format || row.format : row.format,
+      overs_limit: row.format === 'UNKNOWN' ? current.overs_limit ?? row.overs_limit : row.overs_limit,
+      match_date: row.match_date || current.match_date || null,
+      start_time: row.start_time || current.start_time || null,
+      venue: row.venue && row.venue !== 'To be confirmed' ? row.venue : current.venue || row.venue,
+    };
+    const teamOrFormatChanged = ['team_a','team_b','format','overs_limit'].some(key =>
+      JSON.stringify(merged[key] ?? null) !== JSON.stringify(current[key] ?? null));
+    if (teamOrFormatChanged && await hasCricketMarketActivity(url, apiKey, String(row.id))) {
+      merged.team_a = current.team_a;
+      merged.team_b = current.team_b;
+      merged.format = current.format;
+      merged.overs_limit = current.overs_limit;
+    }
+    safeRows.push(merged);
+  }
   for (let i = 0; i < safeRows.length; i += 100) {
     const response = await fetch(url + '/rest/v1/cricket_matches?on_conflict=id', {
       method: 'POST',
@@ -164,7 +200,7 @@ async function saveCanonicalCompletedProviderMatches(): Promise<number> {
   });
   if (!response.ok) throw new Error('CRICKET_CANONICAL_COMPLETED_READ_HTTP_' + response.status);
   const scores = await response.json() as AnyRecord[];
-  const rows = (scores || []).map(score => {
+  const rows = (scores || []).filter(score => !isTestCricketMatch(score.format, score.tournament)).map(score => {
     const id = String(score.external_match_id || '');
     const base = toCanonicalPlayerMatch({
       fixture_key: 'blacff07-' + id, tournament: score.tournament, format: score.format,
@@ -187,17 +223,43 @@ async function saveCanonicalCompletedProviderMatches(): Promise<number> {
   }).filter(Boolean) as AnyRecord[];
   if (!rows.length) return 0;
   const ids = rows.map(row => String(row.id));
-  const lookup = await fetch(url + '/rest/v1/cricket_matches?select=id,status,source_name&id=in.(' + ids.map(encodeURIComponent).join(',') + ')', {
+  const lookup = await fetch(url + '/rest/v1/cricket_matches?select=id,status,source_name,tournament,match_date,start_time,venue,team_a,team_b,format,overs_limit&id=in.(' + ids.map(encodeURIComponent).join(',') + ')', {
     headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, Accept: 'application/json' },
     signal: AbortSignal.timeout(12000),
   });
   if (!lookup.ok) throw new Error('CRICKET_CANONICAL_COMPLETED_LOOKUP_HTTP_' + lookup.status);
   const existing = await lookup.json() as AnyRecord[];
-  const statusById = new Map<string, { status: string; sourceName: string }>((existing || []).map(row => [String(row.id), { status: String(row.status || '').toUpperCase(), sourceName: String(row.source_name || '') }] as [string, { status: string; sourceName: string }]));
-  const safeRows = rows.filter(row => {
-    const existing = statusById.get(String(row.id));
-    return !existing || (existing.sourceName === 'blacff07/cricket-api' && ['SCHEDULED','LIVE','INNINGS_BREAK'].includes(existing.status));
-  });
+  const existingById = new Map<string, AnyRecord>((existing || []).map(row => [String(row.id), row]));
+  const safeRows: AnyRecord[] = [];
+  for (const row of rows) {
+    const existing = existingById.get(String(row.id));
+    if (existing && String(existing.source_name || '') !== 'blacff07/cricket-api') continue;
+    if (!existing) {
+      safeRows.push(row);
+      continue;
+    }
+    // Keep useful fixture metadata when the completed score endpoint omits it
+    // or returns a score-title string instead of a real tournament/venue.
+    const merged: AnyRecord = {
+      ...row,
+      tournament: existing.tournament || row.tournament,
+      format: row.format === 'UNKNOWN' ? existing.format || row.format : row.format,
+      overs_limit: row.format === 'UNKNOWN' ? existing.overs_limit ?? row.overs_limit : row.overs_limit,
+      match_date: row.match_date || existing.match_date || null,
+      start_time: row.start_time || existing.start_time || null,
+      venue: row.venue && row.venue !== 'To be confirmed' ? row.venue : existing.venue || row.venue,
+    };
+    const teamOrFormatChanged = ['team_a','team_b','format','overs_limit'].some(key =>
+      JSON.stringify(merged[key] ?? null) !== JSON.stringify(existing[key] ?? null));
+    if (teamOrFormatChanged && await hasCricketMarketActivity(url, apiKey, String(row.id))) {
+      // Preserve A/B identity and format once any market, order or bet exists.
+      merged.team_a = existing.team_a;
+      merged.team_b = existing.team_b;
+      merged.format = existing.format;
+      merged.overs_limit = existing.overs_limit;
+    }
+    safeRows.push(merged);
+  }
   for (let i = 0; i < safeRows.length; i += 100) {
     const upsert = await fetch(url + '/rest/v1/cricket_matches?on_conflict=id', {
       method: 'POST',
@@ -300,15 +362,16 @@ export async function syncBlacff07Fixtures(): Promise<{ fetched: number; saved: 
   if (all.length < Number(pagination.total)) throw new Error('CRICKET_FIXTURE_SYNC_INCOMPLETE_PROVIDER_SNAPSHOT');
   const today = indiaDateKey();
   const normalized = all.map(normalizeBlacff07Fixture).filter((x): x is AnyRecord => Boolean(x))
-    .filter((fixture) => fixture.match_date >= today);
+    .filter((fixture) => fixture.match_date >= today && !isTestCricketMatch(fixture.format, fixture.tournament));
   const skipReasons: Record<string, number> = {};
   const skipSamples: Array<Record<string, unknown>> = [];
   for (const row of all) {
     const fixture = normalizeBlacff07Fixture(row);
     const reason = !fixture ? fixtureSkipReason(row)
+      : isTestCricketMatch(fixture.format, fixture.tournament) ? 'test_match_excluded'
       : fixture.match_date < today ? 'past_fixture'
       : 'normalization_rejected';
-    if (!fixture || fixture.match_date < today) {
+    if (!fixture || fixture.match_date < today || isTestCricketMatch(fixture.format, fixture.tournament)) {
       skipReasons[reason] = (skipReasons[reason] || 0) + 1;
       if (skipSamples.filter(sample => sample.reason === reason).length < 3) {
         skipSamples.push({

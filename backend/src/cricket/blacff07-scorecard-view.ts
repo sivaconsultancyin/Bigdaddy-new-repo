@@ -20,8 +20,10 @@ function scorecardAvailable(snapshot: Row, innings: Row[]): boolean {
 
 function scoreStatus(snapshot: Row): { status: string; stale: boolean } {
   const status = String(snapshot.status ?? 'UNKNOWN').toUpperCase();
-  const updatedAt = Date.parse(String(snapshot.updatedAt ?? snapshot.last_synced_at ?? ''));
-  const stale = status === 'LIVE' && Number.isFinite(updatedAt) && Date.now() - updatedAt > 120_000;
+  const timestampValue = Object.prototype.hasOwnProperty.call(snapshot, 'updatedAt') ? snapshot.updatedAt : snapshot.last_synced_at;
+  const updatedAt = Date.parse(String(timestampValue ?? ''));
+  const age = Date.now() - updatedAt;
+  const stale = ['LIVE','INNINGS_BREAK'].includes(status) && (!Number.isFinite(updatedAt) || age < -120_000 || age > 3 * 60_000);
   return { status: stale ? 'UNKNOWN' : status, stale };
 }
 

@@ -32,15 +32,18 @@ export function normalizeProviderMatchStatus(value: unknown): ProviderMatchStatu
 export function isProviderScoreLive(
   row: ProviderScoreStatusRow,
   now = Date.now(),
-  freshnessMs = 30 * 60 * 1000,
+  freshnessMs = 3 * 60 * 1000,
 ): boolean {
   const status = normalizeProviderMatchStatus(row.status);
-  if (status === 'LIVE') return true;
-  if (status !== 'UNKNOWN') return false;
+  if (status !== 'LIVE' && status !== 'UNKNOWN') return false;
 
   const syncedAt = row.last_synced_at ? Date.parse(row.last_synced_at) : Number.NaN;
   const age = now - syncedAt;
+  // Explicit LIVE labels are not sufficient: a provider row can remain LIVE
+  // after the match ends or disappears from the feed. Match the cache's
+  // three-minute freshness window before publishing or pricing it.
   if (!Number.isFinite(syncedAt) || age < -2 * 60 * 1000 || age > freshnessMs) return false;
+  if (status === 'LIVE') return true;
 
   const hasNumericScore = [row.runs, row.wickets, row.legal_balls]
     .some(value => value !== null && value !== undefined && Number.isFinite(Number(value)) && Number(value) > 0);
@@ -49,6 +52,25 @@ export function isProviderScoreLive(
   return hasNumericScore || hasScoreText || hasOvers;
 }
 
+
+/** Resolve the canonical player status without trusting a missing or stale Provider snapshot. */
+export function effectivePlayerCricketStatus(
+  canonicalStatus: unknown,
+  providerStatus: unknown,
+  hasProviderSnapshot: boolean,
+): string {
+  const canonical = String(canonicalStatus || '').toUpperCase();
+  const provider = String(providerStatus || '').toUpperCase();
+  const terminal = new Set(['COMPLETED','FINISHED','RESULT','NO_RESULT','ABANDONED','CANCELLED','CANCELED']);
+  if (terminal.has(canonical)) return canonical;
+  if (['LIVE','INNINGS_BREAK'].includes(canonical)
+    && (!hasProviderSnapshot || !provider || ['UNKNOWN','SCHEDULED','UPCOMING'].includes(provider))) return 'UNKNOWN';
+  if (['LIVE','IN_PROGRESS'].includes(provider)) return 'LIVE';
+  if (provider === 'INNINGS_BREAK') return 'INNINGS_BREAK';
+  if (['COMPLETED','COMPLETE','FINISHED','RESULT','NO_RESULT'].includes(provider)) return 'COMPLETED';
+  if (['ABANDONED','CANCELLED','CANCELED'].includes(provider)) return 'ABANDONED';
+  return canonical || 'UNKNOWN';
+}
 
 /** Terminal match states must never be moved back to LIVE by an older provider poll. */
 export function isTerminalProviderMatchStatus(value: unknown): boolean {

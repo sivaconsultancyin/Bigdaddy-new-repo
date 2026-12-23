@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cricketScoreEndpointForCycle, fanOutCricketLiveScores, hasProviderScoreEvidence, isProviderScorePersistenceStatus, isSuccessfulProviderScorePayload, mergeProviderScorecardDetails, normalizeBlacff07LiveScore, normalizePlayerMatchInnings } from './blacff07-live-score-sync';
+import { cricketScoreEndpointForCycle, fanOutCricketLiveScores, hasProviderScoreEvidence, isProviderScorePersistenceStatus, isSuccessfulProviderScorePayload, mergeProviderScorecardDetails, normalizeBlacff07LiveScore, normalizePlayerMatchInnings, providerCanonicalMatchMetadata } from './blacff07-live-score-sync';
 
 test('normalizes an available live score without changing team identity', () => {
   const result = normalizeBlacff07LiveScore({
@@ -139,6 +139,26 @@ test('recovers missing team array from a clear fixture title', () => {
   assert.ok(result);
   assert.equal(result.team_a, 'Himachal Pradesh');
   assert.equal(result.team_b, 'Chhattisgarh');
+});
+
+test('updates canonical team order and format from authoritative Provider metadata', () => {
+  assert.deepEqual(providerCanonicalMatchMetadata({
+    team_a: 'Punjab Golden Fighters',
+    team_b: 'Real Challengers Bengaluru',
+    format: 'T20I',
+    match_date: '2026-12-23',
+    venue: 'Bengaluru',
+  }), {
+    team_a: 'Punjab Golden Fighters',
+    team_b: 'Real Challengers Bengaluru',
+    format: 'T20',
+    overs_limit: 20,
+    match_date: '2026-12-23',
+    venue: 'Bengaluru',
+  });
+  assert.deepEqual(providerCanonicalMatchMetadata({
+    team_a: 'TBC', team_b: 'TBC', format: 'UNKNOWN', venue: 'To be confirmed',
+  }), {});
 });
 
 test('uses the active innings teams when provider top-level team fields are stale', () => {
@@ -397,4 +417,27 @@ test('does not infer a completed Test match from only two completed innings', ()
     ],
   } });
   assert.equal(result?.status, 'LIVE');
+});
+
+
+test('derives a missing second-innings target from the first innings score',()=>{
+ const result=normalizeBlacff07LiveScore({id:'target-1',status:'Live',match_format:'T20',teams:['Team A','Team B']},{data:{status:'Live',current_innings:2,current_score:{team:'Team B',runs:40,wickets:1,overs:5.2},innings:[{innings_number:1,batting_team:'Team A',runs:150,wickets:10,overs:'19.5',completed:true},{innings_number:2,batting_team:'Team B',runs:40,wickets:1,overs:'5.2'}]}});
+ assert.ok(result);
+ assert.equal(result.target,151);
+ assert.equal(result.batting_team,'Team B');
+ assert.equal(result.bowling_team,'Team A');
+});
+
+test('corrects a Provider TEST format when the match title explicitly says T20I', () => {
+  const result = normalizeBlacff07LiveScore({
+    id: 185805,
+    status: 'Live',
+    match_format: 'TEST',
+    teams: ['Thailand', 'Philippines'],
+    title: 'Thailand vs Philippines',
+    tournament: 'Thailand vs Philippines, 2nd T20I - Live',
+  }, { data: { status: 'Complete', current_innings: 2, runs: 150, wickets: 10 } });
+  assert.ok(result);
+  assert.equal(result.format, 'T20');
+  assert.equal(result.raw_payload.predictions.match_format, 'T20');
 });

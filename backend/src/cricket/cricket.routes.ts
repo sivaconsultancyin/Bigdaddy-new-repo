@@ -6,13 +6,15 @@ import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 import { UserRole } from '../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../shared/src/constants';
 import { backendWalletService } from '../services/wallet.service';
-import { DEFAULT_MARKET_MARGIN_BPS, applyTwoWayMargin, calculateScoreDrivenWinProbability, deriveCricketChaseTarget, normalizeCricketTeamName, parseProviderTeamAWinProbability, priceFancyMarket, priceStandardMarket, scoreDrivenFairOdds } from './odds-engine';
-import { isCompletedByProviderInnings, isProviderScoreLive } from './provider-live-status';
+import { DEFAULT_MARKET_MARGIN_BPS, deriveCricketChaseTarget, normalizeCricketTeamName, parseProviderTeamAWinProbability, priceFancyMarket, priceStandardMarket, scoreDrivenFairOdds, validateCricketScoreSnapshot } from './odds-engine';
+import { effectivePlayerCricketStatus, isCompletedByProviderInnings, isProviderScoreLive } from './provider-live-status';
 import { requestBlacff07 } from './blacff07-cricket-provider';
 import { fanOutCricketLiveScores, mergeProviderScorecardDetails, normalizeBlacff07LiveScore } from './blacff07-live-score-sync';
 import { getCricketLiveScoreSnapshot } from './cricket-live-score-cache';
 import { hasProviderLiveScoreEvidence, isScheduledFixtureDueForProviderPoll, isScheduledFixtureVisibleDuringStartGrace, scheduledFixtureStartAt } from './scheduled-match-poller';
 import { broadcastExchangeEvent } from '../services/realtime-ws.service';
+import { hasCricketMarketActivity } from './provider-match-reconciliation';
+import { buildPlayerMarketResponse, ensureProviderMarketCreated, persistProviderMatchMarket } from './provider-market-bootstrap';
 
 export const cricketRouter = Router();
 
@@ -54,9 +56,9 @@ function indiaDateKey(): string {
 function cricketFeedFormat(formatValue: unknown, tournamentValue: unknown): string|null {
   const raw = String(formatValue || '').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '');
   const label = `${raw} ${String(tournamentValue || '')}`.toUpperCase();
-  if (/\bTEST\b|TEST MATCH|FIRST.?CLASS|MULTI.?DAY|FOUR.?DAY|RED.?BALL/.test(label)) return 'TEST';
   if (/T20|TWENTY20|BIG BASH|SUPER SMASH|INDIAN PREMIER LEAGUE/.test(label)) return 'T20';
   if (/ODI|LIST.?A|ONE.?DAY|VIJAY HAZARE/.test(label)) return 'ODI';
+  if (/\bTEST\b|TEST MATCH|FIRST.?CLASS|MULTI.?DAY|FOUR.?DAY|RED.?BALL/.test(label)) return 'TEST';
   if (/\bLEAGUE\b/.test(label)) return 'LEAGUE';
   return raw || null;
 }
@@ -65,13 +67,7 @@ function effectivePlayerMatchStatus(row: any, liveScore?: any): string {
   const inningsScores = Array.isArray(liveScore?.inningsScores) && liveScore.inningsScores.length ? liveScore.inningsScores
     : Array.isArray(row.innings_scores) ? row.innings_scores : [];
   if (isCompletedByProviderInnings(inningsScores, liveScore?.currentInnings ?? row.current_innings, row.format, row.result)) return 'COMPLETED';
-  const providerStatus = String(liveScore?.status || '').toUpperCase();
-  if (providerStatus === 'UNKNOWN' && ['LIVE','INNINGS_BREAK'].includes(String(row.status || '').toUpperCase())) return 'UNKNOWN';
-  if (['LIVE','IN_PROGRESS'].includes(providerStatus)) return 'LIVE';
-  if (providerStatus === 'INNINGS_BREAK') return 'INNINGS_BREAK';
-  if (['COMPLETED','FINISHED','RESULT','NO_RESULT'].includes(providerStatus)) return 'COMPLETED';
-  if (['ABANDONED','CANCELLED','CANCELED'].includes(providerStatus)) return 'ABANDONED';
-  return String(row.status || '').toUpperCase();
+  return effectivePlayerCricketStatus(row.status, liveScore?.status, Boolean(liveScore));
 }
 
 function publicMatch(row: any, liveScore?: any) {
@@ -105,7 +101,7 @@ function publicMatch(row: any, liveScore?: any) {
 
 /**
  * Reprice only markets explicitly initialized by an admin.
- * Match Odds and Bookmaker share a score-derived fair probability, but retain
+ * Match Odds and Bookmaker share the Provider's native fair probability, but retain
  * independent margins and their existing Back/Lay spread. Toss and Fancy remain manual.
  */
 /**
@@ -119,13 +115,17 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
   // state; cricket_matches stores fixture metadata and may lag between syncs.
   const cached=await getCricketLiveScoreSnapshot();
   const score:any=cached.find((item:any)=>String(item.matchId??item.external_match_id??'')===String(match.id));
-  // Do not keep generating automated prices from a provider snapshot whose
-  // LIVE status has expired or become terminal. Manual/admin score flow remains
-  // available for matches without a provider snapshot.
-  if(score && String(score.status || '').toUpperCase() !== 'LIVE')return false;
+  // Automatic markets require a current provider score. Never bootstrap odds
+  // from a stale canonical LIVE row or a DB-only fixture with no score snapshot.
+  if(!score || String(score.status || '').toUpperCase() !== 'LIVE')return false;
+  const scoreTimestamp=Object.prototype.hasOwnProperty.call(score,'updatedAt')?score.updatedAt:score.last_synced_at;
+  const scoreSyncedAt=Date.parse(String(scoreTimestamp??''));
+  if(!Number.isFinite(scoreSyncedAt)||Date.now()-scoreSyncedAt>3*60*1000||scoreSyncedAt>Date.now()+2*60*1000)return false;
   const pickNumber=(liveValue:any,rowValue:any)=>liveValue!==null&&liveValue!==undefined&&liveValue!==''?Number(liveValue):Number(rowValue);
   const currentInnings=pickNumber(score?.currentInnings,match.current_innings);
-  const target=score?.target??match.target??deriveCricketChaseTarget(score||{},currentInnings);
+  const target=score?.target??deriveCricketChaseTarget(score||{},currentInnings)??match.target??null;
+  const teamA=normalizeCricketTeamName(score?.teamA||match.team_a||'');
+  const teamB=normalizeCricketTeamName(score?.teamB||match.team_b||'');
   const snapshot={
     status:'LIVE',format:String(score?.matchFormat||match.format||'T20'),oversLimit:Number(match.overs_limit),
     currentInnings,
@@ -134,22 +134,26 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
     target:target==null?null:Number(target),
     battingTeam:normalizeCricketTeamName(score?.battingTeam||match.batting_team||''),
     bowlingTeam:normalizeCricketTeamName(score?.bowlingTeam||match.bowling_team||''),
-    teamA:normalizeCricketTeamName(match.team_a||''),teamB:normalizeCricketTeamName(match.team_b||''),
+    teamA,teamB,
   };
-  if(!Number.isFinite(snapshot.oversLimit)||snapshot.oversLimit<=0)return false;
+  if(!Number.isFinite(snapshot.oversLimit)||snapshot.oversLimit<=0||!teamA||!teamB||teamA===teamB)return false;
+  validateCricketScoreSnapshot(snapshot);
   const providerProbability=score?.raw_payload?.predictions?.win_probability??score?.winProbability;
-  const providerValue=parseProviderTeamAWinProbability(providerProbability);
-  const probabilityA=providerValue??calculateScoreDrivenWinProbability(snapshot);
+  const probabilityA=parseProviderTeamAWinProbability(providerProbability,teamA,teamB);
+  // Odds are only priced from the Provider's native win probability. Never
+  // invent a probability from score heuristics when the feed omits it.
+  if(probabilityA===null)return false;
   const generated=scoreDrivenFairOdds(probabilityA);
   const matchId=encodeURIComponent(String(match.id));
   let [pricingRows,marketRows]=await Promise.all([
     supabaseRequest<any[]>('GET',`cricket_market_pricing?select=market_type,margin_bps,fair_odds&match_id=eq.${matchId}&market_type=in.(MATCH_ODDS,BOOKMAKER)`),
     supabaseRequest<any[]>('GET',`cricket_betting_markets?select=*&match_id=eq.${matchId}&limit=1`)
   ]);
-  if(!marketRows?.[0]){
-    await applyTwoWayMarketBootstrap(match,probabilityA,generated);
-    marketRows=await supabaseRequest<any[]>('GET',`cricket_betting_markets?select=*&match_id=eq.${matchId}&limit=1`);
-  }
+  marketRows=await ensureProviderMarketCreated(
+    marketRows,
+    ()=>applyTwoWayMarketBootstrap(match,probabilityA,generated),
+    ()=>supabaseRequest<any[]>('GET',`cricket_betting_markets?select=*&match_id=eq.${matchId}&limit=1`),
+  );
   const existingPricing=new Map((pricingRows||[]).map((row:any)=>[String(row.market_type).toUpperCase(),row]));
   let updated=false;
   for(const marketType of ['MATCH_ODDS','BOOKMAKER']){
@@ -201,12 +205,8 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
 }
 
 async function applyTwoWayMarketBootstrap(match:any,probabilityA:number,generated:{backA:number;backB:number}):Promise<void>{
-  const [backA,backB]=applyTwoWayMargin(generated.backA,generated.backB,DEFAULT_MARKET_MARGIN_BPS);
-  await supabaseRequest<any>('POST','rpc/cricket_set_auto_market',{
-    p_match_id:String(match.id),p_probability_a:probabilityA,
-    p_back_odds_a:backA,p_lay_odds_a:Math.min(1000,backA+0.02),
-    p_back_odds_b:backB,p_lay_odds_b:Math.min(1000,backB+0.02),p_betting_open:true
-  });
+  await persistProviderMatchMarket(String(match.id),probabilityA,generated,
+    (path,body)=>supabaseRequest<any>('POST',path,body));
 }
 
 // Cricket Admin identities authenticate through the standard username/password login.
@@ -271,7 +271,7 @@ cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, Us
     const createdIds = new Set((existingRows || []).map((row:any) => String(row.id)));
     // Some provider feeds keep status UNKNOWN even while the score is actively advancing.
     // Only promote those rows when there is score evidence and a fresh provider sync.
-    const activeLiveRows = (liveRows || []).filter((row:any) => isProviderScoreLive(row));
+    const activeLiveRows = (liveRows || []).filter((row:any) => isProviderScoreLive(row) && cricketFeedFormat(row.format, row.tournament) !== 'TEST');
     const liveByKey = new Map<string, any>(activeLiveRows.map((row:any) => [`blacff07-${row.external_match_id}`, { ...row, status:'LIVE' }] as const));
     const output = new Map<string, any>();
     for (const fixture of fixtures || []) {
@@ -305,7 +305,7 @@ cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, Us
     for (const completed of completedRows || []) {
       const key = `blacff07-${completed.external_match_id}`;
       const format = cricketFeedFormat(completed.format, completed.tournament);
-      if (!key || !format) continue;
+      if (!key || !format || format === 'TEST') continue;
       const id = String(completed.external_match_id);
       output.set(key, {
         fixtureKey:key, tournament:completed.tournament || 'Cricket', format,
@@ -383,7 +383,7 @@ async function autoPublishProviderLiveMatches(): Promise<void> {
     'cricket_provider_live_scores?select=external_match_id,tournament,format,team_a,team_b,match_date,venue,status,score_text,runs,wickets,overs,legal_balls,target,current_innings,batting_team,bowling_team,last_synced_at&status=in.(LIVE,IN_PROGRESS,INNINGS_BREAK,UNKNOWN)&order=last_synced_at.desc&limit=200');
   const activeRows = (providerRows || []).filter((row:any) => isProviderScoreLive(row));
   const existingRows = await supabaseRequest<any[]>('GET',
-    'cricket_matches?select=id,source_name,status,runs,wickets,legal_balls,current_innings,target,batting_team,bowling_team&source_name=eq.blacff07%2Fcricket-api&limit=1000');
+    'cricket_matches?select=id,source_name,status,team_a,team_b,format,match_date,venue,runs,wickets,legal_balls,current_innings,target,batting_team,bowling_team&source_name=eq.blacff07%2Fcricket-api&limit=1000');
   const existingById = new Map((existingRows || []).map((row:any) => [String(row.id), row]));
   for (const live of activeRows) {
     const id = String(live.external_match_id || '').trim();
@@ -391,13 +391,13 @@ async function autoPublishProviderLiveMatches(): Promise<void> {
     const teamB = String(live.team_b || '').trim();
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(id) || !teamA || !teamB || teamA.toLowerCase() === teamB.toLowerCase()) continue;
     const format = cricketFeedFormat(live.format, live.tournament);
-    if (!format) continue;
+    if (!format || format === 'TEST') continue;
     const status = String(live.status || '').toUpperCase() === 'INNINGS_BREAK' ? 'INNINGS_BREAK' : 'LIVE';
     const runsFromText = String(live.score_text || '').match(/^(\d+)\s*\/\s*(\d+)/);
     const runs = Number.isInteger(Number(live.runs)) ? Number(live.runs) : runsFromText ? Number(runsFromText[1]) : 0;
     const wickets = Number.isInteger(Number(live.wickets)) ? Number(live.wickets) : runsFromText ? Number(runsFromText[2]) : 0;
     const existing = existingById.get(id);
-    const scorePatch = {
+    const scorePatch: any = {
       status, runs, wickets,
       legal_balls: Number.isInteger(Number(live.legal_balls)) ? Number(live.legal_balls) : 0,
       current_innings: Number(live.current_innings) || 1,
@@ -405,10 +405,32 @@ async function autoPublishProviderLiveMatches(): Promise<void> {
       batting_team: live.batting_team || null, bowling_team: live.bowling_team || null,
       updated_at: live.last_synced_at || new Date().toISOString(),
     };
+    if (teamA && teamB && teamA.toLowerCase() !== teamB.toLowerCase()) {
+      scorePatch.team_a = teamA;
+      scorePatch.team_b = teamB;
+    }
+    if (format !== 'UNKNOWN') {
+      scorePatch.format = format;
+      scorePatch.overs_limit = format === 'ODI' ? 50 : format === 'T20' || format === 'LEAGUE' ? 20 : 0;
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(live.match_date || ''))) scorePatch.match_date = live.match_date;
+    if (live.venue && !/^(?:to be confirmed|tbc|unknown)$/i.test(String(live.venue).trim())) scorePatch.venue = String(live.venue).trim();
     if (existing) {
       // Only provider-owned matches receive provider score updates; admin-created matches remain untouched.
       if (existing.source_name === 'blacff07/cricket-api') {
         const current = existing;
+        const metadataChanged = ['team_a','team_b','format','overs_limit'].some(key =>
+          scorePatch[key] !== undefined && JSON.stringify(scorePatch[key]) !== JSON.stringify((current as any)[key] ?? null));
+        if (metadataChanged) {
+          const credentials = getCredentials();
+          if (await hasCricketMarketActivity(credentials.url, credentials.apiKey, id)) {
+            // Do not invert A/B selections or change match format after a market exists.
+            delete scorePatch.team_a;
+            delete scorePatch.team_b;
+            delete scorePatch.format;
+            delete scorePatch.overs_limit;
+          }
+        }
         const changed = Object.entries(scorePatch)
           .filter(([key, value]) => key !== 'updated_at' && JSON.stringify((current as any)[key] ?? null) !== JSON.stringify(value ?? null));
         if (changed.length) {
@@ -503,7 +525,7 @@ async function autoPublishPlayerWindowFixtures(): Promise<void> {
   const rows: any[] = [];
   for (const fixture of fixtures || []) {
     const format = cricketFeedFormat(fixture.format, fixture.tournament);
-    if (!format) continue;
+    if (!format || format === 'TEST') continue;
     const teamA = String(fixture.team_a || '').trim();
     const teamB = String(fixture.team_b || '').trim();
     if (!teamA || !teamB || teamA.toLowerCase() === teamB.toLowerCase()) continue;
@@ -543,7 +565,37 @@ export async function syncCricketProviderLiveMatches(): Promise<void> {
   await autoPublishProviderLiveMatches();
   const liveRows=await supabaseRequest<any[]>('GET',
     'cricket_matches?select=id,status,format,overs_limit,current_innings,runs,wickets,legal_balls,target,batting_team,bowling_team,team_a,team_b,updated_at&status=eq.LIVE&source_name=eq.blacff07%2Fcricket-api&limit=200');
+  const liveIds=(liveRows||[]).map((match:any)=>String(match.id)).filter(Boolean);
+  const terminalMatchIds=new Set<string>();
+  if(liveIds.length){
+    // Reconcile provider terminal states against canonical LIVE rows. The regular
+    // active-score publisher intentionally ignores completed provider rows, so a
+    // completed result can otherwise leave the player DB row LIVE indefinitely.
+    const providerRows=await supabaseRequest<any[]>('GET',
+      `cricket_provider_live_scores?select=external_match_id,status,runs,wickets,legal_balls,current_innings,target,batting_team,bowling_team,innings_scores,result,last_synced_at&external_match_id=in.(${liveIds.map(encodeURIComponent).join(',')})`);
+    const providerById=new Map((providerRows||[]).map((row:any)=>[String(row.external_match_id),row]));
+    for(const match of liveRows||[]){
+      const provider:any=providerById.get(String(match.id));
+      if(!provider)continue;
+      const providerStatus=String(provider.status||'').toUpperCase();
+      const terminal= ['COMPLETED','COMPLETE','FINISHED','RESULT','NO_RESULT','ABANDONED','CANCELLED','CANCELED'].includes(providerStatus);
+      if(!terminal)continue;
+      const status=['ABANDONED','CANCELLED','CANCELED'].includes(providerStatus)?'ABANDONED':'COMPLETED';
+      await supabaseRequest<any[]>('PATCH',
+        `cricket_matches?id=eq.${encodeURIComponent(String(match.id))}&source_name=eq.blacff07%2Fcricket-api&status=eq.LIVE`,
+        {status,current_innings:Number.isInteger(Number(provider.current_innings))?Math.max(1,Math.min(4,Number(provider.current_innings))):match.current_innings,
+          runs:Number.isInteger(Number(provider.runs))?Number(provider.runs):match.runs,
+          wickets:Number.isInteger(Number(provider.wickets))?Number(provider.wickets):match.wickets,
+          legal_balls:Number.isInteger(Number(provider.legal_balls))?Number(provider.legal_balls):match.legal_balls,
+          target:provider.target??match.target,batting_team:provider.batting_team??match.batting_team,
+          bowling_team:provider.bowling_team??match.bowling_team,
+          innings_scores:Array.isArray(provider.innings_scores)?provider.innings_scores:[],
+          result:provider.result??null,updated_at:provider.last_synced_at||new Date().toISOString()});
+      terminalMatchIds.add(String(match.id));
+    }
+  }
   for(const match of liveRows||[]){
+    if(terminalMatchIds.has(String(match.id)))continue;
     try{await refreshScoreDrivenMarketOdds(match);}
     catch(error:any){console.warn('[cricket-odds] automatic repricing skipped',{matchId:match.id,reason:error?.message||String(error)});}
   }
@@ -563,6 +615,7 @@ cricketRouter.get('/matches', async (_req, res) => {
     const playerMatches = (Array.isArray(rows) ? rows : []).filter((row:any) => {
       const score = scoreByMatchId.get(String(row.id));
       const status = effectivePlayerMatchStatus(row, score);
+      if (String(row.format || '').toUpperCase() === 'TEST') return false;
       if (terminalStatuses.includes(status) || ['LIVE','INNINGS_BREAK'].includes(status)) return true;
       if (status !== 'SCHEDULED' || !row.match_date) return false;
       // Show every future fixture, not only the next 24 hours. Keep a short
@@ -615,7 +668,7 @@ cricketRouter.get('/matches/:matchId/market', authenticateJWT, async(req:Authent
       supabaseRequest<any[]>('GET',`cricket_market_pricing?select=market_type,margin_bps,fair_odds,effective_odds,pricing_mode,score_snapshot,updated_at&match_id=eq.${id}`)
     ]);
     if(!matches?.[0])return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
-    return res.json({match:publicMatch(matches[0]),market:markets?.[0]||null,pricing:pricing||[]});
+    return res.json(buildPlayerMarketResponse(publicMatch(matches[0]),markets,pricing));
   }catch(error:any){return res.status(503).json({error:error.message||'CRICKET_MARKET_UNAVAILABLE'});}
 });
 cricketRouter.patch('/matches/:matchId/market', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async(req:AuthenticatedRequest,res)=>{

@@ -8,7 +8,7 @@ type Match = {
   matchDate?:string; startTime?:string; oversLimit:number; teamAPlayers?:string[]; teamBPlayers?:string[];
   teamACaptain?:string; teamBCaptain?:string; teamAWicketkeeper?:string; teamBWicketkeeper?:string;
   status:string; runs:number|null; wickets:number|null; legalBalls:number|null; currentInnings:number|null; result?:string|null;
-  battingTeam?:string|null; bowlingTeam?:string|null; target?:number|null; inningsScores?:InningsScore[]; matchFormat?:string|null; winProbability?:any; ballByBall?:any[]; probabilityTimeline?:any[]; updatedAt?:string;
+  battingTeam?:string|null; bowlingTeam?:string|null; target?:number|null; inningsScores?:InningsScore[]; matchFormat?:string|null; winProbability?:any; ballByBall?:any[]; probabilityTimeline?:any[]; updatedAt?:string|null;
 };
 
 // Match catalog metadata refreshes periodically; live score changes are applied directly from Backend WebSocket.
@@ -17,24 +17,9 @@ export const CricketLiveScores:React.FC = () => {
   const loadMatches = async () => {
     try {
       const data = await ApiClient.getCricketMatches();
-      setMatches(current => {
-        const previousById = new Map<string, Match>(current.map(match => [match.id, match] as const));
-        return (data.matches || []).map((match:Match) => {
-          const previous = previousById.get(match.id);
-          if (!previous) return match;
-          return {
-            ...match,
-            status: match.status || previous.status, runs: match.runs ?? previous.runs, wickets: match.wickets ?? previous.wickets,
-            legalBalls: match.legalBalls ?? previous.legalBalls, currentInnings: match.currentInnings ?? previous.currentInnings,
-            battingTeam: match.battingTeam ?? previous.battingTeam, bowlingTeam: match.bowlingTeam ?? previous.bowlingTeam,
-            target: match.target ?? previous.target, inningsScores: Array.isArray(match.inningsScores) && match.inningsScores.length ? match.inningsScores : previous.inningsScores,
-            matchFormat: match.matchFormat ?? previous.matchFormat, winProbability: match.winProbability ?? previous.winProbability,
-            ballByBall: Array.isArray(match.ballByBall) && match.ballByBall.length ? match.ballByBall : previous.ballByBall,
-            probabilityTimeline: Array.isArray(match.probabilityTimeline) && match.probabilityTimeline.length ? match.probabilityTimeline : previous.probabilityTimeline,
-            updatedAt: match.updatedAt ?? previous.updatedAt,
-          };
-        });
-      });
+      // Backend's canonical DB response is authoritative. Do not merge old LIVE
+      // status or score fields back over a newer UNKNOWN/COMPLETED response.
+      setMatches(Array.isArray(data.matches) ? data.matches : []);
     } catch {
       // Keep the last successful backend match catalog.
     }
@@ -64,9 +49,18 @@ export const CricketLiveScores:React.FC = () => {
         setMatches(current => current.map(match => {
           const score = byMatchId.get(match.id);
           if (!score || match.id !== String(score.matchId)) return match;
+          const providerStatus = String(score.status || 'UNKNOWN').toUpperCase();
+          const mappedStatus = ['LIVE','IN_PROGRESS'].includes(providerStatus) ? 'LIVE'
+            : providerStatus === 'INNINGS_BREAK' ? 'INNINGS_BREAK'
+            : ['COMPLETED','COMPLETE','FINISHED','RESULT','NO_RESULT'].includes(providerStatus) ? 'COMPLETED'
+            : ['CANCELLED','CANCELED','ABANDONED'].includes(providerStatus) ? 'ABANDONED'
+            : ['SCHEDULED','UPCOMING'].includes(providerStatus) ? 'UPCOMING' : 'UNKNOWN';
+          const nextStatus = mappedStatus === 'UNKNOWN'
+            ? (['LIVE','INNINGS_BREAK'].includes(String(match.status).toUpperCase()) ? 'UNKNOWN' : match.status)
+            : mappedStatus;
           return {
             ...match,
-            status: score.status === 'LIVE' ? 'LIVE' : score.status === 'COMPLETED' ? 'COMPLETED' : score.status === 'CANCELLED' ? 'ABANDONED' : match.status,
+            status: nextStatus,
             runs: Number.isInteger(score.runs) ? score.runs : match.runs,
             wickets: Number.isInteger(score.wickets) ? score.wickets : match.wickets,
             legalBalls: Number.isInteger(score.legalBalls) ? score.legalBalls : match.legalBalls,
@@ -79,7 +73,7 @@ export const CricketLiveScores:React.FC = () => {
             winProbability: score.winProbability ?? match.winProbability,
             ballByBall: Array.isArray(score.ballByBall) ? score.ballByBall : match.ballByBall,
             probabilityTimeline: Array.isArray(score.probabilityTimeline) ? score.probabilityTimeline : match.probabilityTimeline,
-            updatedAt: score.updatedAt || new Date().toISOString(),
+            updatedAt: score.updatedAt ?? null,
           };
         }));
       };

@@ -6,6 +6,10 @@ test('maps provider team1/team2 percentages to the actual match team names', () 
   assert.deepEqual(normalizeProviderWinProbability({ team1: 70, team2: 30, drawTiePercent: 0, lastUpdatedOver: 19 }, 'India', 'Sri Lanka'),
     { probabilities: { India: 70, 'Sri Lanka': 30 }, drawTiePercent: 0, lastUpdatedOver: 19 });
 });
+test('normalizes nested Provider team1/team2 percentages', () => {
+  assert.deepEqual(normalizeProviderWinProbability({ probabilities: { team1: 70, team2: 30 } }, 'India', 'Sri Lanka'),
+    { probabilities: { India: 70, 'Sri Lanka': 30 }, drawTiePercent: null, lastUpdatedOver: null });
+});
 test('keeps already-normalized team-keyed provider probabilities', () => {
   assert.deepEqual(normalizeProviderWinProbability({ probabilities: { India: 64.5, 'Sri Lanka': 35.5 } }, 'India', 'Sri Lanka'),
     { probabilities: { India: 64.5, 'Sri Lanka': 35.5 }, drawTiePercent: null, lastUpdatedOver: null });
