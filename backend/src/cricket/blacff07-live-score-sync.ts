@@ -486,7 +486,7 @@ function mergeInningsScores(previous: unknown, incoming: unknown, currentInnings
 }
 
 function canonicalProviderMatchFormat(value: unknown): string {
-  const raw = String(value || 'UNKNOWN').toUpperCase().replace(/\\s+/g, '_');
+  const raw = String(value || 'UNKNOWN').toUpperCase().replace(/\s+/g, '_');
   if (/TEST|FIRST_CLASS|FOUR_DAY/.test(raw)) return 'TEST';
   if (/ODI|LIST_A|ONE_DAY/.test(raw)) return 'ODI';
   if (/T20|TWENTY20/.test(raw)) return 'T20';
