@@ -125,18 +125,18 @@ async function saveCanonicalPlayerMatches(fixtures: AnyRecord[]): Promise<number
   const normalized = fixtures.map(toCanonicalPlayerMatch).filter((row): row is AnyRecord => Boolean(row));
   if (!normalized.length) return 0;
   const ids = normalized.map(row => String(row.id));
-  const lookup = await fetch(url + '/rest/v1/cricket_matches?select=id,status&id=in.(' + ids.map(encodeURIComponent).join(',') + ')', {
+  const lookup = await fetch(url + '/rest/v1/cricket_matches?select=id,status,source_name&id=in.(' + ids.map(encodeURIComponent).join(',') + ')', {
     headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, Accept: 'application/json' },
     signal: AbortSignal.timeout(12000),
   });
   if (!lookup.ok) throw new Error('CRICKET_CANONICAL_MATCH_LOOKUP_HTTP_' + lookup.status);
   const existing = await lookup.json() as AnyRecord[];
-  const existingById = new Map<string, string>((existing || []).map(row => [String(row.id), String(row.status || '').toUpperCase()] as [string, string]));
+  const existingById = new Map<string, { status: string; sourceName: string }>((existing || []).map(row => [String(row.id), { status: String(row.status || '').toUpperCase(), sourceName: String(row.source_name || '') }] as [string, { status: string; sourceName: string }]));
   // Fixture refreshes may update schedule metadata but must never downgrade a
   // live or terminal match back to SCHEDULED or erase its score.
   const safeRows = normalized.filter(row => {
-    const status = existingById.get(String(row.id));
-    return !status || status === 'SCHEDULED';
+    const existing = existingById.get(String(row.id));
+    return !existing || (existing.sourceName === 'blacff07/cricket-api' && existing.status === 'SCHEDULED');
   });
   for (let i = 0; i < safeRows.length; i += 100) {
     const response = await fetch(url + '/rest/v1/cricket_matches?on_conflict=id', {
@@ -193,10 +193,10 @@ async function saveCanonicalCompletedProviderMatches(): Promise<number> {
   });
   if (!lookup.ok) throw new Error('CRICKET_CANONICAL_COMPLETED_LOOKUP_HTTP_' + lookup.status);
   const existing = await lookup.json() as AnyRecord[];
-  const statusById = new Map<string, string>((existing || []).map(row => [String(row.id), String(row.status || '').toUpperCase()] as [string, string]));
+  const statusById = new Map<string, { status: string; sourceName: string }>((existing || []).map(row => [String(row.id), { status: String(row.status || '').toUpperCase(), sourceName: String(row.source_name || '') }] as [string, { status: string; sourceName: string }]));
   const safeRows = rows.filter(row => {
-    const status = statusById.get(String(row.id));
-    return !status || ['SCHEDULED','LIVE','INNINGS_BREAK'].includes(status);
+    const existing = statusById.get(String(row.id));
+    return !existing || (existing.sourceName === 'blacff07/cricket-api' && ['SCHEDULED','LIVE','INNINGS_BREAK'].includes(existing.status));
   });
   for (let i = 0; i < safeRows.length; i += 100) {
     const upsert = await fetch(url + '/rest/v1/cricket_matches?on_conflict=id', {
