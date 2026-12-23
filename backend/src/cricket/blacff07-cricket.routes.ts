@@ -91,6 +91,11 @@ blacff07CricketRouter.post('/webhook', async (req, res) => {
       console.error('[cricket-webhook] score fanout failed', { requestId, matchId: normalizedRow.external_match_id, failures: result.failures });
       return res.status(503).json({ error: 'CRICKET_WEBHOOK_FANOUT_FAILED', failures: result.failures });
     }
+    console.info('[cricket-webhook] database persistence completed', {
+      requestId,
+      matchId: row.external_match_id,
+      playerMatchesUpdated: result.playerMatchesUpdated,
+    });
     console.info('[cricket-webhook] score fanout completed', {
       requestId,
       matchId: row.external_match_id,
