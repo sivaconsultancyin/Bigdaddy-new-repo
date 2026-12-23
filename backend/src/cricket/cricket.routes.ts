@@ -61,12 +61,23 @@ function cricketFeedFormat(formatValue: unknown, tournamentValue: unknown): stri
   return raw || null;
 }
 
+function effectivePlayerMatchStatus(row: any, liveScore?: any): string {
+  const inningsScores = Array.isArray(liveScore?.inningsScores) && liveScore.inningsScores.length ? liveScore.inningsScores
+    : Array.isArray(row.innings_scores) ? row.innings_scores : [];
+  if (isCompletedByProviderInnings(inningsScores, liveScore?.currentInnings ?? row.current_innings, row.format, row.result)) return 'COMPLETED';
+  const providerStatus = String(liveScore?.status || '').toUpperCase();
+  if (['LIVE','IN_PROGRESS'].includes(providerStatus)) return 'LIVE';
+  if (providerStatus === 'INNINGS_BREAK') return 'INNINGS_BREAK';
+  if (['COMPLETED','FINISHED','RESULT','NO_RESULT'].includes(providerStatus)) return 'COMPLETED';
+  if (['ABANDONED','CANCELLED','CANCELED'].includes(providerStatus)) return 'ABANDONED';
+  return String(row.status || '').toUpperCase();
+}
+
 function publicMatch(row: any, liveScore?: any) {
   const predictions = liveScore?.raw_payload?.predictions || {};
   const inningsScores = Array.isArray(liveScore?.inningsScores) && liveScore.inningsScores.length ? liveScore.inningsScores
     : Array.isArray(row.innings_scores) ? row.innings_scores : [];
-  const status = isCompletedByProviderInnings(inningsScores, liveScore?.currentInnings ?? row.current_innings, row.format, row.result)
-    ? 'COMPLETED' : row.status;
+  const status = effectivePlayerMatchStatus(row, liveScore);
   return {
     id: row.id, tournament: row.tournament, format: row.format, matchCategory: row.match_category || 'INTERNATIONAL',
     teamA: row.team_a, teamB: row.team_b, teamASquad:row.team_a_squad||row.team_a_players||[], teamBSquad:row.team_b_squad||row.team_b_players||[], venue: row.venue, matchDate: row.match_date, startTime: row.start_time,
@@ -550,9 +561,7 @@ cricketRouter.get('/matches', async (_req, res) => {
     const terminalStatuses = ['COMPLETED','FINISHED','RESULT','ABANDONED','CANCELLED','NO_RESULT'];
     const playerMatches = (Array.isArray(rows) ? rows : []).filter((row:any) => {
       const score = scoreByMatchId.get(String(row.id));
-      const innings = Array.isArray(score?.inningsScores) && score.inningsScores.length ? score.inningsScores : row.innings_scores;
-      const completedFromScore = isCompletedByProviderInnings(innings, score?.currentInnings ?? row.current_innings, row.format, row.result);
-      const status = completedFromScore ? 'COMPLETED' : String(row.status || '').toUpperCase();
+      const status = effectivePlayerMatchStatus(row, score);
       if (terminalStatuses.includes(status) || ['LIVE','INNINGS_BREAK'].includes(status)) return true;
       if (status !== 'SCHEDULED' || !row.match_date) return false;
       // Show every future fixture, not only the next 24 hours. Keep a short
