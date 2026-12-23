@@ -525,7 +525,7 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
         created_by: 'system:cricket-provider', updated_by: 'system:cricket-provider',
         updated_at: new Date().toISOString(),
       };
-      if (!providerMatch.team_a || !providerMatch.team_b || !providerMatch.match_date) return;
+      if (!providerMatch.team_a || !providerMatch.team_b) return;
       const insert = await fetch(url + '/rest/v1/cricket_matches?on_conflict=id', {
         method: 'POST',
         headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json',
