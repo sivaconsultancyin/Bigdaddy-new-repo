@@ -68,5 +68,6 @@ test('Cricket Admin uses the complete provider feed without manual fixture selec
 
 test('player refreshes the match catalog while live score updates remain WebSocket-driven', () => {
   assert.ok(playerUi.includes("message?.type !== 'cricket:live_scores'"));
-  assert.ok(playerUi.includes('previous.runs'));
+  assert.ok(!playerUi.includes('previous.runs'));
+  assert.ok(playerUi.includes('setMatches(Array.isArray(data.matches) ? data.matches : [])'));
 });
