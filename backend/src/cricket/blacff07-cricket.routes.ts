@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { UserRole } from '../../../shared/src/types';
@@ -17,6 +17,8 @@ const MAX_WEBHOOK_CLOCK_SKEW_SECONDS = 300;
  * authentication rather than player/admin JWT; the provider is a service.
  */
 blacff07CricketRouter.post('/webhook', async (req, res) => {
+  const requestId = String(req.get('x-request-id') || randomUUID());
+  console.info('[cricket-webhook] request received', { requestId, contentLength: req.get('content-length') || 'unknown' });
   const secret = String(process.env.CRICKET_BLACFF07_WEBHOOK_SECRET || '').trim();
   if (!secret) return res.status(503).json({ error: 'CRICKET_WEBHOOK_NOT_CONFIGURED' });
 
@@ -40,6 +42,8 @@ blacff07CricketRouter.post('/webhook', async (req, res) => {
   if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
     return res.status(401).json({ error: 'CRICKET_WEBHOOK_SIGNATURE_INVALID' });
   }
+
+  console.info('[cricket-webhook] signature verified', { requestId });
 
   const decoded = Buffer.from(encodedPayload, 'base64');
   if (decoded.toString('base64') !== encodedPayload) {
@@ -75,6 +79,8 @@ blacff07CricketRouter.post('/webhook', async (req, res) => {
     return res.status(422).json({ error: 'CRICKET_WEBHOOK_MATCH_INVALID' });
   }
 
+  console.info('[cricket-webhook] payload validated', { requestId, matchId: normalizedRow.external_match_id });
+
   try {
     const previousSnapshots = await getCricketLiveScoreSnapshot().catch(() => []);
     const previous = previousSnapshots.find((item: any) =>
@@ -82,16 +88,29 @@ blacff07CricketRouter.post('/webhook', async (req, res) => {
     const row = mergeProviderScorecardDetails(normalizedRow, previous);
     const result = await fanOutCricketLiveScores([row]);
     if (result.failures.length) {
+      console.error('[cricket-webhook] score fanout failed', { requestId, matchId: normalizedRow.external_match_id, failures: result.failures });
       return res.status(503).json({ error: 'CRICKET_WEBHOOK_FANOUT_FAILED', failures: result.failures });
     }
+    console.info('[cricket-webhook] database persistence completed', {
+      requestId,
+      matchId: row.external_match_id,
+      playerMatchesUpdated: result.playerMatchesUpdated,
+    });
+    console.info('[cricket-webhook] score fanout completed', {
+      requestId,
+      matchId: row.external_match_id,
+      uiClientsReached: result.uiClientsReached,
+      playerMatchesUpdated: result.playerMatchesUpdated,
+    });
     return res.status(202).json({
       accepted: true,
+      requestId,
       matchId: row.external_match_id,
       uiClientsReached: result.uiClientsReached,
       playerMatchesUpdated: result.playerMatchesUpdated,
     });
   } catch (error) {
-    console.error('[cricket-provider] signed webhook processing failed:', error instanceof Error ? error.message : String(error));
+    console.error('[cricket-webhook] processing failed', { requestId, matchId: normalizedRow.external_match_id, error: error instanceof Error ? error.message : String(error) });
     return res.status(503).json({ error: 'CRICKET_WEBHOOK_PROCESSING_FAILED' });
   }
 });
