@@ -117,3 +117,27 @@ test('full batting and bowling scorecard is retained in cache and on partial upd
     else process.env.REDIS_URL = previousRedisUrl;
   }
 });
+
+test('stale LIVE cache entries retain the score but downgrade status to UNKNOWN', async () => {
+  const previousRedisUrl = process.env.REDIS_URL;
+  delete process.env.REDIS_URL;
+  resetCricketLiveScoreCacheForTests();
+  try {
+    await setCricketLiveScoreSnapshot([{
+      matchId: 'stale-match',
+      status: 'LIVE',
+      runs: 144,
+      wickets: 3,
+      scoreText: '144/3',
+      updatedAt: new Date(Date.now() - 4 * 60 * 1000).toISOString(),
+    }]);
+    const snapshot = await getCricketLiveScoreSnapshot();
+    assert.equal(snapshot[0].status, 'UNKNOWN');
+    assert.equal(snapshot[0].runs, 144);
+    assert.equal(snapshot[0].scoreText, '144/3');
+  } finally {
+    resetCricketLiveScoreCacheForTests();
+    if (previousRedisUrl === undefined) delete process.env.REDIS_URL;
+    else process.env.REDIS_URL = previousRedisUrl;
+  }
+});

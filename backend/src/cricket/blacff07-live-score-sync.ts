@@ -163,7 +163,17 @@ export function normalizePlayerMatchInnings(value: unknown, fallback: unknown = 
   const supplied = Number(value);
   const backup = Number(fallback);
   const selected = Number.isInteger(supplied) && supplied >= 1 ? supplied : backup;
-  return Number.isInteger(selected) ? Math.max(1, Math.min(2, selected)) : 1;
+  // cricket_matches.current_innings supports all four Test innings.
+  return Number.isInteger(selected) ? Math.max(1, Math.min(4, selected)) : 1;
+}
+
+/** A failed provider envelope is not a score update and must never refresh score freshness. */
+export function isSuccessfulProviderScorePayload(payload: any): boolean {
+  if (!payload || typeof payload !== 'object') return false;
+  if (payload.success === false) return false;
+  if (payload.code !== undefined && Number(payload.code) !== 200) return false;
+  if (payload.success !== undefined && payload.success !== true) return false;
+  return true;
 }
 
 /** Keep full scorecard rows when the next compact live poll has fewer player rows. */
@@ -802,7 +812,13 @@ export async function syncBlacff07LiveScores(
   const previousSnapshots = await getCricketLiveScoreSnapshot().catch(() => []);
   const previousByMatchId = new Map<string, any>(previousSnapshots.map((snapshot: any) => [String(snapshot.matchId ?? snapshot.external_match_id ?? ''), snapshot] as [string, any]));
   const skipReasons: Record<string, number> = {};
-  for (const fixture of fixtures) {
+  // Bound provider fan-out: avoid serially waiting through retries for every
+  // live match, while keeping pressure on the free upstream API predictable.
+  const pendingFixtures = fixtures.slice();
+  const processFixture = async () => {
+    while (pendingFixtures.length) {
+    const fixture = pendingFixtures.shift();
+    if (!fixture) return;
     const id = textValue(fixture?.id, fixture?.match_id);
     if (!id || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) {
       const reason = 'missing_match_id';
@@ -819,8 +835,25 @@ export async function syncBlacff07LiveScores(
       // Each scheduler cycle calls exactly one endpoint for every live fixture.
       // The server alternates /live and /score on successive 3.5-second cycles.
       scorePayload = await requestBlacff07(scoreEndpoint, id);
-    } catch {
-      scorePayload = { success: false, data: { scorecard_available: false, scorecard_status: 'unavailable' } };
+    } catch (error) {
+      // Do not normalize a failed request into a LIVE row: doing so would merge
+      // the old score and incorrectly advance last_synced_at as if it were fresh.
+      console.warn('[cricket-provider] score lookup failed; retaining last known-good snapshot without refreshing it', {
+        matchId: id,
+        endpoint: scoreEndpoint,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      skipReasons['score_lookup_failed'] = (skipReasons['score_lookup_failed'] || 0) + 1;
+      continue;
+    }
+    if (!isSuccessfulProviderScorePayload(scorePayload)) {
+      console.warn('[cricket-provider] provider returned an unsuccessful score envelope; retaining last known-good snapshot', {
+        matchId: id,
+        endpoint: scoreEndpoint,
+        code: scorePayload?.code ?? null,
+      });
+      skipReasons['score_payload_unsuccessful'] = (skipReasons['score_payload_unsuccessful'] || 0) + 1;
+      continue;
     }
     const normalizedRow = normalizeBlacff07LiveScore(fixture, scorePayload);
     const row = normalizedRow
@@ -835,7 +868,9 @@ export async function syncBlacff07LiveScores(
       skipReasons[reason] = (skipReasons[reason] || 0) + 1;
       console.warn('[cricket-provider] live fixture skipped', { matchId: id || null, reason, title: title.slice(0, 160), teamCount: teams.length });
     }
-  }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(5, pendingFixtures.length) }, () => processFixture()));
   const uniqueById = new Map<string, Row>();
   for (const row of normalized) uniqueById.set(row.external_match_id, row);
   const uniqueRows = [...uniqueById.values()];

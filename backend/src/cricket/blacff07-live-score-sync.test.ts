@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cricketScoreEndpointForCycle, fanOutCricketLiveScores, hasProviderScoreEvidence, isProviderScorePersistenceStatus, mergeProviderScorecardDetails, normalizeBlacff07LiveScore, normalizePlayerMatchInnings } from './blacff07-live-score-sync';
+import { cricketScoreEndpointForCycle, fanOutCricketLiveScores, hasProviderScoreEvidence, isProviderScorePersistenceStatus, isSuccessfulProviderScorePayload, mergeProviderScorecardDetails, normalizeBlacff07LiveScore, normalizePlayerMatchInnings } from './blacff07-live-score-sync';
 
 test('normalizes an available live score without changing team identity', () => {
   const result = normalizeBlacff07LiveScore({
@@ -303,12 +303,22 @@ test('provider score persistence skips scheduled and unknown fixture-only states
   assert.equal(isProviderScorePersistenceStatus('INNINGS_BREAK'), false);
 });
 
-test('player match current innings is always clamped to the database range 1..2', () => {
+test('player match current innings preserves all four Test innings supported by the database', () => {
   assert.equal(normalizePlayerMatchInnings(1, 2), 1);
   assert.equal(normalizePlayerMatchInnings(2, 1), 2);
-  assert.equal(normalizePlayerMatchInnings(3, 1), 2);
+  assert.equal(normalizePlayerMatchInnings(3, 1), 3);
+  assert.equal(normalizePlayerMatchInnings(4, 1), 4);
+  assert.equal(normalizePlayerMatchInnings(5, 1), 4);
   assert.equal(normalizePlayerMatchInnings(0, 2), 2);
   assert.equal(normalizePlayerMatchInnings(null, 0), 1);
+});
+
+test('failed provider envelopes are not accepted as score updates', () => {
+  assert.equal(isSuccessfulProviderScorePayload({ success: false, code: 503 }), false);
+  assert.equal(isSuccessfulProviderScorePayload({ success: true, code: 200, data: {} }), true);
+  assert.equal(isSuccessfulProviderScorePayload({ code: 404, data: {} }), false);
+  assert.equal(isSuccessfulProviderScorePayload({ data: {} }), true);
+  assert.equal(isSuccessfulProviderScorePayload(null), false);
 });
 
 test('retains provider win probability and ball-by-ball graph payload for persistence', () => {
