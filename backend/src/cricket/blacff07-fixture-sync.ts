@@ -183,7 +183,7 @@ async function saveCanonicalCompletedProviderMatches(): Promise<number> {
       result: score.result || null,
       updated_at: score.last_synced_at || new Date().toISOString(),
     };
-  }).filter((row): row is AnyRecord => Boolean(row));
+  }).filter(Boolean) as AnyRecord[];
   if (!rows.length) return 0;
   const ids = rows.map(row => String(row.id));
   const lookup = await fetch(url + '/rest/v1/cricket_matches?select=id,status&id=in.(' + ids.map(encodeURIComponent).join(',') + ')', {
@@ -280,7 +280,7 @@ async function reconcileProviderFixtures(activeKeys: string[]): Promise<number> 
   return stale.length;
 }
 
-export async function syncBlacff07Fixtures(): Promise<{ fetched: number; saved: number; skipped: number; pages: number; removed: number; skipReasons: Record<string, number>; skipSamples: Array<Record<string, unknown>> }> {
+export async function syncBlacff07Fixtures(): Promise<{ fetched: number; saved: number; canonicalMatchesSaved: number; canonicalCompletedMatchesSaved: number; skipped: number; pages: number; removed: number; skipReasons: Record<string, number>; skipSamples: Array<Record<string, unknown>> }> {
   if (!getBlacff07Config().enabled) throw new Error('CRICKET_BLACFF07_PROVIDER_DISABLED');
   const first = await requestBlacff07('upcoming-matches', undefined, { query: { page: '1', per_page: '50' } }) as AnyRecord;
   const pagination = first?.data?.pagination ?? first?.pagination;
