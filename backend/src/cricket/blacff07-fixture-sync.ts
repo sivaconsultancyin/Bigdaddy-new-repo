@@ -77,9 +77,9 @@ export function normalizeBlacff07Fixture(row: AnyRecord): AnyRecord | null {
   // Prefer explicit limited-overs evidence in the fixture title when the provider
   // mislabels a T20I as TEST. Otherwise preserve the Provider's original format.
   if (!rawFormat && !/\bT20I?\b|\bODI\b|\bTEST\b/i.test(formatEvidence)) return null;
-  const format = /\bT20I?\b|TWENTY20|BIG\s+BASH|SUPER\s+SMASH/i.test(formatEvidence) ? 'T20'
-    : /\bODI\b|LIST[\s_-]?A|ONE[\s_-]?DAY/i.test(formatEvidence) ? 'ODI'
-    : /\bTEST\b|FIRST[\s_-]?CLASS|FOUR[\s_-]?DAY|MULTI[\s_-]?DAY|RED[\s_-]?BALL/i.test(formatEvidence) ? 'TEST'
+  const titleFormatEvidence = title + ' ' + String(row.tournament ?? row.series_name ?? row.competition ?? row.event_name ?? '');
+  const providerTestMislabel = rawFormat === 'TEST' && /\bT20I\b|\bODI\b/i.test(titleFormatEvidence);
+  const format = providerTestMislabel ? (/\bT20I\b/i.test(titleFormatEvidence) ? 'T20' : 'ODI')
     : rawFormat.includes('LEAGUE') || rawFormat.includes('DOMESTIC') ? 'LEAGUE'
     : rawFormat.replace(/[^A-Z0-9_]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
   const providerStatus = normalizeProviderMatchStatus(row.status);
