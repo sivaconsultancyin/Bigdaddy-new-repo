@@ -452,3 +452,21 @@ test('actionable missing, mismatched, or database-only rows trigger reconciliati
   assert.equal(shouldRequestProviderSync({ missing: 0, mismatched: 1, databaseOnly: 0 }), true);
   assert.equal(shouldRequestProviderSync({ missing: 0, mismatched: 0, databaseOnly: 1 }), true);
 });
+
+
+test('prefers canonical Cricket API environment variables and keeps legacy Render keys compatible', async () => {
+  const { getBlacff07Config } = await import('./blacff07-cricket-provider');
+  const canonical = getBlacff07Config({
+    CRICKET_API_BASE_URL: 'https://bigdaddy-cricket-api.onrender.com',
+    CRICKET_API_PROVIDER_ENABLED: 'true',
+    CRICKET_BLACFF07_API_BASE_URL: 'https://legacy.example.com',
+    CRICKET_BLACFF07_PROVIDER_ENABLED: 'false',
+  } as NodeJS.ProcessEnv);
+  assert.deepEqual(canonical, { enabled: true, baseUrl: 'https://bigdaddy-cricket-api.onrender.com' });
+
+  const legacy = getBlacff07Config({
+    CRICKET_BLACFF07_API_BASE_URL: 'https://bigdaddy-cricket-api.onrender.com',
+    CRICKET_BLACFF07_PROVIDER_ENABLED: 'true',
+  } as NodeJS.ProcessEnv);
+  assert.deepEqual(legacy, { enabled: true, baseUrl: 'https://bigdaddy-cricket-api.onrender.com' });
+});
