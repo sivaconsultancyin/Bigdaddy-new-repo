@@ -250,9 +250,10 @@ cricketRouter.get('/provider-live-scores', authenticateJWT, requireRole(UserRole
 cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (_req, res) => {
   try {
     const today = indiaDateKey();
-    const [fixtures, liveRows, existingRows] = await Promise.all([
+    const [fixtures, liveRows, completedRows, existingRows] = await Promise.all([
       supabaseRequest<any[]>('GET', `cricket_fixtures?select=fixture_key,tournament,category,format,team_a,team_b,match_date,start_time,venue,status&source_name=eq.blacff07%2Fcricket-api&match_date=gte.${today}&status=eq.SCHEDULED&order=match_date.asc,start_time.asc&limit=1000`),
       supabaseRequest<any[]>('GET', 'cricket_provider_live_scores?select=external_match_id,tournament,format,team_a,team_b,match_date,venue,status,score_text,overs,batting_team,bowling_team,runs,wickets,legal_balls,current_innings,target,last_synced_at&status=in.(LIVE,IN_PROGRESS,INNINGS_BREAK,UNKNOWN)&order=last_synced_at.desc&limit=200'),
+      supabaseRequest<any[]>('GET', 'cricket_provider_live_scores?select=external_match_id,tournament,format,team_a,team_b,match_date,venue,status,score_text,overs,batting_team,bowling_team,runs,wickets,legal_balls,current_innings,target,last_synced_at&status=eq.COMPLETED&order=last_synced_at.desc&limit=500'),
       supabaseRequest<any[]>('GET', 'cricket_matches?select=id&limit=1000'),
     ]);
     const createdIds = new Set((existingRows || []).map((row:any) => String(row.id)));
@@ -286,6 +287,21 @@ cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, Us
         teamA:live.team_a, teamB:live.team_b, venue:live.venue || 'To be confirmed',
         matchDate:live.match_date || '', startTime:null, updatedAt:live.last_synced_at || null, status:'LIVE', scoreText:live.score_text || null,
         overs:live.overs || null, battingTeam:live.batting_team || null, created:createdIds.has(id), matchId:createdIds.has(id)?id:null,
+        oversLimit:format==='ODI'?50:/^(T20|LEAGUE)$/.test(format)?20:null,
+      });
+    }
+    for (const completed of completedRows || []) {
+      const key = `blacff07-${completed.external_match_id}`;
+      const format = cricketFeedFormat(completed.format, completed.tournament);
+      if (!key || !format) continue;
+      const id = String(completed.external_match_id);
+      output.set(key, {
+        fixtureKey:key, tournament:completed.tournament || 'Cricket', format,
+        matchCategory:'INTERNATIONAL', teamA:completed.team_a, teamB:completed.team_b,
+        venue:completed.venue || 'To be confirmed', matchDate:completed.match_date || '', startTime:null,
+        updatedAt:completed.last_synced_at || null, status:'COMPLETED', scoreText:completed.score_text || null,
+        overs:completed.overs || null, battingTeam:completed.batting_team || null,
+        created:createdIds.has(id), matchId:createdIds.has(id)?id:null,
         oversLimit:format==='ODI'?50:/^(T20|LEAGUE)$/.test(format)?20:null,
       });
     }
@@ -524,7 +540,10 @@ export async function syncCricketProviderLiveMatches(): Promise<void> {
 cricketRouter.get('/matches', async (_req, res) => {
   try {
     // Provider publication runs on backend timers; player reads are read-only.
-    const rows = await supabaseRequest<any[]>('GET', 'cricket_matches?select=*&source_name=eq.blacff07%2Fcricket-api&order=match_date.asc,start_time.asc&limit=1000');
+    const [rows, providerCompletedRows] = await Promise.all([
+      supabaseRequest<any[]>('GET', 'cricket_matches?select=*&source_name=eq.blacff07%2Fcricket-api&order=match_date.asc,start_time.asc&limit=1000'),
+      supabaseRequest<any[]>('GET', 'cricket_provider_live_scores?select=external_match_id,tournament,format,team_a,team_b,match_date,venue,status,score_text,runs,wickets,overs,legal_balls,run_rate,target,current_innings,batting_team,bowling_team,innings_scores,result,last_synced_at&status=eq.COMPLETED&order=last_synced_at.desc&limit=500'),
+    ]);
     const now = Date.now();
     const cachedScores = await getCricketLiveScoreSnapshot();
     const scoreByMatchId = new Map((cachedScores || []).map(score => [String(score.matchId), score]));
@@ -539,7 +558,27 @@ cricketRouter.get('/matches', async (_req, res) => {
       const startsAt = scheduledFixtureStartAt(row);
       return startsAt !== null && isScheduledFixtureVisibleDuringStartGrace(row, now);
     });
-    return res.json({ matches: visible.map((row:any) => publicMatch(row, scoreByMatchId.get(String(row.id)))), playerWindowHours: 24 });
+    const playerMatches = visible.map((row:any) => publicMatch(row, scoreByMatchId.get(String(row.id))));
+    const knownIds = new Set(playerMatches.map((match:any) => String(match.id)));
+    for (const completed of providerCompletedRows || []) {
+      const id = String(completed.external_match_id || '');
+      if (!id || knownIds.has(id) || !completed.team_a || !completed.team_b) continue;
+      const format = cricketFeedFormat(completed.format, completed.tournament);
+      if (!format) continue;
+      playerMatches.push(publicMatch({
+        id, source_name:'blacff07/cricket-api', tournament:completed.tournament || 'Cricket',
+        format, match_category:'INTERNATIONAL', team_a:completed.team_a, team_b:completed.team_b,
+        venue:completed.venue, match_date:completed.match_date, start_time:null,
+        overs_limit:format==='ODI'?50:/^(T20|LEAGUE)$/.test(format)?20:null,
+        status:'COMPLETED', current_innings:completed.current_innings, runs:completed.runs,
+        wickets:completed.wickets, legal_balls:completed.legal_balls, target:completed.target,
+        batting_team:completed.batting_team, bowling_team:completed.bowling_team,
+        innings_scores:Array.isArray(completed.innings_scores)?completed.innings_scores:[],
+        result:completed.result, updated_at:completed.last_synced_at,
+      }));
+      knownIds.add(id);
+    }
+    return res.json({ matches: playerMatches, playerWindowHours: 24 });
   } catch (error: any) {
     return res.status(503).json({ error: error.message || 'CRICKET_SCORES_UNAVAILABLE' });
   }

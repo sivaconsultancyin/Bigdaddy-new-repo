@@ -11,6 +11,7 @@ test('moves provider live matches out of Upcoming and into Live', () => {
   ]);
   assert.deepEqual(result.upcoming.map(item => item.fixtureKey), ['upcoming-1']);
   assert.deepEqual(result.live.map(item => item.fixtureKey), ['live-1', 'innings-break-1']);
+  assert.deepEqual(result.completed.map(item => item.fixtureKey), ['completed-1']);
 });
 
 test('normalizes status casing and separators without treating terminal states as upcoming', () => {
@@ -18,7 +19,10 @@ test('normalizes status casing and separators without treating terminal states a
     { fixtureKey: 'live-2', status: 'in progress' },
     { fixtureKey: 'cancelled-1', status: 'CANCELLED' },
     { fixtureKey: 'abandoned-1', status: 'ABANDONED' },
+    { fixtureKey: 'finished-1', status: 'finished' },
+    { fixtureKey: 'no-result-1', status: 'NO_RESULT' },
   ]);
   assert.deepEqual(result.upcoming, []);
   assert.deepEqual(result.live.map(item => item.fixtureKey), ['live-2']);
+  assert.deepEqual(result.completed.map(item => item.fixtureKey), ['finished-1']);
 });
