@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cricketScoreEndpointForCycle, fanOutCricketLiveScores, hasProviderScoreEvidence, isProviderScorePersistenceStatus, isSuccessfulProviderScorePayload, mergeProviderScorecardDetails, normalizeBlacff07LiveScore, normalizePlayerMatchInnings, providerCanonicalMatchMetadata } from './blacff07-live-score-sync';
+import { cricketScoreEndpointForCycle, fanOutCricketLiveScores, hasProviderScoreEvidence, isProviderScorePersistenceStatus, isSuccessfulProviderScorePayload, mergeProviderScorecardDetails, normalizeBlacff07LiveScore, normalizePlayerMatchInnings, providerCanonicalMatchMetadata, shouldRequestProviderSync } from './blacff07-live-score-sync';
 
 test('normalizes an available live score without changing team identity', () => {
   const result = normalizeBlacff07LiveScore({
@@ -440,4 +440,15 @@ test('corrects a Provider TEST format when the match title explicitly says T20I'
   assert.ok(result);
   assert.equal(result.format, 'T20');
   assert.equal(result.raw_payload.predictions.match_format, 'T20');
+});
+
+
+test('stale-only reconciliation does not trigger a provider-wide sync', () => {
+  assert.equal(shouldRequestProviderSync({ missing: 0, mismatched: 0, databaseOnly: 0 }), false);
+});
+
+test('actionable missing, mismatched, or database-only rows trigger reconciliation sync', () => {
+  assert.equal(shouldRequestProviderSync({ missing: 1, mismatched: 0, databaseOnly: 0 }), true);
+  assert.equal(shouldRequestProviderSync({ missing: 0, mismatched: 1, databaseOnly: 0 }), true);
+  assert.equal(shouldRequestProviderSync({ missing: 0, mismatched: 0, databaseOnly: 1 }), true);
 });
