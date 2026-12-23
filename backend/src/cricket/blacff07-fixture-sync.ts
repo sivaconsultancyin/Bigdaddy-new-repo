@@ -88,6 +88,132 @@ export function normalizeBlacff07Fixture(row: AnyRecord): AnyRecord | null {
   };
 }
 
+export function toCanonicalPlayerMatch(fixture: AnyRecord): AnyRecord | null {
+  const id = String(fixture.fixture_key || '').startsWith('blacff07-')
+    ? String(fixture.fixture_key).slice('blacff07-'.length) : '';
+  if (!id || !fixture.team_a || !fixture.team_b || !fixture.format) return null;
+  const rawFormat = String(fixture.format).toUpperCase();
+  const format = /TEST|FIRST_CLASS|FOUR_DAY/.test(rawFormat) ? 'TEST'
+    : /ODI|LIST_A|ONE_DAY/.test(rawFormat) ? 'ODI'
+    : /T20|TWENTY20/.test(rawFormat) ? 'T20'
+    : /LEAGUE|DOMESTIC/.test(rawFormat) ? 'LEAGUE'
+    : rawFormat.replace(/[^A-Z0-9_]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
+  const rawStatus = String(fixture.status || 'SCHEDULED').toUpperCase();
+  const status = ['LIVE','IN_PROGRESS'].includes(rawStatus) ? 'LIVE'
+    : ['INNINGS_BREAK'].includes(rawStatus) ? 'INNINGS_BREAK'
+    : ['COMPLETED','COMPLETE','FINISHED','RESULT','NO_RESULT'].includes(rawStatus) ? 'COMPLETED'
+    : ['ABANDONED','CANCELLED','CANCELED'].includes(rawStatus) ? 'ABANDONED' : 'SCHEDULED';
+  if (status === 'SCHEDULED' && !fixture.match_date) return null;
+  return {
+    id, source_name: 'blacff07/cricket-api', external_match_id: id,
+    tournament: String(fixture.tournament || 'Cricket'), format,
+    team_a: fixture.team_a, team_b: fixture.team_b, status,
+    match_date: fixture.match_date || null, start_time: fixture.start_time || null,
+    time_zone: fixture.time_zone || 'Asia/Kolkata', venue: fixture.venue || 'To be confirmed',
+    overs_limit: format === 'ODI' ? 50 : format === 'T20' || format === 'LEAGUE' ? 20 : 0,
+    match_category: ['DOMESTIC','LEAGUE'].includes(String(fixture.category || '').toUpperCase()) ? 'DOMESTIC' : 'INTERNATIONAL',
+    current_innings: 1, runs: 0, wickets: 0, legal_balls: 0, extras: 0,
+    created_by: 'system:cricket-provider', updated_by: 'system:cricket-provider',
+    updated_at: new Date().toISOString(),
+  };
+}
+
+async function saveCanonicalPlayerMatches(fixtures: AnyRecord[]): Promise<number> {
+  const config = parseSupabaseHttpsConfig();
+  if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
+  const { url, apiKey } = config.credentials;
+  const normalized = fixtures.map(toCanonicalPlayerMatch).filter((row): row is AnyRecord => Boolean(row));
+  if (!normalized.length) return 0;
+  const ids = normalized.map(row => String(row.id));
+  const lookup = await fetch(url + '/rest/v1/cricket_matches?select=id,status,source_name&id=in.(' + ids.map(encodeURIComponent).join(',') + ')', {
+    headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, Accept: 'application/json' },
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!lookup.ok) throw new Error('CRICKET_CANONICAL_MATCH_LOOKUP_HTTP_' + lookup.status);
+  const existing = await lookup.json() as AnyRecord[];
+  const existingById = new Map<string, { status: string; sourceName: string }>((existing || []).map(row => [String(row.id), { status: String(row.status || '').toUpperCase(), sourceName: String(row.source_name || '') }] as [string, { status: string; sourceName: string }]));
+  // Fixture refreshes may update schedule metadata but must never downgrade a
+  // live or terminal match back to SCHEDULED or erase its score.
+  const safeRows = normalized.filter(row => {
+    const existing = existingById.get(String(row.id));
+    return !existing || (existing.sourceName === 'blacff07/cricket-api' && existing.status === 'SCHEDULED');
+  });
+  for (let i = 0; i < safeRows.length; i += 100) {
+    const response = await fetch(url + '/rest/v1/cricket_matches?on_conflict=id', {
+      method: 'POST',
+      headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=minimal', Accept: 'application/json' },
+      body: JSON.stringify(safeRows.slice(i, i + 100)),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) {
+      const detail = (await response.text().catch(() => '')).slice(0, 1000);
+      throw new Error('CRICKET_CANONICAL_MATCH_UPSERT_HTTP_' + response.status + (detail ? ':' + detail : ''));
+    }
+  }
+  return safeRows.length;
+}
+
+async function saveCanonicalCompletedProviderMatches(): Promise<number> {
+  const config = parseSupabaseHttpsConfig();
+  if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
+  const { url, apiKey } = config.credentials;
+  const response = await fetch(url + '/rest/v1/cricket_provider_live_scores?select=external_match_id,tournament,format,team_a,team_b,match_date,venue,status,runs,wickets,legal_balls,target,current_innings,batting_team,bowling_team,innings_scores,result,last_synced_at&status=in.(COMPLETED,COMPLETE,FINISHED,RESULT,ABANDONED,CANCELLED,CANCELED,NO_RESULT)&order=last_synced_at.desc&limit=2000', {
+    headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, Accept: 'application/json' },
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw new Error('CRICKET_CANONICAL_COMPLETED_READ_HTTP_' + response.status);
+  const scores = await response.json() as AnyRecord[];
+  const rows = (scores || []).map(score => {
+    const id = String(score.external_match_id || '');
+    const base = toCanonicalPlayerMatch({
+      fixture_key: 'blacff07-' + id, tournament: score.tournament, format: score.format,
+      team_a: score.team_a, team_b: score.team_b, match_date: score.match_date,
+      venue: score.venue, status: score.status, category: 'INTERNATIONAL',
+    });
+    if (!base) return null;
+    return {
+      ...base, status: ['ABANDONED','CANCELLED','CANCELED'].includes(String(score.status).toUpperCase()) ? 'ABANDONED' : 'COMPLETED',
+      current_innings: Math.max(1, Math.min(4, Number(score.current_innings) || 1)),
+      runs: Number.isInteger(score.runs) ? score.runs : 0,
+      wickets: Number.isInteger(score.wickets) ? score.wickets : 0,
+      legal_balls: Number.isInteger(score.legal_balls) ? score.legal_balls : 0,
+      target: score.target ?? null, batting_team: score.batting_team || null,
+      bowling_team: score.bowling_team || null,
+      innings_scores: Array.isArray(score.innings_scores) ? score.innings_scores : [],
+      result: score.result || null,
+      updated_at: score.last_synced_at || new Date().toISOString(),
+    };
+  }).filter(Boolean) as AnyRecord[];
+  if (!rows.length) return 0;
+  const ids = rows.map(row => String(row.id));
+  const lookup = await fetch(url + '/rest/v1/cricket_matches?select=id,status,source_name&id=in.(' + ids.map(encodeURIComponent).join(',') + ')', {
+    headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, Accept: 'application/json' },
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!lookup.ok) throw new Error('CRICKET_CANONICAL_COMPLETED_LOOKUP_HTTP_' + lookup.status);
+  const existing = await lookup.json() as AnyRecord[];
+  const statusById = new Map<string, { status: string; sourceName: string }>((existing || []).map(row => [String(row.id), { status: String(row.status || '').toUpperCase(), sourceName: String(row.source_name || '') }] as [string, { status: string; sourceName: string }]));
+  const safeRows = rows.filter(row => {
+    const existing = statusById.get(String(row.id));
+    return !existing || (existing.sourceName === 'blacff07/cricket-api' && ['SCHEDULED','LIVE','INNINGS_BREAK'].includes(existing.status));
+  });
+  for (let i = 0; i < safeRows.length; i += 100) {
+    const upsert = await fetch(url + '/rest/v1/cricket_matches?on_conflict=id', {
+      method: 'POST',
+      headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=minimal', Accept: 'application/json' },
+      body: JSON.stringify(safeRows.slice(i, i + 100)),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!upsert.ok) {
+      const detail = (await upsert.text().catch(() => '')).slice(0, 1000);
+      throw new Error('CRICKET_CANONICAL_COMPLETED_UPSERT_HTTP_' + upsert.status + (detail ? ':' + detail : ''));
+    }
+  }
+  return safeRows.length;
+}
+
 async function saveFixtures(rows: AnyRecord[]): Promise<void> {
   const config = parseSupabaseHttpsConfig();
   if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
@@ -155,7 +281,7 @@ async function reconcileProviderFixtures(activeKeys: string[]): Promise<number> 
   return stale.length;
 }
 
-export async function syncBlacff07Fixtures(): Promise<{ fetched: number; saved: number; skipped: number; pages: number; removed: number; skipReasons: Record<string, number>; skipSamples: Array<Record<string, unknown>> }> {
+export async function syncBlacff07Fixtures(): Promise<{ fetched: number; saved: number; canonicalMatchesSaved: number; canonicalCompletedMatchesSaved: number; skipped: number; pages: number; removed: number; skipReasons: Record<string, number>; skipSamples: Array<Record<string, unknown>> }> {
   if (!getBlacff07Config().enabled) throw new Error('CRICKET_BLACFF07_PROVIDER_DISABLED');
   const first = await requestBlacff07('upcoming-matches', undefined, { query: { page: '1', per_page: '50' } }) as AnyRecord;
   const pagination = first?.data?.pagination ?? first?.pagination;
@@ -197,6 +323,8 @@ export async function syncBlacff07Fixtures(): Promise<{ fetched: number; saved: 
     }
   }
   for (let i = 0; i < normalized.length; i += 100) await saveFixtures(normalized.slice(i, i + 100));
+  const canonicalMatchesSaved = await saveCanonicalPlayerMatches(normalized);
+  const canonicalCompletedMatchesSaved = await saveCanonicalCompletedProviderMatches();
   const removed = await reconcileProviderFixtures(normalized.map(row => String(row.fixture_key)));
-  return { fetched: all.length, saved: normalized.length, skipped: all.length - normalized.length, pages, removed, skipReasons, skipSamples };
+  return { fetched: all.length, saved: normalized.length, canonicalMatchesSaved, canonicalCompletedMatchesSaved, skipped: all.length - normalized.length, pages, removed, skipReasons, skipSamples };
 }

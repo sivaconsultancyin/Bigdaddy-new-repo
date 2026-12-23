@@ -485,17 +485,26 @@ function mergeInningsScores(previous: unknown, incoming: unknown, currentInnings
   return [...merged.values()].sort((a, b) => Number(a.innings_number) - Number(b.innings_number));
 }
 
+function canonicalProviderMatchFormat(value: unknown): string {
+  const raw = String(value || 'UNKNOWN').toUpperCase().replace(/\s+/g, '_');
+  if (/TEST|FIRST_CLASS|FOUR_DAY/.test(raw)) return 'TEST';
+  if (/ODI|LIST_A|ONE_DAY/.test(raw)) return 'ODI';
+  if (/T20|TWENTY20/.test(raw)) return 'T20';
+  if (/LEAGUE|DOMESTIC/.test(raw)) return 'LEAGUE';
+  return raw.replace(/[^A-Z0-9_]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 40) || 'UNKNOWN';
+}
+
 async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
   const config = parseSupabaseHttpsConfig();
   if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
   const { url, apiKey } = config.credentials;
-  const updates = rows.filter(row => ['LIVE', 'COMPLETED', 'CANCELLED'].includes(String(row.status).toUpperCase()));
+  const updates = rows.filter(row => ['LIVE', 'INNINGS_BREAK', 'COMPLETED', 'CANCELLED', 'CANCELED', 'ABANDONED'].includes(String(row.status).toUpperCase()));
   let updatedCount = 0;
   await Promise.all(updates.map(async row => {
-    // Only provider-selected matches are visible to players; never create a player match implicitly.
+    // Persist provider matches into the canonical player feed; never mutate manually created admin matches.
     const matchId = String(row.external_match_id);
     const lookup = await fetch(
-      url + '/rest/v1/cricket_matches?select=status,runs,wickets,legal_balls,current_innings,target,batting_team,bowling_team,innings_scores&id=eq.' + encodeURIComponent(matchId) + '&limit=1',
+      url + '/rest/v1/cricket_matches?select=id,source_name,status,runs,wickets,legal_balls,current_innings,target,batting_team,bowling_team,innings_scores&id=eq.' + encodeURIComponent(matchId) + '&limit=1',
       { headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey }, signal: AbortSignal.timeout(10000) },
     );
     if (!lookup.ok) {
@@ -503,8 +512,47 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
       throw new Error('CRICKET_PLAYER_MATCH_INNINGS_LOOKUP_HTTP_' + lookup.status + (detail ? ':' + detail : ''));
     }
     const existingRows = await lookup.json() as Row[];
-    if (!Array.isArray(existingRows) || !existingRows[0]) return;
+    if (!Array.isArray(existingRows) || !existingRows[0]) {
+      const format = canonicalProviderMatchFormat(row.format);
+      const status = ['IN_PROGRESS','LIVE'].includes(String(row.status).toUpperCase()) ? 'LIVE'
+        : String(row.status).toUpperCase() === 'INNINGS_BREAK' ? 'INNINGS_BREAK'
+        : ['COMPLETED','FINISHED','RESULT','NO_RESULT'].includes(String(row.status).toUpperCase()) ? 'COMPLETED'
+        : ['ABANDONED','CANCELLED','CANCELED'].includes(String(row.status).toUpperCase()) ? 'ABANDONED' : 'SCHEDULED';
+      const providerMatch: Row = {
+        id: matchId, source_name: SOURCE_NAME, external_match_id: matchId,
+        tournament: row.tournament || 'Cricket', format,
+        team_a: row.team_a, team_b: row.team_b, status,
+        match_date: row.match_date || null, start_time: row.start_time || null,
+        time_zone: row.time_zone || 'Asia/Kolkata', venue: row.venue || '',
+        overs_limit: format === 'ODI' ? 50 : format === 'T20' || format === 'LEAGUE' ? 20 : 0,
+        match_category: 'INTERNATIONAL', current_innings: normalizePlayerMatchInnings(row.current_innings, 1),
+        runs: Number.isInteger(row.runs) ? row.runs : 0,
+        wickets: Number.isInteger(row.wickets) ? row.wickets : 0,
+        legal_balls: Number.isInteger(row.legal_balls) ? row.legal_balls : 0,
+        extras: 0, target: row.target ?? null,
+        batting_team: row.batting_team || null, bowling_team: row.bowling_team || null,
+        innings_scores: Array.isArray(row.innings_scores) ? row.innings_scores : [],
+        created_by: 'system:cricket-provider', updated_by: 'system:cricket-provider',
+        updated_at: new Date().toISOString(),
+      };
+      if (!providerMatch.team_a || !providerMatch.team_b) return;
+      const insert = await fetch(url + '/rest/v1/cricket_matches?on_conflict=id', {
+        method: 'POST',
+        headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify(providerMatch),
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!insert.ok) {
+        const detail = (await insert.text().catch(() => '')).slice(0, 800);
+        throw new Error('CRICKET_PLAYER_MATCH_CREATE_HTTP_' + insert.status + (detail ? ':' + detail : ''));
+      }
+      updatedCount += 1;
+      return;
+    }
     const current = existingRows[0];
+    // Provider sync must not overwrite a manually-created Cricket Admin match.
+    if (String(current.source_name || '') !== SOURCE_NAME) return;
     // A delayed /live response must not resurrect a match already completed or abandoned.
     if (shouldIgnoreStaleProviderMatchUpdate(current.status, row.status)) return;
     const effectiveStatus = preserveTerminalProviderMatchStatus(current.status, row.status);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { normalizeBlacff07Fixture, staleBlacff07FixtureKeys } from './blacff07-fixture-sync';
+import { normalizeBlacff07Fixture, staleBlacff07FixtureKeys, toCanonicalPlayerMatch } from './blacff07-fixture-sync';
 
 test('normalizes valid ODI and preserves women team names', () => {
   const fixture = normalizeBlacff07Fixture({
@@ -119,4 +119,46 @@ test('keeps missing provider time and venue unknown instead of fabricating value
   assert.ok(fixture);
   assert.equal(fixture.start_time, null);
   assert.equal(fixture.venue, 'To be confirmed');
+});
+
+test('maps scheduled provider fixture into canonical cricket_matches row', () => {
+  const fixture = normalizeBlacff07Fixture({
+    id: 167467, match_date: '2026-12-24', match_format: 'T20I',
+    teams: ['Sydney Thunder', 'Sydney Sixers'], title: 'Sydney Thunder vs Sydney Sixers',
+    status: 'Upcoming', start_time: '7:30 PM IST',
+  });
+  assert.ok(fixture);
+  const row = toCanonicalPlayerMatch(fixture);
+  assert.ok(row);
+  assert.equal(row.id, '167467');
+  assert.equal(row.external_match_id, '167467');
+  assert.equal(row.source_name, 'blacff07/cricket-api');
+  assert.equal(row.format, 'T20');
+  assert.equal(row.status, 'SCHEDULED');
+  assert.equal(row.overs_limit, 20);
+  assert.equal(row.team_a, 'Sydney Thunder');
+  assert.equal(row.team_b, 'Sydney Sixers');
+  assert.equal(row.created_by, 'system:cricket-provider');
+});
+
+test('canonical fixture mapping preserves terminal states and provider formats', () => {
+  const base = {
+    fixture_key: 'blacff07-148030', tournament: 'Test Series', format: 'TEST',
+    team_a: 'England', team_b: 'South Africa', match_date: '2026-12-24',
+    category: 'INTERNATIONAL', venue: 'Ground', time_zone: 'Asia/Kolkata',
+  };
+  assert.equal(toCanonicalPlayerMatch({ ...base, status: 'COMPLETED' })?.status, 'COMPLETED');
+  assert.equal(toCanonicalPlayerMatch({ ...base, status: 'ABANDONED' })?.status, 'ABANDONED');
+  assert.equal(toCanonicalPlayerMatch({ ...base, status: 'LIVE' })?.status, 'LIVE');
+  assert.equal(toCanonicalPlayerMatch({ ...base, format: 'HUNDRED_BALL', status: 'SCHEDULED' })?.overs_limit, 0);
+});
+
+test('allows live and completed canonical provider matches when provider omits match date', () => {
+  const base = {
+    fixture_key: 'blacff07-179280', tournament: 'Live Series', format: 'T20',
+    team_a: 'Team A', team_b: 'Team B', match_date: null,
+  };
+  assert.equal(toCanonicalPlayerMatch({ ...base, status: 'LIVE' })?.match_date, null);
+  assert.equal(toCanonicalPlayerMatch({ ...base, status: 'COMPLETED' })?.status, 'COMPLETED');
+  assert.equal(toCanonicalPlayerMatch({ ...base, status: 'SCHEDULED' }), null);
 });
