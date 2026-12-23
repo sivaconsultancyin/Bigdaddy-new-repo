@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { normalizeBlacff07Fixture, staleBlacff07FixtureKeys, toCanonicalPlayerMatch } from './blacff07-fixture-sync';
+import { isTestCricketMatch, normalizeBlacff07Fixture, staleBlacff07FixtureKeys, toCanonicalPlayerMatch } from './blacff07-fixture-sync';
 
 test('normalizes valid ODI and preserves women team names', () => {
   const fixture = normalizeBlacff07Fixture({
@@ -25,9 +25,13 @@ test('maps provider Preview and Upcoming Match labels to SCHEDULED', () => {
   assert.equal(normalizeBlacff07Fixture({ ...base, status: 'Complete' })?.status, 'COMPLETED');
 });
 
-test('imports Test matches and still rejects missing dates or unresolved teams', () => {
+test('recognizes Test formats for exclusion while retaining strict fixture validation', () => {
   const base = { id: 1, match_date: '2026-12-19', teams: ['India', 'Sri Lanka'], status: 'Upcoming' };
   assert.equal(normalizeBlacff07Fixture({ ...base, match_format: 'TEST' })?.format, 'TEST');
+  assert.equal(isTestCricketMatch('TEST'), true);
+  assert.equal(isTestCricketMatch('First-Class'), true);
+  assert.equal(isTestCricketMatch('Four-Day'), true);
+  assert.equal(isTestCricketMatch('T20I', 'Big Bash League'), false);
   assert.equal(normalizeBlacff07Fixture({ ...base, match_format: 'ODI', match_date: null }), null);
   assert.equal(normalizeBlacff07Fixture({ ...base, match_format: 'ODI', teams: ['TBC', 'TBC'] }), null);
 });
@@ -161,4 +165,19 @@ test('allows live and completed canonical provider matches when provider omits m
   assert.equal(toCanonicalPlayerMatch({ ...base, status: 'LIVE' })?.match_date, null);
   assert.equal(toCanonicalPlayerMatch({ ...base, status: 'COMPLETED' })?.status, 'COMPLETED');
   assert.equal(toCanonicalPlayerMatch({ ...base, status: 'SCHEDULED' }), null);
+});
+
+test('uses T20I fixture title to correct a Provider TEST format mislabel', () => {
+  const fixture = normalizeBlacff07Fixture({
+    id: 185805,
+    match_date: '2026-12-23',
+    match_format: 'TEST',
+    teams: ['Thailand', 'Philippines'],
+    title: 'Thailand vs Philippines, 2nd T20I - Live',
+    tournament: 'Thailand vs Philippines, 2nd T20I - Live',
+    status: 'Live',
+  });
+  assert.ok(fixture);
+  assert.equal(fixture.format, 'T20');
+  assert.equal(isTestCricketMatch('TEST', 'Thailand vs Philippines, 2nd T20I - Live'), false);
 });

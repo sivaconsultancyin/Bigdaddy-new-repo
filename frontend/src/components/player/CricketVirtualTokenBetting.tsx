@@ -41,7 +41,9 @@ export const CricketVirtualTokenBetting:React.FC<{matches:Match[]}>=({matches})=
  const {refreshWallet}=useAuth();
  const selected=useMemo(()=>matches.find(m=>m.id===selectedId)||null,[matches,selectedId]);
  const selectedIsCompleted=Boolean(selected&&['COMPLETED','FINISHED','RESULT','ABANDONED','CANCELLED','NO_RESULT'].includes(String(selected.status||'').toUpperCase()));
- const providerProbability=selected?normalizeProviderWinProbability(selected.winProbability,selected.teamA,selected.teamB):null;
+ const selectedStatus=String(selected?.status||'').toUpperCase().replace(/[\s-]+/g,'_');
+ const providerProbability=selected&&['LIVE','INNINGS_BREAK'].includes(selectedStatus)
+  ?normalizeProviderWinProbability(selected.winProbability,selected.teamA,selected.teamB):null;
  const inningsValue=selected?.currentInnings??(selected?.inningsScores?.length?Math.max(...selected.inningsScores.map((score)=>Number(score.innings_number)||0)):null);
  const inningsNumber=inningsValue===null||inningsValue===undefined?null:Number(inningsValue);
  const statusKey=String(selected?.status||'').toUpperCase().replace(/[\s-]+/g,'_');

@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isCompletedByProviderInnings, isProviderScoreLive, normalizeProviderMatchStatus, preserveTerminalProviderMatchStatus, shouldIgnoreStaleProviderMatchUpdate } from './provider-live-status';
+import { effectivePlayerCricketStatus, isCompletedByProviderInnings, isProviderScoreLive, normalizeProviderMatchStatus, preserveTerminalProviderMatchStatus, shouldIgnoreStaleProviderMatchUpdate } from './provider-live-status';
 
 const now = Date.parse('2026-12-20T15:30:00.000Z');
+
+test('does not expose a canonical LIVE match without a current Provider snapshot', () => {
+  assert.equal(effectivePlayerCricketStatus('LIVE', null, false), 'UNKNOWN');
+  assert.equal(effectivePlayerCricketStatus('LIVE', 'UNKNOWN', true), 'UNKNOWN');
+  assert.equal(effectivePlayerCricketStatus('LIVE', 'SCHEDULED', true), 'UNKNOWN');
+  assert.equal(effectivePlayerCricketStatus('LIVE', 'LIVE', true), 'LIVE');
+  assert.equal(effectivePlayerCricketStatus('LIVE', 'INNINGS_BREAK', true), 'INNINGS_BREAK');
+  assert.equal(effectivePlayerCricketStatus('COMPLETED', 'LIVE', true), 'COMPLETED');
+});
 
 test('maps provider preview and upcoming labels to scheduled', () => {
   for (const value of ['Preview', 'Upcoming', 'Upcoming Match', 'Scheduled', 'Not Started', 'Fixture', 'Only T20I - Preview', 'Final - Preview']) {
@@ -23,10 +32,17 @@ test('maps explicit provider live and terminal labels', () => {
   assert.equal(normalizeProviderMatchStatus('Match drawn'), 'COMPLETED');
 });
 
-test('keeps explicit provider live states live without requiring score evidence', () => {
-  assert.equal(isProviderScoreLive({ status: 'LIVE' }, now), true);
-  assert.equal(isProviderScoreLive({ status: 'in progress' }, now), true);
-  assert.equal(isProviderScoreLive({ status: 'INNINGS_BREAK' }, now), true);
+test('keeps fresh explicit provider live states live without requiring score evidence', () => {
+  const fresh = '2026-12-20T15:29:00.000Z';
+  assert.equal(isProviderScoreLive({ status: 'LIVE', last_synced_at: fresh }, now), true);
+  assert.equal(isProviderScoreLive({ status: 'in progress', last_synced_at: fresh }, now), true);
+  assert.equal(isProviderScoreLive({ status: 'INNINGS_BREAK', last_synced_at: fresh }, now), true);
+});
+
+test('does not treat an old explicit LIVE label as a current live match', () => {
+  assert.equal(isProviderScoreLive({ status: 'LIVE', last_synced_at: '2026-12-20T15:25:00.000Z' }, now), false);
+  assert.equal(isProviderScoreLive({ status: 'IN_PROGRESS', last_synced_at: '2026-12-20T15:25:00.000Z' }, now), false);
+  assert.equal(isProviderScoreLive({ status: 'LIVE' }, now), false);
 });
 
 test('promotes UNKNOWN provider status when a fresh score is present', () => {
@@ -45,6 +61,10 @@ test('promotes UNKNOWN provider status when a fresh score is present', () => {
 });
 
 test('does not promote stale, scoreless, scheduled, or terminal rows to live', () => {
+  assert.equal(isProviderScoreLive({
+    status: 'UNKNOWN', runs: 57, wickets: 2, legal_balls: 18,
+    last_synced_at: '2026-12-20T15:25:00.000Z',
+  }, now), false);
   assert.equal(isProviderScoreLive({
     status: 'UNKNOWN', runs: 57, last_synced_at: '2026-12-20T14:00:00.000Z',
   }, now), false);

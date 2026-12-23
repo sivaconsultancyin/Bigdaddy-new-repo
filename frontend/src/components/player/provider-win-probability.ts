@@ -14,8 +14,8 @@ export function normalizeProviderWinProbability(value: unknown, teamA: string, t
   const source = value as Record<string, unknown>;
   const existing = source.probabilities && typeof source.probabilities === 'object' && !Array.isArray(source.probabilities)
     ? source.probabilities as Record<string, unknown> : {};
-  const first = finitePercent(existing[teamA] ?? source.team1);
-  const second = finitePercent(existing[teamB] ?? source.team2);
+  const first = finitePercent(existing[teamA] ?? existing.team1 ?? existing.team_a ?? source.team1 ?? source.team_a);
+  const second = finitePercent(existing[teamB] ?? existing.team2 ?? existing.team_b ?? source.team2 ?? source.team_b);
   if (first === null && second === null) return null;
   const drawTiePercent = finitePercent(source.drawTiePercent ?? source.draw_tie_percent);
   const overValue = source.lastUpdatedOver ?? source.last_updated_over;

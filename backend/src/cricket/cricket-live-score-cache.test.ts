@@ -141,3 +141,42 @@ test('stale LIVE cache entries retain the score but downgrade status to UNKNOWN'
     else process.env.REDIS_URL = previousRedisUrl;
   }
 });
+
+test('LIVE cache entries without a provider timestamp are downgraded to UNKNOWN', async () => {
+  const previousRedisUrl = process.env.REDIS_URL;
+  delete process.env.REDIS_URL;
+  resetCricketLiveScoreCacheForTests();
+  try {
+    await setCricketLiveScoreSnapshot([{ matchId: 'missing-time', status: 'LIVE', runs: 25, wickets: 1 }]);
+    const snapshot = await getCricketLiveScoreSnapshot();
+    assert.equal(snapshot[0].status, 'UNKNOWN');
+    assert.equal(snapshot[0].runs, 25);
+  } finally {
+    resetCricketLiveScoreCacheForTests();
+    if (previousRedisUrl === undefined) delete process.env.REDIS_URL;
+    else process.env.REDIS_URL = previousRedisUrl;
+  }
+});
+
+test('a LIVE update without a timestamp cannot inherit an earlier fresh timestamp', async () => {
+  const previousRedisUrl = process.env.REDIS_URL;
+  delete process.env.REDIS_URL;
+  resetCricketLiveScoreCacheForTests();
+  try {
+    await setCricketLiveScoreSnapshot([{
+      matchId: 'missing-time-update', status: 'LIVE', runs: 20, wickets: 0,
+      updatedAt: new Date().toISOString(),
+    }]);
+    await setCricketLiveScoreSnapshot([{
+      matchId: 'missing-time-update', status: 'LIVE', runs: 25, wickets: 1,
+      updatedAt: null, last_synced_at: new Date().toISOString(),
+    }] as any);
+    const snapshot = await getCricketLiveScoreSnapshot();
+    assert.equal(snapshot[0].status, 'UNKNOWN');
+    assert.equal(snapshot[0].runs, 25);
+  } finally {
+    resetCricketLiveScoreCacheForTests();
+    if (previousRedisUrl === undefined) delete process.env.REDIS_URL;
+    else process.env.REDIS_URL = previousRedisUrl;
+  }
+});

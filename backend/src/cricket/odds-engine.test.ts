@@ -28,9 +28,15 @@ test('invalid odds and margins are rejected',()=>{
  assert.throws(()=>priceStandardMarket({backA:2,backB:2,layA:1.5,layB:2}),/LAY_ODDS_BELOW_BACK_ODDS/);
 });
 
-import {calculateScoreDrivenWinProbability,scoreDrivenFairOdds} from './odds-engine';
+import {calculateScoreDrivenWinProbability,scoreDrivenFairOdds,validateCricketScoreSnapshot} from './odds-engine';
 
 const baseScore={format:'T20',oversLimit:20,currentInnings:2,runs:140,wickets:4,legalBalls:90,target:181,battingTeam:'Team A',bowlingTeam:'Team B',teamA:'Team A',teamB:'Team B'};
+
+test('validates score snapshots independently of the probability source',()=>{
+ assert.doesNotThrow(()=>validateCricketScoreSnapshot(baseScore));
+ assert.throws(()=>validateCricketScoreSnapshot({...baseScore,target:null}),/CRICKET_TARGET_REQUIRED_FOR_SECOND_INNINGS/);
+ assert.throws(()=>validateCricketScoreSnapshot({...baseScore,runs:NaN}),/INVALID_CRICKET_SCORE_SNAPSHOT/);
+});
 
 test('chasing side probability rises when score improves at the same match state',()=>{
  const behind=calculateScoreDrivenWinProbability({...baseScore,runs:100});
@@ -81,4 +87,20 @@ test('second innings target is recovered from the first innings score',()=>{
  assert.equal(deriveCricketChaseTarget({inningsScores:[{innings_number:1,runs:378},{innings_number:2,runs:73}]},2),379);
  assert.equal(deriveCricketChaseTarget({target:151,inningsScores:[]},2),151);
  assert.equal(deriveCricketChaseTarget({inningsScores:[{innings_number:1,runs:150}]},1),null);
+});
+
+
+test('normalizes Uzbekistan provider short codes before score snapshot validation',()=>{
+ assert.equal(normalizeCricketTeamName('UZ'),'Uzbekistan');
+ assert.equal(normalizeCricketTeamName('UZB'),'Uzbekistan');
+});
+
+test('reads Provider probability values keyed by the canonical team names',()=>{
+ assert.equal(parseProviderTeamAWinProbability({
+  status:'estimated',
+  probabilities:{'Royal Challengers Bengaluru':72,'Punjab Golden Fighters':28}
+ },'Royal Challengers Bengaluru','Punjab Golden Fighters'),0.72);
+ assert.equal(parseProviderTeamAWinProbability({probabilities:{'Royal Challengers Bengaluru':72}},'Royal Challengers Bengaluru','Punjab Golden Fighters'),null);
+ assert.equal(parseProviderTeamAWinProbability({probabilities:{team1:72,team2:28}},'Royal Challengers Bengaluru','Punjab Golden Fighters'),0.72);
+ assert.equal(parseProviderTeamAWinProbability(null,'Team A','Team B'),null);
 });

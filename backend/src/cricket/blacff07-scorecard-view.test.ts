@@ -71,11 +71,11 @@ test('compact two-player cache entries are not advertised as complete scorecards
 });
 
 
-test('retains a quiet scorecard but marks its live status stale after two minutes', () => {
+test('retains a quiet scorecard but marks its live status stale after three minutes', () => {
   const stale = buildCachedLiveScoreResponse({
     matchId: 'stale-1',
     status: 'LIVE',
-    updatedAt: new Date(Date.now() - 180_000).toISOString(),
+    updatedAt: new Date(Date.now() - 240_000).toISOString(),
     runs: 44,
     wickets: 1,
     overs: '8.2',
@@ -122,4 +122,20 @@ test('cached live and scorecard responses expose probability graph data', () => 
   assert.deepEqual(live.data.probability_timeline, probabilityTimeline);
   assert.equal(full.data.match_format, 'T20');
   assert.deepEqual(full.data.probability_timeline, probabilityTimeline);
+});
+
+test('does not label a LIVE scorecard current when its provider timestamp is missing or invalid', () => {
+  for (const updatedAt of [undefined, null, 'not-a-timestamp', new Date(Date.now() + 10 * 60_000).toISOString()]) {
+    const response = buildCachedLiveScoreResponse({
+      matchId: 'missing-time-' + String(updatedAt),
+      status: 'LIVE',
+      updatedAt,
+      last_synced_at: new Date().toISOString(),
+      runs: 31,
+      wickets: 1,
+    });
+    assert.equal(response.data.status, 'UNKNOWN');
+    assert.equal(response.data.score_stale, true);
+    assert.equal(response.data.current_score.runs, 31);
+  }
 });

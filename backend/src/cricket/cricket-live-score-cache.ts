@@ -13,9 +13,11 @@ const LIVE_SCORE_STALE_AFTER_MS = 3 * 60 * 1000;
  */
 function downgradeStaleLiveScores(rows: CricketScore[], now = Date.now()): CricketScore[] {
   return rows.map((row) => {
-    if (String(row.status ?? '').toUpperCase() !== 'LIVE') return row;
-    const timestamp = Date.parse(String(row.updatedAt ?? row.last_synced_at ?? ''));
-    if (!Number.isFinite(timestamp) || now - timestamp <= LIVE_SCORE_STALE_AFTER_MS) return row;
+    if (!['LIVE','INNINGS_BREAK'].includes(String(row.status ?? '').toUpperCase())) return row;
+    const timestampValue = Object.prototype.hasOwnProperty.call(row, 'updatedAt') ? row.updatedAt : row.last_synced_at;
+    const timestamp = Date.parse(String(timestampValue ?? ''));
+    const age = now - timestamp;
+    if (Number.isFinite(timestamp) && age >= -2 * 60 * 1000 && age <= LIVE_SCORE_STALE_AFTER_MS) return row;
     return { ...row, status: 'UNKNOWN' };
   });
 }
@@ -64,6 +66,11 @@ function mergeIncomingScore(previous: CricketScore | undefined, incoming: Cricke
   if (!previous) return incoming;
   const merged: Record<string, any> = { ...previous };
   for (const [key, value] of Object.entries(incoming as Record<string, any>)) {
+    // A missing provider timestamp must invalidate freshness, not inherit an old timestamp.
+    if (key === 'updatedAt' && (value === null || value === undefined || value === '')) {
+      merged[key] = null;
+      continue;
+    }
     if (value === null || value === undefined || value === '') continue;
     if (Array.isArray(value) && value.length === 0 && Array.isArray(merged[key]) && merged[key].length > 0) continue;
     if (key === 'raw_payload' && value && typeof value === 'object' && !Array.isArray(value)) {
@@ -114,7 +121,7 @@ async function loadSnapshotFromDatabase(): Promise<CricketScore[]> {
   const config = parseSupabaseHttpsConfig();
   if (!config.configured || !config.valid) return [];
   const { url, apiKey } = config.credentials;
-  const columns = 'external_match_id,status,runs,wickets,overs,legal_balls,run_rate,target,current_innings,innings_scores,score_text,batting_team,bowling_team,scorecard_available,scorecard_message,raw_payload,last_synced_at';
+  const columns = 'external_match_id,status,team_a,team_b,runs,wickets,overs,legal_balls,run_rate,target,current_innings,innings_scores,score_text,batting_team,bowling_team,scorecard_available,scorecard_message,raw_payload,last_synced_at';
   const cutoff = new Date(Date.now() - SCORECARD_DATABASE_FALLBACK_MAX_AGE_SECONDS * 1000).toISOString();
   const statusFreshnessFilter = 'status=in.(LIVE,UNKNOWN,CANCELLED,COMPLETED)&last_synced_at=gte.' +
     encodeURIComponent(cutoff);
@@ -127,6 +134,8 @@ async function loadSnapshotFromDatabase(): Promise<CricketScore[]> {
   const rows = await response.json() as Array<Record<string, any>>;
   return rows.map((row) => ({
     matchId: String(row.external_match_id),
+    teamA: row.team_a || null,
+    teamB: row.team_b || null,
     status: String(row.status || 'UNKNOWN').toUpperCase(),
     runs: Number.isInteger(row.runs) ? row.runs : null,
     wickets: Number.isInteger(row.wickets) ? row.wickets : null,
