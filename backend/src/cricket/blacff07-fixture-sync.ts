@@ -91,7 +91,7 @@ export function normalizeBlacff07Fixture(row: AnyRecord): AnyRecord | null {
 export function toCanonicalPlayerMatch(fixture: AnyRecord): AnyRecord | null {
   const id = String(fixture.fixture_key || '').startsWith('blacff07-')
     ? String(fixture.fixture_key).slice('blacff07-'.length) : '';
-  if (!id || !fixture.team_a || !fixture.team_b || !fixture.match_date || !fixture.format) return null;
+  if (!id || !fixture.team_a || !fixture.team_b || !fixture.format) return null;
   const rawFormat = String(fixture.format).toUpperCase();
   const format = /TEST|FIRST_CLASS|FOUR_DAY/.test(rawFormat) ? 'TEST'
     : /ODI|LIST_A|ONE_DAY/.test(rawFormat) ? 'ODI'
@@ -103,11 +103,12 @@ export function toCanonicalPlayerMatch(fixture: AnyRecord): AnyRecord | null {
     : ['INNINGS_BREAK'].includes(rawStatus) ? 'INNINGS_BREAK'
     : ['COMPLETED','COMPLETE','FINISHED','RESULT','NO_RESULT'].includes(rawStatus) ? 'COMPLETED'
     : ['ABANDONED','CANCELLED','CANCELED'].includes(rawStatus) ? 'ABANDONED' : 'SCHEDULED';
+  if (status === 'SCHEDULED' && !fixture.match_date) return null;
   return {
     id, source_name: 'blacff07/cricket-api', external_match_id: id,
     tournament: String(fixture.tournament || 'Cricket'), format,
     team_a: fixture.team_a, team_b: fixture.team_b, status,
-    match_date: fixture.match_date, start_time: fixture.start_time,
+    match_date: fixture.match_date || null, start_time: fixture.start_time || null,
     time_zone: fixture.time_zone || 'Asia/Kolkata', venue: fixture.venue || 'To be confirmed',
     overs_limit: format === 'ODI' ? 50 : format === 'T20' || format === 'LEAGUE' ? 20 : 0,
     match_category: ['DOMESTIC','LEAGUE'].includes(String(fixture.category || '').toUpperCase()) ? 'DOMESTIC' : 'INTERNATIONAL',
