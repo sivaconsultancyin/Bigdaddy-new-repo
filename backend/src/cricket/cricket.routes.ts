@@ -572,7 +572,7 @@ export async function syncCricketProviderLiveMatches(): Promise<void> {
     // active-score publisher intentionally ignores completed provider rows, so a
     // completed result can otherwise leave the player DB row LIVE indefinitely.
     const providerRows=await supabaseRequest<any[]>('GET',
-      `cricket_provider_live_scores?select=external_match_id,status,runs,wickets,legal_balls,current_innings,target,batting_team,bowling_team,innings_scores,result,last_synced_at&external_match_id=in.(${liveIds.map(encodeURIComponent).join(',')})`);
+      `cricket_provider_live_scores?select=external_match_id,status,runs,wickets,legal_balls,current_innings,target,batting_team,bowling_team,innings_scores,last_synced_at&external_match_id=in.(${liveIds.map(encodeURIComponent).join(',')})`);
     const providerById=new Map((providerRows||[]).map((row:any)=>[String(row.external_match_id),row]));
     for(const match of liveRows||[]){
       const provider:any=providerById.get(String(match.id));

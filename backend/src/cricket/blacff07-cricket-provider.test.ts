@@ -91,7 +91,7 @@ test('rejects non-JSON and unsuccessful upstream responses', async () => {
   const errorFetch: typeof fetch = async () => new Response('upstream error', { status: 503 });
   await assert.rejects(
     requestBlacff07('live-matches', undefined, {
-      config: { enabled: true, baseUrl: 'https://example.test' }, fetchImpl: errorFetch,
+      config: { enabled: true, baseUrl: 'https://example.test' }, fetchImpl: errorFetch, retryAttempts: 1,
     }),
     /CRICKET_BLACFF07_UPSTREAM_HTTP_503/,
   );
@@ -129,4 +129,24 @@ test('requests the dedicated per-match full scorecard endpoint using a path ID',
   });
   assert.equal(requested, 'https://example.test/matches/165981/score');
   assert.deepEqual(data, { success: true, data: { innings: [] } });
+});
+
+
+test('retries transient fixture-page 503 responses long enough for a concurrent cache refresh', async () => {
+  let calls = 0;
+  const retryFetch: typeof fetch = async () => {
+    calls += 1;
+    if (calls < 5) return new Response(JSON.stringify({ error: 'REFRESH_IN_PROGRESS' }), {
+      status: 503, headers: { 'content-type': 'application/json' },
+    });
+    return new Response(JSON.stringify({ success: true, data: { matches: [] } }), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    });
+  };
+  const data = await requestBlacff07('upcoming-matches', undefined, {
+    config: { enabled: true, baseUrl: 'https://example.test' },
+    fetchImpl: retryFetch, retryBaseDelayMs: 0,
+  });
+  assert.equal(calls, 5);
+  assert.deepEqual(data, { success: true, data: { matches: [] } });
 });

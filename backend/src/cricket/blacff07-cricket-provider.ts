@@ -20,7 +20,7 @@ export function getBlacff07Config(env: NodeJS.ProcessEnv = process.env): Blacff0
 export async function requestBlacff07(
   endpoint: Blacff07Endpoint,
   matchId?: string,
-  options: { config?: Blacff07Config; fetchImpl?: typeof fetch; query?: Record<string, string> } = {},
+  options: { config?: Blacff07Config; fetchImpl?: typeof fetch; query?: Record<string, string>; retryAttempts?: number; retryBaseDelayMs?: number } = {},
 ): Promise<unknown> {
   const config = options.config || getBlacff07Config();
   if (!config.enabled || !config.baseUrl) throw new Error('CRICKET_BLACFF07_PROVIDER_DISABLED');
@@ -32,10 +32,13 @@ export async function requestBlacff07(
   if (matchId && !['match/live', 'match/score'].includes(endpoint)) url.searchParams.set('id', matchId);
   for (const [key, value] of Object.entries(options.query || {})) url.searchParams.set(key, value);
   const fetchImpl = options.fetchImpl || fetch;
-  // Render free instances can briefly return a gateway error while the scraper wakes.
-  // Retry transient gateway/rate-limit/network failures without hiding persistent errors.
+  // Render free instances and the scraper's single-flight cache can briefly return
+  // 503 while another fixture page is being refreshed. Retry long enough for that
+  // refresh to finish, while keeping the retry budget bounded.
+  const retryAttempts = Math.max(1, Math.min(6, Math.floor(options.retryAttempts ?? 5)));
+  const retryBaseDelayMs = Math.max(0, options.retryBaseDelayMs ?? 1_000);
   let lastError: unknown;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < retryAttempts; attempt++) {
     try {
       const response = await fetchImpl(url, {
         method: 'GET',
@@ -44,9 +47,9 @@ export async function requestBlacff07(
       });
       if (!response.ok) {
         const retryable = [429, 502, 503, 504].includes(response.status);
-        if (retryable && attempt < 2) {
+        if (retryable && attempt < retryAttempts - 1) {
           await response.arrayBuffer().catch(() => undefined);
-          await new Promise(resolve => setTimeout(resolve, 1_000 * (attempt + 1)));
+          await new Promise(resolve => setTimeout(resolve, Math.min(retryBaseDelayMs * (2 ** attempt), 8_000)));
           continue;
         }
         throw new Error(`CRICKET_BLACFF07_UPSTREAM_HTTP_${response.status}`);
@@ -58,8 +61,8 @@ export async function requestBlacff07(
       lastError = error;
       const message = error instanceof Error ? error.message : String(error);
       const retryable = message.includes('fetch failed') || message.includes('timed out') || message.includes('aborted');
-      if (!retryable || attempt >= 2) throw error;
-      await new Promise(resolve => setTimeout(resolve, 1_000 * (attempt + 1)));
+      if (!retryable || attempt >= retryAttempts - 1) throw error;
+      await new Promise(resolve => setTimeout(resolve, Math.min(retryBaseDelayMs * (2 ** attempt), 8_000)));
     }
   }
   throw lastError instanceof Error ? lastError : new Error('CRICKET_BLACFF07_UPSTREAM_UNAVAILABLE');
