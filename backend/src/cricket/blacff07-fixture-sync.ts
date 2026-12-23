@@ -130,7 +130,7 @@ async function saveCanonicalPlayerMatches(fixtures: AnyRecord[]): Promise<number
   });
   if (!lookup.ok) throw new Error('CRICKET_CANONICAL_MATCH_LOOKUP_HTTP_' + lookup.status);
   const existing = await lookup.json() as AnyRecord[];
-  const existingById = new Map((existing || []).map(row => [String(row.id), String(row.status || '').toUpperCase()]));
+  const existingById = new Map<string, string>((existing || []).map(row => [String(row.id), String(row.status || '').toUpperCase()] as [string, string]));
   // Fixture refreshes may update schedule metadata but must never downgrade a
   // live or terminal match back to SCHEDULED or erase its score.
   const safeRows = normalized.filter(row => {
@@ -173,9 +173,7 @@ async function saveCanonicalCompletedProviderMatches(): Promise<number> {
     if (!base) return null;
     return {
       ...base, status: ['ABANDONED','CANCELLED','CANCELED'].includes(String(score.status).toUpperCase()) ? 'ABANDONED' : 'COMPLETED',
-      current_innings: normalizeProviderMatchStatus(score.status) === 'UNKNOWN'
-        ? Math.max(1, Math.min(4, Number(score.current_innings) || 1))
-        : Math.max(1, Math.min(4, Number(score.current_innings) || 1)),
+      current_innings: Math.max(1, Math.min(4, Number(score.current_innings) || 1)),
       runs: Number.isInteger(score.runs) ? score.runs : 0,
       wickets: Number.isInteger(score.wickets) ? score.wickets : 0,
       legal_balls: Number.isInteger(score.legal_balls) ? score.legal_balls : 0,
@@ -194,7 +192,7 @@ async function saveCanonicalCompletedProviderMatches(): Promise<number> {
   });
   if (!lookup.ok) throw new Error('CRICKET_CANONICAL_COMPLETED_LOOKUP_HTTP_' + lookup.status);
   const existing = await lookup.json() as AnyRecord[];
-  const statusById = new Map((existing || []).map(row => [String(row.id), String(row.status || '').toUpperCase()]));
+  const statusById = new Map<string, string>((existing || []).map(row => [String(row.id), String(row.status || '').toUpperCase()] as [string, string]));
   const safeRows = rows.filter(row => {
     const status = statusById.get(String(row.id));
     return !status || ['SCHEDULED','LIVE','INNINGS_BREAK'].includes(status);
