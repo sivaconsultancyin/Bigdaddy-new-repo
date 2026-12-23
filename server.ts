@@ -198,7 +198,7 @@ async function startServer() {
         const result = await inspectCricketLiveScoreDatabaseSync();
         console.log('[cricket-provider] five-minute DB reconciliation check', result);
         if (result.stale > 0) {
-          console.warn('[cricket-provider] stale provider score snapshots detected; waiting for the regular live-score poll', {
+          console.info('[cricket-provider] stale provider score snapshots detected; waiting for the regular live-score poll', {
             stale: result.stale,
             mismatched: result.mismatched,
             missing: result.missing,
