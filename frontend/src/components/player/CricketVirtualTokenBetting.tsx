@@ -4,7 +4,6 @@ import {ApiClient} from '../../api/client';
 import {useVisiblePolling} from '../../hooks/useVisiblePolling';
 import {useAuth} from '../../context/AuthContext';
 import {normalizeProviderWinProbability} from './provider-win-probability';
-import {CricketAdminScorecardPage} from '../owner/CricketAdminScorecardPage';
 
 const BettingWalletBar:React.FC=()=>{
  const {wallet,refreshWallet}=useAuth();
@@ -33,8 +32,7 @@ const betDateTime=(value:unknown)=>{
 const countdown=(date?:string,time?:string)=>{if(!date||!time)return 'Start time TBC';const target=new Date(date+'T'+time.slice(0,5)+':00+05:30').getTime();const d=target-Date.now();if(!Number.isFinite(d))return 'Start time TBC';if(d<=0)return 'Starting now';const h=Math.floor(d/3600000),m=Math.floor(d%3600000/60000),s=Math.floor(d%60000/1000);return h+'h '+m+'m '+s+'s';};
 export const CricketVirtualTokenBetting:React.FC<{matches:Match[]}>=({matches})=>{
  const [selectedId,setSelectedId]=useState('');
- const selectedIsCompleted=Boolean(selected&&['COMPLETED','FINISHED','RESULT','ABANDONED','CANCELLED','NO_RESULT'].includes(String(selected.status||'').toUpperCase()));
- const [market,setMarket]=useState<any>(null),[pick,setPick]=useState<Pick|null>(null),[amount,setAmount]=useState('');
+  const [market,setMarket]=useState<any>(null),[pick,setPick]=useState<Pick|null>(null),[amount,setAmount]=useState('');
  const [exchangeMarket,setExchangeMarket]=useState<any>(null),[exchangeBook,setExchangeBook]=useState<any>(null);
  const [bets,setBets]=useState<any[]>([]),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const [activeMatchTab,setActiveMatchTab]=useState<'MARKET'|'OPEN_BETS'>('MARKET');
@@ -42,6 +40,7 @@ export const CricketVirtualTokenBetting:React.FC<{matches:Match[]}>=({matches})=
  const {betResult,notifyBetResult}=useBetResultNotification();
  const {refreshWallet}=useAuth();
  const selected=useMemo(()=>matches.find(m=>m.id===selectedId)||null,[matches,selectedId]);
+ const selectedIsCompleted=Boolean(selected&&['COMPLETED','FINISHED','RESULT','ABANDONED','CANCELLED','NO_RESULT'].includes(String(selected.status||'').toUpperCase()));
  const providerProbability=selected?normalizeProviderWinProbability(selected.winProbability,selected.teamA,selected.teamB):null;
  const inningsValue=selected?.currentInnings??(selected?.inningsScores?.length?Math.max(...selected.inningsScores.map((score)=>Number(score.innings_number)||0)):null);
  const inningsNumber=inningsValue===null||inningsValue===undefined?null:Number(inningsValue);
