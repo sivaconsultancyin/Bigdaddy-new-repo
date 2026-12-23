@@ -306,11 +306,9 @@ export function normalizeBlacff07LiveScore(fixture: Row, scorePayload: any): Row
     : fixtureStatus !== 'UNKNOWN' ? fixtureStatus
     : descriptiveStatus;
   const rawFormat = textValue(fixture?.match_format, fixture?.format).toUpperCase().replace(/\s+/g, '_') || 'UNKNOWN';
-  const formatEvidence = rawFormat + ' ' + String(fixture?.title || '') + ' ' + String(fixture?.tournament || '') + ' ' + String(fixture?.series_name || '');
-  const format = /\bT20I?\b|TWENTY20|BIG\s+BASH|SUPER\s+SMASH/i.test(formatEvidence) ? 'T20'
-    : /\bODI\b|LIST[\s_-]?A|ONE[\s_-]?DAY/i.test(formatEvidence) ? 'ODI'
-    : /\bTEST\b|FIRST[\s_-]?CLASS|FOUR[\s_-]?DAY|MULTI[\s_-]?DAY|RED[\s_-]?BALL/i.test(formatEvidence) ? 'TEST'
-    : rawFormat;
+  const formatEvidence = String(fixture?.title || '') + ' ' + String(fixture?.tournament || '') + ' ' + String(fixture?.series_name || '');
+  const providerTestMislabel = rawFormat === 'TEST' && /\bT20I\b|\bODI\b/i.test(formatEvidence);
+  const format = providerTestMislabel ? (/\bT20I\b/i.test(formatEvidence) ? 'T20' : 'ODI') : rawFormat;
   // The provider's top-level batting/bowling fields can lag behind the innings
   // array at an innings transition. Prefer the innings matching current_innings,
   // then derive the bowling side from the two fixture teams to prevent same-team UI.
