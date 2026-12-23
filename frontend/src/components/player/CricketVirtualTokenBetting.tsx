@@ -4,6 +4,7 @@ import {ApiClient} from '../../api/client';
 import {useVisiblePolling} from '../../hooks/useVisiblePolling';
 import {useAuth} from '../../context/AuthContext';
 import {normalizeProviderWinProbability} from './provider-win-probability';
+import {CricketAdminScorecardPage} from '../owner/CricketAdminScorecardPage';
 
 const BettingWalletBar:React.FC=()=>{
  const {wallet,refreshWallet}=useAuth();
@@ -32,6 +33,7 @@ const betDateTime=(value:unknown)=>{
 const countdown=(date?:string,time?:string)=>{if(!date||!time)return 'Start time TBC';const target=new Date(date+'T'+time.slice(0,5)+':00+05:30').getTime();const d=target-Date.now();if(!Number.isFinite(d))return 'Start time TBC';if(d<=0)return 'Starting now';const h=Math.floor(d/3600000),m=Math.floor(d%3600000/60000),s=Math.floor(d%60000/1000);return h+'h '+m+'m '+s+'s';};
 export const CricketVirtualTokenBetting:React.FC<{matches:Match[]}>=({matches})=>{
  const [selectedId,setSelectedId]=useState('');
+ const [selectedCompleted,setSelectedCompleted]=useState<Match|null>(null);
  const [market,setMarket]=useState<any>(null),[pick,setPick]=useState<Pick|null>(null),[amount,setAmount]=useState('');
  const [exchangeMarket,setExchangeMarket]=useState<any>(null),[exchangeBook,setExchangeBook]=useState<any>(null);
  const [bets,setBets]=useState<any[]>([]),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
@@ -39,6 +41,7 @@ export const CricketVirtualTokenBetting:React.FC<{matches:Match[]}>=({matches})=
  const [activeCricketTab,setActiveCricketTab]=useState<'UPCOMING'|'LIVE'|'COMPLETED'>('UPCOMING');
  const {betResult,notifyBetResult}=useBetResultNotification();
  const {refreshWallet}=useAuth();
+ if(selectedCompleted)return <CricketAdminScorecardPage audience="PLAYER" match={{fixtureKey:'blacff07-'+selectedCompleted.id,matchId:selectedCompleted.id,tournament:selectedCompleted.tournament||'Cricket',format:selectedCompleted.format,teamA:selectedCompleted.teamA,teamB:selectedCompleted.teamB,status:selectedCompleted.status,scoreText:selectedCompleted.runs!==null&&selectedCompleted.wickets!==null?selectedCompleted.runs+'/'+selectedCompleted.wickets:null}} onBack={()=>setSelectedCompleted(null)}/>;
  const selected=useMemo(()=>matches.find(m=>m.id===selectedId)||null,[matches,selectedId]);
  const providerProbability=selected?normalizeProviderWinProbability(selected.winProbability,selected.teamA,selected.teamB):null;
  const inningsValue=selected?.currentInnings??(selected?.inningsScores?.length?Math.max(...selected.inningsScores.map((score)=>Number(score.innings_number)||0)):null);
@@ -162,7 +165,7 @@ export const CricketVirtualTokenBetting:React.FC<{matches:Match[]}>=({matches})=
     {matches.filter(m=>['LIVE','INNINGS_BREAK'].includes(String(m.status).toUpperCase())).length===0&&<p className="px-3 py-8 text-center text-xs text-zinc-500">No live matches</p>}
     </>}
     {activeCricketTab==='COMPLETED'&&<>
-    {matches.filter(m=>['COMPLETED','ABANDONED','CANCELLED','NO_RESULT'].includes(String(m.status).toUpperCase())).map(m=><div key={m.id} className="border-b border-zinc-800 bg-[#141416] px-2 py-2 text-zinc-100"><div className="flex items-center justify-between gap-2"><b className="text-[12px] font-extrabold">{m.teamA} v {m.teamB}</b><span className="shrink-0 text-[10px] font-bold text-emerald-300">{String(m.status).toUpperCase()==='COMPLETED'?'COMPLETED':'NO PLAY'}</span></div><div className="mt-0.5 text-[10px] text-zinc-400">{m.matchDate||''} {m.tournament||m.format}</div><div className="mt-1 text-[11px] font-semibold text-emerald-200">{m.result||(String(m.status).toUpperCase()==='COMPLETED'?'Match completed · result details unavailable':'Match abandoned / no result')}</div>{Array.isArray(m.inningsScores)&&m.inningsScores.length>0&&<div className="mt-1 space-y-0.5 border-t border-zinc-800 pt-1">{m.inningsScores.slice().sort((a,b)=>a.innings_number-b.innings_number).map(innings=><div key={innings.innings_number} className="flex items-center justify-between gap-2 text-[10px] text-zinc-300"><span className="min-w-0 truncate">{innings.innings_number===1?'1st':innings.innings_number===2?'2nd':innings.innings_number+'th'} Innings · {innings.batting_team}</span><b className="shrink-0 font-mono text-amber-300">{innings.runs}/{innings.wickets}{innings.overs!==null&&innings.overs!==undefined?' ('+innings.overs+')':''}</b></div>)}</div>}</div>)}
+    {matches.filter(m=>['COMPLETED','FINISHED','RESULT','ABANDONED','CANCELLED','NO_RESULT'].includes(String(m.status).toUpperCase())).map(m=><button type="button" key={m.id} onClick={()=>setSelectedCompleted(m)} className="block w-full border-b border-zinc-800 bg-[#141416] px-2 py-2 text-left text-zinc-100 active:bg-[#202124]"><div className="flex items-center justify-between gap-2"><b className="text-[12px] font-extrabold">{m.teamA} v {m.teamB}</b><span className="shrink-0 text-[10px] font-bold text-emerald-300">{String(m.status).toUpperCase()==='COMPLETED'?'COMPLETED':'NO PLAY'}</span></div><div className="mt-0.5 text-[10px] text-zinc-400">{m.matchDate||''} {m.tournament||m.format}</div><div className="mt-1 text-[11px] font-semibold text-emerald-200">{m.result||(String(m.status).toUpperCase()==='COMPLETED'?'Match completed · result details unavailable':'Match abandoned / no result')}</div>{Array.isArray(m.inningsScores)&&m.inningsScores.length>0&&<div className="mt-1 space-y-0.5 border-t border-zinc-800 pt-1">{m.inningsScores.slice().sort((a,b)=>a.innings_number-b.innings_number).map(innings=><div key={innings.innings_number} className="flex items-center justify-between gap-2 text-[10px] text-zinc-300"><span className="min-w-0 truncate">{innings.innings_number===1?'1st':innings.innings_number===2?'2nd':innings.innings_number+'th'} Innings · {innings.batting_team}</span><b className="shrink-0 font-mono text-amber-300">{innings.runs}/{innings.wickets}{innings.overs!==null&&innings.overs!==undefined?' ('+innings.overs+')':''}</b></div>)}</div>}</div>)}
     {matches.filter(m=>['COMPLETED','ABANDONED','CANCELLED','NO_RESULT'].includes(String(m.status).toUpperCase())).length===0&&<p className="px-3 py-8 text-center text-xs text-zinc-500">No completed matches</p>}
     </>}
    </>}
