@@ -539,80 +539,36 @@ export async function syncCricketProviderLiveMatches(): Promise<void> {
 
 cricketRouter.get('/matches', async (_req, res) => {
   try {
-    // Player feed combines admin-created matches, provider fixtures and terminal provider scores.
-    // Provider publication runs on backend timers; player reads remain read-only.
+    // Supabase cricket_matches is the only player match-list source.
+    // Provider-specific fixture/score tables are ingestion and diagnostics only.
     const today = indiaDateKey();
-    const [rows, providerCompletedRows, upcomingFixtureRows] = await Promise.all([
-      supabaseRequest<any[]>('GET', 'cricket_matches?select=*&source_name=eq.blacff07%2Fcricket-api&order=match_date.asc,start_time.asc&limit=1000'),
-      supabaseRequest<any[]>('GET', 'cricket_provider_live_scores?select=external_match_id,tournament,format,team_a,team_b,match_date,venue,status,score_text,runs,wickets,overs,legal_balls,run_rate,target,current_innings,batting_team,bowling_team,innings_scores,result,last_synced_at&status=in.(COMPLETED,FINISHED,RESULT,ABANDONED,CANCELLED,NO_RESULT)&order=last_synced_at.desc&limit=500'),
-      supabaseRequest<any[]>('GET', `cricket_fixtures?select=fixture_key,tournament,category,format,team_a,team_b,match_date,start_time,venue,status&source_name=eq.blacff07%2Fcricket-api&status=eq.SCHEDULED&match_date=gte.${today}&order=match_date.asc,start_time.asc&limit=1000`),
-    ]);
+    const rows = await supabaseRequest<any[]>('GET',
+      'cricket_matches?select=*&order=match_date.asc,start_time.asc&limit=2000');
     const now = Date.now();
     const cachedScores = await getCricketLiveScoreSnapshot();
     const scoreByMatchId = new Map((cachedScores || []).map(score => [String(score.matchId), score]));
-    const visible = (Array.isArray(rows) ? rows : []).filter((row:any) => {
+    const terminalStatuses = ['COMPLETED','FINISHED','RESULT','ABANDONED','CANCELLED','NO_RESULT'];
+    const playerMatches = (Array.isArray(rows) ? rows : []).filter((row:any) => {
       const score = scoreByMatchId.get(String(row.id));
       const innings = Array.isArray(score?.inningsScores) && score.inningsScores.length ? score.inningsScores : row.innings_scores;
       const completedFromScore = isCompletedByProviderInnings(innings, score?.currentInnings ?? row.current_innings, row.format, row.result);
       const status = completedFromScore ? 'COMPLETED' : String(row.status || '').toUpperCase();
-      if (['COMPLETED','FINISHED','RESULT','ABANDONED','CANCELLED','NO_RESULT'].includes(status)) return true;
-      if (['LIVE','INNINGS_BREAK'].includes(status)) return true;
+      if (terminalStatuses.includes(status) || ['LIVE','INNINGS_BREAK'].includes(status)) return true;
       if (status !== 'SCHEDULED' || !row.match_date) return false;
+      // Show every future fixture, not only the next 24 hours. Keep a short
+      // grace window for a scheduled match while the provider changes it to LIVE.
+      if (String(row.match_date) < today) return false;
       const startsAt = scheduledFixtureStartAt(row);
-      return startsAt !== null && isScheduledFixtureVisibleDuringStartGrace(row, now);
-    });
-    const playerMatches = visible.map((row:any) => publicMatch(row, scoreByMatchId.get(String(row.id))));
-    const knownIds = new Set(playerMatches.map((match:any) => String(match.id)));
-
-    // Completed provider records are included even when no Cricket Admin match row exists.
-    for (const completed of providerCompletedRows || []) {
-      const id = String(completed.external_match_id || '');
-      if (!id || knownIds.has(id) || !completed.team_a || !completed.team_b) continue;
-      const format = cricketFeedFormat(completed.format, completed.tournament);
-      if (!format) continue;
-      const status = String(completed.status || '').toUpperCase();
-      playerMatches.push(publicMatch({
-        id, source_name:'blacff07/cricket-api', tournament:completed.tournament || 'Cricket',
-        format, match_category:'INTERNATIONAL', team_a:completed.team_a, team_b:completed.team_b,
-        venue:completed.venue, match_date:completed.match_date, start_time:null,
-        overs_limit:format==='ODI'?50:/^(T20|LEAGUE)$/.test(format)?20:null,
-        status:['FINISHED','RESULT'].includes(status)?'COMPLETED':status,
-        current_innings:completed.current_innings, runs:completed.runs,
-        wickets:completed.wickets, legal_balls:completed.legal_balls, target:completed.target,
-        batting_team:completed.batting_team, bowling_team:completed.bowling_team,
-        innings_scores:Array.isArray(completed.innings_scores)?completed.innings_scores:[],
-        result:completed.result, updated_at:completed.last_synced_at,
-      }));
-      knownIds.add(id);
-    }
-
-    // Upcoming provider fixtures were previously visible only in the Admin feed.
-    // Publish them to the Player Upcoming tab without requiring manual match creation.
-    for (const fixture of upcomingFixtureRows || []) {
-      const fixtureKey = String(fixture.fixture_key || '');
-      const id = fixtureKey.startsWith('blacff07-') ? fixtureKey.slice('blacff07-'.length) : '';
-      if (!id || knownIds.has(id) || !fixture.team_a || !fixture.team_b) continue;
-      const format = cricketFeedFormat(fixture.format, fixture.tournament);
-      if (!format) continue;
-      playerMatches.push(publicMatch({
-        id, source_name:'blacff07/cricket-api', tournament:fixture.tournament || 'Cricket',
-        format, match_category:['DOMESTIC','LEAGUE'].includes(String(fixture.category || '').toUpperCase())?'DOMESTIC':'INTERNATIONAL',
-        team_a:fixture.team_a, team_b:fixture.team_b, venue:fixture.venue,
-        match_date:fixture.match_date, start_time:fixture.start_time,
-        overs_limit:format==='ODI'?50:/^(T20|LEAGUE)$/.test(format)?20:null,
-        status:'SCHEDULED', current_innings:null, runs:null, wickets:null,
-        legal_balls:null, target:null, innings_scores:[], result:null,
-      }));
-      knownIds.add(id);
-    }
+      return startsAt === null || startsAt >= now - 6 * 60 * 60 * 1000;
+    }).map((row:any) => publicMatch(row, scoreByMatchId.get(String(row.id))));
     playerMatches.sort((a:any,b:any) => {
-      const terminal = (status:any) => ['COMPLETED','FINISHED','RESULT','ABANDONED','CANCELLED','NO_RESULT'].includes(String(status || '').toUpperCase()) ? 1 : 0;
+      const terminal = (status:any) => terminalStatuses.includes(String(status || '').toUpperCase()) ? 1 : 0;
       if (terminal(a.status) !== terminal(b.status)) return terminal(a.status) - terminal(b.status);
       const left = new Date(`${a.matchDate || '9999-12-31'}T${a.startTime || '23:59:59'}+05:30`).getTime();
       const right = new Date(`${b.matchDate || '9999-12-31'}T${b.startTime || '23:59:59'}+05:30`).getTime();
       return left - right;
     });
-    return res.json({ matches: playerMatches, playerWindowHours: 24 });
+    return res.json({ matches: playerMatches, playerWindowHours: 24, source: 'supabase.cricket_matches' });
   } catch (error: any) {
     return res.status(503).json({ error: error.message || 'CRICKET_SCORES_UNAVAILABLE' });
   }
@@ -621,7 +577,7 @@ cricketRouter.get('/matches', async (_req, res) => {
 cricketRouter.get('/matches/:matchId', async (req, res) => {
   try {
     const matchId = encodeURIComponent(String(req.params.matchId));
-    const rows = await supabaseRequest<any[]>('GET', `cricket_matches?select=*&id=eq.${matchId}&source_name=eq.blacff07%2Fcricket-api&limit=1`);
+    const rows = await supabaseRequest<any[]>('GET', `cricket_matches?select=*&id=eq.${matchId}&limit=1`);
     if (!rows?.[0]) return res.status(404).json({ error: 'CRICKET_MATCH_NOT_FOUND' });
     const deliveries = await supabaseRequest<any[]>('GET', `cricket_deliveries?select=id,innings,over_number,ball_in_over,batter,bowler,batter_runs,extras,extra_type,is_wicket,wicket_type,total_runs,legal_ball,created_at&match_id=eq.${matchId}&order=id.desc&limit=120`);
     return res.json({ match: publicMatch(rows[0]), deliveries: (deliveries || []).reverse() });
