@@ -39,3 +39,9 @@ test('countdown or empty provider payload never promotes a match to LIVE', () =>
   assert.equal(hasProviderLiveScoreEvidence({ status: 'SCHEDULED', runs: 0, wickets: 0, legal_balls: 0, overs: '0.0', score_text: '0/0 (0.0 Ov)' }), false);
   assert.equal(hasProviderLiveScoreEvidence({ status: 'UNKNOWN' }), false);
 });
+
+test('accepts Cricbuzz natural-language final result status without requiring score fields', () => {
+  assert.equal(hasProviderLiveScoreEvidence({ status: 'India won by 5 wickets' }), true);
+  assert.equal(hasProviderLiveScoreEvidence({ status: 'Match tied' }), true);
+  assert.equal(hasProviderLiveScoreEvidence({ status: 'No Result' }), true);
+});
