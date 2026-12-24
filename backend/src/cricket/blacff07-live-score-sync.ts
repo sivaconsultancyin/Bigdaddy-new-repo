@@ -1,10 +1,7 @@
-import { createHash } from 'node:crypto';
-import { isCompletedByProviderInnings, isTerminalProviderMatchStatus, normalizeProviderMatchStatus, preserveTerminalProviderMatchStatus, shouldIgnoreStaleProviderMatchUpdate } from './provider-live-status';
+import { isCompletedByProviderInnings, isTerminalProviderMatchStatus, normalizeProviderMatchStatus, preserveTerminalProviderMatchStatus } from './provider-live-status';
 import { getBlacff07Config, requestBlacff07 } from './blacff07-cricket-provider';
-import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 import { broadcastCricketLiveScores } from '../services/realtime-ws.service';
 import { getCricketLiveScoreSnapshot, setCricketLiveScoreSnapshot } from './cricket-live-score-cache';
-import { hasCricketMarketActivity } from './provider-match-reconciliation';
 import { cricketFormatOversLimit, normalizeCricketFeedFormat } from './cricket-format';
 
 type Row = Record<string, any>;
@@ -358,147 +355,6 @@ export function normalizeBlacff07LiveScore(fixture: Row, scorePayload: any): Row
   };
 }
 
-async function markStaleLiveScores(): Promise<void> {
-  const config = parseSupabaseHttpsConfig();
-  if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
-  const { url, apiKey } = config.credentials;
-  const cutoff = new Date(Date.now() - 3 * 60 * 1000).toISOString();
-  const response = await fetch(url + '/rest/v1/cricket_provider_live_scores?status=eq.LIVE&last_synced_at=lt.' + encodeURIComponent(cutoff), {
-    method: 'PATCH',
-    headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-    body: JSON.stringify({ status: 'UNKNOWN' }),
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!response.ok) throw new Error('CRICKET_LIVE_SCORE_STALE_MARK_STORAGE_HTTP_' + response.status);
-}
-
-const SCORE_DB_HEARTBEAT_MS = 30_000;
-const lastPersistedScoreState = new Map<string, { hash: string; persistedAt: number }>();
-
-async function persistLiveScores(rows: Row[]): Promise<void> {
-  const config = parseSupabaseHttpsConfig();
-  if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
-  const { url, apiKey } = config.credentials;
-  const now = Date.now();
-  // The provider-live-score table intentionally stores score-bearing states only.
-  // Scheduled/unknown fixture rows remain available to in-memory UI fan-out but
-  // must not poison the whole Supabase bulk upsert with its status check constraint.
-  const persistableRows = rows.filter((row) => isProviderScorePersistenceStatus(row.status));
-  // Protect the provider score cache too: a delayed LIVE payload must not overwrite a
-  // terminal status already persisted by a newer scorecard response.
-  const matchIds = [...new Set(persistableRows.map(row => String(row.external_match_id)))];
-  let existingStatusById = new Map<string, string>();
-  if (matchIds.length) {
-    const statusLookup = await fetch(
-      url + '/rest/v1/cricket_provider_live_scores?select=external_match_id,status&external_match_id=in.(' + matchIds.map(encodeURIComponent).join(',') + ')',
-      { headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey }, signal: AbortSignal.timeout(10000) },
-    );
-    if (!statusLookup.ok) {
-      const detail = (await statusLookup.text().catch(() => '')).slice(0, 800);
-      throw new Error('CRICKET_LIVE_SCORE_STATUS_LOOKUP_HTTP_' + statusLookup.status + (detail ? ':' + detail : ''));
-    }
-    const existingRows = await statusLookup.json() as Row[];
-    existingStatusById = new Map<string, string>((Array.isArray(existingRows) ? existingRows : []).map(item => [String(item.external_match_id), String(item.status || '')] as [string, string]));
-  }
-  const statusSafeRows = persistableRows.filter(row =>
-    !shouldIgnoreStaleProviderMatchUpdate(existingStatusById.get(String(row.external_match_id)), row.status));
-  const changedRows = statusSafeRows.filter((row) => {
-    const scoreState = {
-      status: row.status, tournament: row.tournament, format: row.format,
-      team_a: row.team_a, team_b: row.team_b, runs: row.runs, wickets: row.wickets,
-      overs: row.overs, legal_balls: row.legal_balls, run_rate: row.run_rate,
-      target: row.target, current_innings: row.current_innings,
-      batting_team: row.batting_team, bowling_team: row.bowling_team,
-      innings_scores: row.innings_scores || [], score_text: row.score_text,
-      scorecard_available: row.scorecard_available, scorecard_message: row.scorecard_message,
-      predictions: row.raw_payload?.predictions ?? null,
-    };
-    const hash = createHash('sha256').update(JSON.stringify(scoreState)).digest('hex');
-    const previous = lastPersistedScoreState.get(String(row.external_match_id));
-    return !previous || previous.hash !== hash || now - previous.persistedAt >= SCORE_DB_HEARTBEAT_MS;
-  });
-  if (!changedRows.length) return;
-  // Persist immediately when a score changes, with a 30-second heartbeat for unchanged live scores.
-  // This preserves provider freshness while avoiding a database write on every 3.5-second poll.
-  const syncedAt = new Date(now).toISOString();
-  const upsertRows = changedRows.map(row => ({ ...row, last_synced_at: syncedAt }));
-  const response = await fetch(url + '/rest/v1/cricket_provider_live_scores?on_conflict=external_match_id', {
-    method: 'POST',
-    headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
-    body: JSON.stringify(upsertRows),
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!response.ok) {
-    const detail = (await response.text().catch(() => '')).slice(0, 1200);
-    throw new Error('CRICKET_LIVE_SCORE_STORAGE_HTTP_' + response.status + (detail ? ':' + detail : ''));
-  }
-  for (const row of changedRows) {
-    const scoreState = {
-      status: row.status, tournament: row.tournament, format: row.format,
-      team_a: row.team_a, team_b: row.team_b, runs: row.runs, wickets: row.wickets,
-      overs: row.overs, legal_balls: row.legal_balls, run_rate: row.run_rate,
-      target: row.target, current_innings: row.current_innings,
-      batting_team: row.batting_team, bowling_team: row.bowling_team,
-      innings_scores: row.innings_scores || [], score_text: row.score_text,
-      scorecard_available: row.scorecard_available, scorecard_message: row.scorecard_message,
-      predictions: row.raw_payload?.predictions ?? null,
-    };
-    lastPersistedScoreState.set(String(row.external_match_id), {
-      hash: createHash('sha256').update(JSON.stringify(scoreState)).digest('hex'),
-      persistedAt: now,
-    });
-  }
-  const snapshots = changedRows.filter(row => row.runs !== null && row.wickets !== null).map(row => {
-    const payload = { status: row.status, current_innings: row.current_innings, runs: row.runs, wickets: row.wickets, overs: row.overs, legal_balls: row.legal_balls, target: row.target, score_text: row.score_text, innings_scores: row.innings_scores || [], predictions: row.raw_payload?.predictions ?? null };
-    const hash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
-    return { external_match_id: row.external_match_id, score_hash: hash, payload };
-  });
-  if (snapshots.length) {
-    const snapshotResponse = await fetch(url + '/rest/v1/cricket_provider_live_score_snapshots?on_conflict=external_match_id,score_hash', {
-      method: 'POST',
-      headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', Prefer: 'resolution=ignore-duplicates,return=minimal' },
-      body: JSON.stringify(snapshots),
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!snapshotResponse.ok) {
-      const detail = (await snapshotResponse.text().catch(() => '')).slice(0, 1200);
-      throw new Error('CRICKET_LIVE_SCORE_SNAPSHOT_STORAGE_HTTP_' + snapshotResponse.status + (detail ? ':' + detail : ''));
-    }
-  }
-}
-
-function mergeInningsScores(previous: unknown, incoming: unknown, currentInnings: number | null, status: string): Row[] {
-  const merged = new Map<number, Row>();
-  const add = (value: any, index: number) => {
-    if (!value || typeof value !== 'object') return;
-    const number = Number(value.innings_number ?? value.inningsNumber ?? index + 1);
-    const inningsNumber = Number.isInteger(number) && number >= 1 && number <= 4 ? number : index + 1;
-    const old = merged.get(inningsNumber) || {};
-    merged.set(inningsNumber, {
-      ...old,
-      ...value,
-      innings_number: inningsNumber,
-      batting_team: value.batting_team || value.battingTeam || value.team || old.batting_team || null,
-      bowling_team: value.bowling_team || value.bowlingTeam || old.bowling_team || null,
-      runs: value.runs ?? old.runs ?? null,
-      wickets: value.wickets ?? old.wickets ?? null,
-      overs: value.overs ?? old.overs ?? null,
-      legal_balls: value.legal_balls ?? value.legalBalls ?? old.legal_balls ?? null,
-      target: value.target ?? old.target ?? null,
-      completed: value.completed === true || value.is_completed === true || old.completed === true,
-    });
-  };
-  if (Array.isArray(previous)) previous.forEach(add);
-  if (Array.isArray(incoming)) incoming.forEach(add);
-  if (currentInnings && currentInnings > 1) {
-    for (const [number, score] of merged) if (number < currentInnings) score.completed = true;
-  }
-  if (String(status).toUpperCase() === 'COMPLETED') {
-    for (const score of merged.values()) score.completed = true;
-  }
-  return [...merged.values()].sort((a, b) => Number(a.innings_number) - Number(b.innings_number));
-}
-
 function canonicalProviderMatchFormat(value: unknown): string {
   const raw = String(value || 'UNKNOWN').toUpperCase().replace(/\s+/g, '_');
   if (/TEST|FIRST_CLASS|FOUR_DAY/.test(raw)) return 'TEST';
@@ -528,201 +384,41 @@ export function providerCanonicalMatchMetadata(row: Row): Row {
   return patch;
 }
 
-async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
-  const config = parseSupabaseHttpsConfig();
-  if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
-  const { url, apiKey } = config.credentials;
-  const updates = rows.filter(row => ['LIVE', 'INNINGS_BREAK', 'COMPLETED', 'CANCELLED', 'CANCELED', 'ABANDONED'].includes(String(row.status).toUpperCase()));
-  let updatedCount = 0;
-  await Promise.all(updates.map(async row => {
-    // Persist provider matches into the canonical player feed; never mutate manually created admin matches.
-    const matchId = String(row.external_match_id);
-    if (canonicalProviderMatchFormat(row.format) === 'TEST') return;
-    const lookup = await fetch(
-      url + '/rest/v1/cricket_matches?select=id,source_name,status,team_a,team_b,format,match_date,venue,runs,wickets,legal_balls,current_innings,target,batting_team,bowling_team,innings_scores&id=eq.' + encodeURIComponent(matchId) + '&limit=1',
-      { headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey }, signal: AbortSignal.timeout(10000) },
-    );
-    if (!lookup.ok) {
-      const detail = (await lookup.text().catch(() => '')).slice(0, 800);
-      throw new Error('CRICKET_PLAYER_MATCH_INNINGS_LOOKUP_HTTP_' + lookup.status + (detail ? ':' + detail : ''));
-    }
-    const existingRows = await lookup.json() as Row[];
-    if (!Array.isArray(existingRows) || !existingRows[0]) {
-      const format = canonicalProviderMatchFormat(row.format);
-      const status = ['IN_PROGRESS','LIVE'].includes(String(row.status).toUpperCase()) ? 'LIVE'
-        : String(row.status).toUpperCase() === 'INNINGS_BREAK' ? 'INNINGS_BREAK'
-        : ['COMPLETED','FINISHED','RESULT','NO_RESULT'].includes(String(row.status).toUpperCase()) ? 'COMPLETED'
-        : ['ABANDONED','CANCELLED','CANCELED'].includes(String(row.status).toUpperCase()) ? 'ABANDONED' : 'SCHEDULED';
-      const providerMatch: Row = {
-        id: matchId, source_name: SOURCE_NAME, external_match_id: matchId,
-        tournament: row.tournament || 'Cricket', format,
-        team_a: row.team_a, team_b: row.team_b, status,
-        match_date: row.match_date || null, start_time: row.start_time || null,
-        time_zone: row.time_zone || 'Asia/Kolkata', venue: row.venue || '',
-        overs_limit: cricketFormatOversLimit(format, row?.tournament),
-        match_category: 'INTERNATIONAL', current_innings: normalizePlayerMatchInnings(row.current_innings, 1),
-        runs: Number.isInteger(row.runs) ? row.runs : 0,
-        wickets: Number.isInteger(row.wickets) ? row.wickets : 0,
-        legal_balls: Number.isInteger(row.legal_balls) ? row.legal_balls : 0,
-        extras: 0, target: row.target ?? null,
-        batting_team: row.batting_team || null, bowling_team: row.bowling_team || null,
-        innings_scores: Array.isArray(row.innings_scores) ? row.innings_scores : [],
-        created_by: 'system:cricket-provider', updated_by: 'system:cricket-provider',
-        updated_at: new Date().toISOString(),
-      };
-      if (!providerMatch.team_a || !providerMatch.team_b) return;
-      const insert = await fetch(url + '/rest/v1/cricket_matches?on_conflict=id', {
-        method: 'POST',
-        headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json',
-          Prefer: 'resolution=merge-duplicates,return=minimal' },
-        body: JSON.stringify(providerMatch),
-        signal: AbortSignal.timeout(12000),
-      });
-      if (!insert.ok) {
-        const detail = (await insert.text().catch(() => '')).slice(0, 800);
-        throw new Error('CRICKET_PLAYER_MATCH_CREATE_HTTP_' + insert.status + (detail ? ':' + detail : ''));
-      }
-      updatedCount += 1;
-      return;
-    }
-    const current = existingRows[0];
-    // Provider sync must not overwrite a manually-created Cricket Admin match.
-    if (String(current.source_name || '') !== SOURCE_NAME) return;
-    // A delayed /live response must not resurrect a match already completed or abandoned.
-    if (shouldIgnoreStaleProviderMatchUpdate(current.status, row.status)) return;
-    const effectiveStatus = preserveTerminalProviderMatchStatus(current.status, row.status);
-    const previousInnings = Array.isArray(current.innings_scores) ? current.innings_scores : [];
-    const providerInnings = Array.isArray(row.innings_scores) ? row.innings_scores : [];
-    const currentInnings = normalizePlayerMatchInnings(row.current_innings, current.current_innings);
-    const inningsScores = mergeInningsScores(previousInnings, providerInnings, currentInnings, effectiveStatus);
-    const metadataPatch = providerCanonicalMatchMetadata(row);
-    const teamOrFormatChanged = ['team_a','team_b','format','overs_limit'].some(key =>
-      metadataPatch[key] !== undefined && JSON.stringify(metadataPatch[key]) !== JSON.stringify(current[key] ?? null));
-    if (teamOrFormatChanged && await hasCricketMarketActivity(url, apiKey, matchId)) {
-      // Never change A/B identity or match format after odds, orders or bets exist.
-      delete metadataPatch.team_a;
-      delete metadataPatch.team_b;
-      delete metadataPatch.format;
-      delete metadataPatch.overs_limit;
-    }
-    const patch: Row = {
-      ...metadataPatch,
-      status: effectiveStatus === 'CANCELLED' ? 'ABANDONED' : effectiveStatus,
-      current_innings: currentInnings,
-    };
-    if (row.runs !== null && row.runs !== undefined) patch.runs = row.runs;
-    if (row.wickets !== null && row.wickets !== undefined) patch.wickets = row.wickets;
-    if (row.legal_balls !== null && row.legal_balls !== undefined) patch.legal_balls = row.legal_balls;
-    if (row.target !== null && row.target !== undefined) patch.target = row.target;
-    if (row.batting_team) patch.batting_team = row.batting_team;
-    if (row.bowling_team) patch.bowling_team = row.bowling_team;
-    if (inningsScores.length) patch.innings_scores = inningsScores;
-    const changed = Object.entries(patch).filter(([key, value]) =>
-      JSON.stringify(current[key] ?? null) !== JSON.stringify(value ?? null));
-    if (!changed.length) return;
-    const changedPatch = Object.fromEntries(changed);
-    changedPatch.updated_at = new Date().toISOString();
-    const response = await fetch(
-      url + '/rest/v1/cricket_matches?id=eq.' + encodeURIComponent(matchId) + (current.status == null ? '&status=is.null' : '&status=eq.' + encodeURIComponent(String(current.status))),
-      {
-        method: 'PATCH',
-        headers: {
-          apikey: apiKey,
-          Authorization: 'Bearer ' + apiKey,
-          'Content-Type': 'application/json',
-          Prefer: 'return=minimal',
-        },
-        body: JSON.stringify(changedPatch),
-        signal: AbortSignal.timeout(12000),
-      },
-    );
-    if (!response.ok) {
-      const detail = (await response.text().catch(() => '')).slice(0, 1000);
-      throw new Error('CRICKET_PLAYER_MATCH_SCORE_SYNC_HTTP_' + response.status + (detail ? ':' + detail : ''));
-    }
-    updatedCount += 1;
-  }));
-  return updatedCount;
-}
-
 export interface CricketLiveScoreFanoutSinks {
   broadcast: (rows: Row[]) => number | Promise<number>;
-  persist: (rows: Row[]) => Promise<void>;
-  syncPlayerMatches: (rows: Row[]) => Promise<number>;
 }
 
-/** Send the same normalized provider rows to UI and DB concurrently. */
+/** Scores are transient only: cache in memory/Redis and broadcast, never write score rows to Supabase. */
 export async function fanOutCricketLiveScores(
-  rows: Row[],
-  sinks: CricketLiveScoreFanoutSinks = {
-    broadcast: broadcastCricketLiveScores,
-    persist: persistLiveScores,
-    syncPlayerMatches: syncCreatedPlayerMatchScores,
-  },
+  rows: Row[], sinks: CricketLiveScoreFanoutSinks = { broadcast: broadcastCricketLiveScores },
 ): Promise<{ uiClientsReached: number; playerMatchesUpdated: number; failures: string[] }> {
-  // Database is the source of truth for player display. Persist both DB
-  // destinations before publishing the same normalized rows to WebSocket UI.
-  try {
-    await sinks.persist(rows);
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    console.error('[cricket-provider] fan-out blocked before UI broadcast: provider DB persistence failed', detail);
-    return { uiClientsReached: 0, playerMatchesUpdated: 0, failures: ['provider_score_persistence:' + detail] };
-  }
-
-  let playerMatchesUpdated = 0;
-  try {
-    playerMatchesUpdated = Number(await sinks.syncPlayerMatches(rows)) || 0;
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    console.error('[cricket-provider] fan-out blocked before UI broadcast: player match persistence failed', detail);
-    return { uiClientsReached: 0, playerMatchesUpdated: 0, failures: ['player_match_persistence:' + detail] };
-  }
-
-  // Refresh the durable/in-process cache after DB writes and before the UI
-  // broadcast, so a reconnecting client always sees the latest persisted score.
   try {
     await setCricketLiveScoreSnapshot(rows.map((row) => ({
-      matchId: String(row.external_match_id),
-      teamA: row.team_a || null,
-      teamB: row.team_b || null,
-      status: String(row.status || 'UNKNOWN').toUpperCase(),
-      runs: Number.isInteger(row.runs) ? row.runs : null,
-      wickets: Number.isInteger(row.wickets) ? row.wickets : null,
-      overs: row.overs == null ? null : String(row.overs),
+      matchId: String(row.external_match_id), teamA: row.team_a || null, teamB: row.team_b || null,
+      tournament: row.tournament || null, venue: row.venue || null, matchDate: row.match_date || null,
+      sourceUrl: row.source_url || SOURCE_URL, sourceName: SOURCE_NAME,
+      status: String(row.status || 'UNKNOWN').toUpperCase(), runs: Number.isInteger(row.runs) ? row.runs : null,
+      wickets: Number.isInteger(row.wickets) ? row.wickets : null, overs: row.overs == null ? null : String(row.overs),
       legalBalls: Number.isInteger(row.legal_balls) ? row.legal_balls : null,
       runRate: Number.isFinite(Number(row.run_rate)) ? Number(row.run_rate) : null,
-      target: Number.isInteger(row.target) ? row.target : null,
-      currentInnings: Number.isInteger(row.current_innings) ? row.current_innings : null,
-      // Keep the complete provider scorecard (batting, bowling, extras, FOW)
-      // in the cache, not only the compact live score fields.
+      target: Number.isInteger(row.target) ? Number(row.target) : null,
+      currentInnings: Number.isInteger(row.current_innings) ? Number(row.current_innings) : null,
       inningsScores: Array.isArray(row.innings_scores) ? row.innings_scores : [],
-      scorecard: Array.isArray(row.innings_scores) ? row.innings_scores : [],
-      raw_payload: row.raw_payload && typeof row.raw_payload === 'object' ? row.raw_payload : null,
-      scoreText: String(row.score_text || 'Score not available'),
-      battingTeam: row.batting_team || null,
-      bowlingTeam: row.bowling_team || null,
-      scorecardAvailable: row.scorecard_available === true,
-      scorecardMessage: row.scorecard_message || null,
-      matchFormat: row.raw_payload?.predictions?.match_format || row.format || null,
-      winProbability: row.raw_payload?.predictions?.win_probability || null,
+      scorecard: Array.isArray(row.innings_scores) ? row.innings_scores : [], raw_payload: row.raw_payload || null,
+      scoreText: row.score_text || null, battingTeam: row.batting_team || null, bowlingTeam: row.bowling_team || null,
+      scorecardAvailable: row.scorecard_available === true, scorecardMessage: row.scorecard_message || null,
+      matchFormat: row.format || null, winProbability: row.raw_payload?.predictions?.win_probability ?? null,
       ballByBall: Array.isArray(row.raw_payload?.predictions?.ball_by_ball) ? row.raw_payload.predictions.ball_by_ball : [],
       probabilityTimeline: Array.isArray(row.raw_payload?.predictions?.probability_timeline) ? row.raw_payload.predictions.probability_timeline : [],
-      updatedAt: row.last_synced_at || null,
+      updatedAt: row.last_synced_at || new Date().toISOString(),
     })));
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    console.error('[cricket-provider] cache refresh failed after DB persistence; UI broadcast blocked', detail);
-    return { uiClientsReached: 0, playerMatchesUpdated, failures: ['score_cache:' + detail] };
+    return { uiClientsReached: 0, playerMatchesUpdated: 0, failures: ['score_cache:' + (error instanceof Error ? error.message : String(error))] };
   }
-
   try {
-    const uiClientsReached = Number(await sinks.broadcast(rows)) || 0;
-    return { uiClientsReached, playerMatchesUpdated, failures: [] };
+    return { uiClientsReached: Number(await sinks.broadcast(rows)) || 0, playerMatchesUpdated: 0, failures: [] };
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    console.error('[cricket-provider] WebSocket broadcast failed after DB persistence', detail);
-    return { uiClientsReached: 0, playerMatchesUpdated, failures: ['ui_broadcast:' + detail] };
+    return { uiClientsReached: 0, playerMatchesUpdated: 0, failures: ['ui_broadcast:' + (error instanceof Error ? error.message : String(error))] };
   }
 }
 
@@ -777,127 +473,11 @@ export async function inspectCricketLiveScoreDatabaseSync(): Promise<{
 }> {
   const snapshots = (await getCricketLiveScoreSnapshot()).filter((item: any) =>
     ['LIVE', 'UNKNOWN'].includes(String(item.status ?? '').toUpperCase()));
-  const config = parseSupabaseHttpsConfig();
-  if (!config.configured || !config.valid) throw new Error('CRICKET_DATABASE_NOT_CONFIGURED');
-  const { url, apiKey } = config.credentials;
-
-  // Query Supabase independently of the in-memory/Redis snapshot. Restrict
-  // reconciliation to active/unknown matches; terminal rows are immutable
-  // against stale live polls and are handled by the normal result sync.
-  const query = 'select=external_match_id,status,team_a,team_b,tournament,format,match_date,venue,runs,wickets,overs,legal_balls,run_rate,target,current_innings,innings_scores,score_text,scorecard_available,last_synced_at'
-    + '&status=in.(LIVE,UNKNOWN)&order=last_synced_at.asc&limit=1000';
-  const response = await fetch(url + '/rest/v1/cricket_provider_live_scores?' + query, {
-    headers: { apikey: apiKey, Authorization: 'Bearer ' + apiKey, Accept: 'application/json' },
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!response.ok) {
-    const detail = (await response.text().catch(() => '')).slice(0, 1000);
-    throw new Error('CRICKET_LIVE_SCORE_RECONCILE_LOOKUP_HTTP_' + response.status + (detail ? ':' + detail : ''));
-  }
-
-  const storedRows = await response.json() as Row[];
-  const storedById = new Map<string, Row>((Array.isArray(storedRows) ? storedRows : [])
-    .map(row => [String(row.external_match_id), row] as [string, Row]));
-  const snapshotById = new Map<string, Row>((snapshots as Row[])
-    .map(row => [String(row.matchId ?? row.external_match_id ?? ''), row] as [string, Row])
-    .filter(([id]) => Boolean(id)));
-  const staleCutoff = Date.now() - 5 * 60 * 1000;
-  let missing = 0, stale = 0, mismatched = 0, databaseOnly = 0;
-  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-
-  for (const snapshot of snapshots as Row[]) {
-    const id = String(snapshot.matchId ?? snapshot.external_match_id ?? '');
-    if (!id) continue;
-    const stored = storedById.get(id);
-    if (!stored) { missing += 1; continue; }
-    const syncedAt = Date.parse(String(stored.last_synced_at || ''));
-    if (!Number.isFinite(syncedAt) || syncedAt < staleCutoff) stale += 1;
-    const fieldsMatch =
-      same(String(stored.status || '').toUpperCase(), String(snapshot.status || '').toUpperCase()) &&
-      same(stored.runs, snapshot.runs) &&
-      same(stored.wickets, snapshot.wickets) &&
-      same(stored.overs == null ? null : String(stored.overs), snapshot.overs ?? null) &&
-      same(stored.legal_balls, snapshot.legalBalls ?? null) &&
-      same(stored.run_rate, snapshot.runRate ?? null) &&
-      same(stored.target, snapshot.target ?? null) &&
-      same(stored.current_innings, snapshot.currentInnings ?? null) &&
-      same(stored.score_text, snapshot.scoreText ?? null) &&
-      same(stored.scorecard_available, snapshot.scorecardAvailable ?? false) &&
-      same(stored.innings_scores || [], snapshot.inningsScores || []);
-    if (!fieldsMatch) mismatched += 1;
-  }
-
-  // A DB row still marked LIVE/UNKNOWN but absent from the current Provider
-  // list must be checked by its own match score endpoint. The full live list
-  // alone cannot resolve matches that have disappeared from that list.
-  const databaseOnlyRows = [...storedById.entries()]
-    .filter(([id]) => !snapshotById.has(id))
-    .map(([, row]) => row);
-  const resolvedRows: Row[] = [];
-  let databaseOnlyResolved = 0;
-  // Keep upstream requests bounded after a restart with a large DB-only set.
-  // Five concurrent match lookups avoid a long serial queue without flooding
-  // the free provider service; unprocessed rows remain eligible next cycle.
-  const pendingDatabaseOnly = databaseOnlyRows.slice();
-  const reconcileWorker = async () => {
-    while (pendingDatabaseOnly.length) {
-      const stored = pendingDatabaseOnly.shift();
-      if (!stored) return;
-      const id = String(stored.external_match_id || '');
-      if (!id) { databaseOnly += 1; continue; }
-      try {
-        const scorePayload: any = await requestBlacff07('match/score', id);
-        if (!hasProviderScoreEvidence(scorePayload)) {
-          databaseOnly += 1;
-          continue;
-        }
-        const fixture = {
-          id,
-          status: stored.status,
-          team_a: stored.team_a,
-          team_b: stored.team_b,
-          tournament: stored.tournament,
-          match_format: stored.format,
-          match_date: stored.match_date,
-          venue: stored.venue,
-        };
-        const normalized = normalizeBlacff07LiveScore(fixture, scorePayload);
-        if (!normalized) {
-          databaseOnly += 1;
-          continue;
-        }
-        resolvedRows.push(mergeProviderScorecardDetails(normalized, snapshotById.get(id) || stored));
-      } catch (error) {
-        databaseOnly += 1;
-        console.warn('[cricket-provider] DB-only match score lookup failed', {
-          matchId: id,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(5, pendingDatabaseOnly.length) }, () => reconcileWorker()));
-  databaseOnly += Math.max(0, databaseOnlyRows.length - resolvedRows.length - databaseOnly);
-  if (resolvedRows.length) {
-    const fanout = await fanOutCricketLiveScores(resolvedRows);
-    if (fanout.failures.length) {
-      databaseOnly += resolvedRows.length;
-      console.warn('[cricket-provider] DB-only match reconciliation persistence failed', fanout.failures);
-    } else {
-      databaseOnlyResolved = resolvedRows.length;
-      console.info('[cricket-provider] DB-only matches reconciled by match score endpoint', {
-        resolved: databaseOnlyResolved,
-        playerMatchesUpdated: fanout.playerMatchesUpdated,
-        uiClientsReached: fanout.uiClientsReached,
-      });
-    }
-  }
-
-  return {
-    checked: snapshots.length + storedById.size,
-    missing, stale, mismatched, databaseOnly, databaseOnlyResolved,
-    needsSync: shouldRequestProviderSync({ missing, mismatched, databaseOnly }),
-  };
+  const stale = snapshots.filter((item: any) => {
+    const timestamp = Date.parse(String(item.updatedAt ?? ''));
+    return !Number.isFinite(timestamp) || Date.now() - timestamp > 5 * 60 * 1000;
+  }).length;
+  return { checked: snapshots.length, missing: 0, stale, mismatched: 0, databaseOnly: 0, databaseOnlyResolved: 0, needsSync: false };
 }
 
 export type CricketScorePollEndpoint = 'match/live' | 'match/score';
@@ -991,14 +571,8 @@ export async function syncBlacff07LiveScores(
         playerMatchesUpdated: fanout.playerMatchesUpdated,
       });
     }
-    await markStaleLiveScores().catch(error => {
-      console.warn('[cricket-provider] stale score cleanup failed', error instanceof Error ? error.message : String(error));
-    });
     console.info('[cricket-provider] live score event delivered', { providerRows: uniqueRows.length, uiClientsReached: fanout.uiClientsReached, persistenceFailures: fanout.failures.length });
   } else {
-    void markStaleLiveScores().catch(error => {
-      console.warn('[cricket-provider] stale score cleanup failed', error instanceof Error ? error.message : String(error));
-    });
   }
   const scoreValuesAvailable = uniqueRows.filter(row => row.runs !== null && row.wickets !== null).length;
   console.info('[cricket-provider] live score normalization summary', { fixtures: fixtures.length, normalized: uniqueRows.length, skipped: fixtures.length - uniqueRows.length, skipReasons, scoreValuesAvailable });
