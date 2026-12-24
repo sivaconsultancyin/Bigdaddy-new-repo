@@ -187,6 +187,11 @@ private fun SignedInHome(
     var walletError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     var walletOpen by remember { mutableStateOf(false) }
+    var profileOpen by remember { mutableStateOf(false) }
+    if (profileOpen && session.role == "PLAYER") {
+        ProfileScreen(user = session.user, onBack = { profileOpen = false })
+        return
+    }
     if (walletOpen && session.role == "PLAYER") {
         WalletHub(token = session.token, onBack = { walletOpen = false })
         return
@@ -250,6 +255,7 @@ private fun SignedInHome(
             Card(
                 modifier = Modifier.fillMaxWidth().clickable {
                     if (session.role == "PLAYER" && module.first == "Wallet & Activity") walletOpen = true
+                    if (session.role == "PLAYER" && module.first == "Profile") profileOpen = true
                 },
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(containerColor = Panel)
