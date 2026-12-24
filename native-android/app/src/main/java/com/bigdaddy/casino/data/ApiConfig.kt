@@ -5,5 +5,5 @@ package com.bigdaddy.casino.data
  * in an Android client. Authenticated requests will use short-lived user tokens.
  */
 object ApiConfig {
-    const val BASE_URL = "https://bigdaddy-casino-backend-6ig0.onrender.com"
+    const val BASE_URL = "https://bigdaddy-casino-backend.onrender.com"
 }
