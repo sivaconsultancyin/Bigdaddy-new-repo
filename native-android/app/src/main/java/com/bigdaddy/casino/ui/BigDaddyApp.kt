@@ -1,6 +1,7 @@
 package com.bigdaddy.casino.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -185,6 +186,11 @@ private fun SignedInHome(
     var walletLoading by remember { mutableStateOf(false) }
     var walletError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    var walletOpen by remember { mutableStateOf(false) }
+    if (walletOpen && session.role == "PLAYER") {
+        WalletHub(token = session.token, onBack = { walletOpen = false })
+        return
+    }
 
     Column(
         modifier = Modifier.fillMaxSize().background(Color(0xFF050608))
@@ -242,7 +248,9 @@ private fun SignedInHome(
         Text("Your workspace", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         roleModules(session.role).forEach { module ->
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().clickable {
+                    if (session.role == "PLAYER" && module.first == "Wallet & Activity") walletOpen = true
+                },
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(containerColor = Panel)
             ) {
