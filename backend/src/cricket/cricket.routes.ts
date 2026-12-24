@@ -123,7 +123,7 @@ async function autoSettleProviderMatch(row: any): Promise<void> {
   const tossWinnerKey = String(match.toss_winner || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const teamAKey = String(match.team_a || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const teamBKey = String(match.team_b || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const canSettleToss = outcome === 'VOID' || tossWinnerKey === teamAKey || tossWinnerKey === teamBKey;
+  const canSettleToss = outcome === 'VOID' || (Boolean(tossWinnerKey) && (tossWinnerKey === teamAKey || tossWinnerKey === teamBKey));
   const hasSettleableVirtualWinnerBets = marketTypes.some((marketType) =>
     ['MATCH_ODDS', 'BOOKMAKER'].includes(marketType)
       || (marketType === 'TOSS' && canSettleToss));
