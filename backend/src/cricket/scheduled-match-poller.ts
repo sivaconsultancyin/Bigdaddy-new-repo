@@ -1,3 +1,5 @@
+import { normalizeProviderMatchStatus } from './provider-live-status';
+
 export type ScheduledFixtureTime = { match_date?: string | null; start_time?: string | null; time_zone?: string | null; };
 
 export function scheduledFixtureStartAt(fixture: ScheduledFixtureTime): number | null {
@@ -47,7 +49,10 @@ export function isScheduledFixtureVisibleDuringStartGrace(fixture: ScheduledFixt
 }
 export function hasProviderLiveScoreEvidence(row: { status?: unknown; runs?: unknown; wickets?: unknown; legal_balls?: unknown; overs?: unknown; score_text?: unknown; }): boolean {
   const status = String(row.status || '').trim().toUpperCase();
-  if (['LIVE','IN_PROGRESS','INNINGS_BREAK','COMPLETED','COMPLETE','FINISHED','RESULT','CANCELLED','CANCELED','ABANDONED','NO_RESULT'].includes(status)) return true;
+  // Cricbuzz can return a final result as natural-language status text, e.g.
+  // "India won by 5 wickets". Do not drop that response before settlement.
+  if (['LIVE','IN_PROGRESS','INNINGS_BREAK','COMPLETED','COMPLETE','FINISHED','RESULT','CANCELLED','CANCELED','ABANDONED','NO_RESULT'].includes(status)
+    || ['COMPLETED','CANCELLED'].includes(normalizeProviderMatchStatus(status))) return true;
   const positive = (value: unknown) => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value)) && Number(value) > 0;
   if (positive(row.runs) || positive(row.wickets) || positive(row.legal_balls)) return true;
   const overs = String(row.overs ?? '').match(/^(\d+)(?:\.(\d))?$/);
