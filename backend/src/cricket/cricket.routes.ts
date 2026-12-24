@@ -729,16 +729,36 @@ export async function syncCricketPlayerWindowFixtures(): Promise<void> {
   await autoPublishPlayerWindowFixtures();
 }
 
+const providerLiveMatchMetadataCache = new Map<string, { row: any; expiresAt: number }>();
+const PROVIDER_LIVE_MATCH_METADATA_TTL_MS = 30_000;
+
 export async function syncCricketProviderLiveMatches(): Promise<void> {
   const cachedScores = await getCricketLiveScoreSnapshot();
   const active = (cachedScores || []).filter((score:any) => String(score.status || '').toUpperCase() === 'LIVE');
   if (!active.length) return;
-  const ids = active.map((score:any) => encodeURIComponent(String(score.matchId))).filter(Boolean);
-  const matches = await supabaseRequest<any[]>('GET',
-    `cricket_matches?select=id,tournament,format,overs_limit,team_a,team_b,match_date,updated_at&source_name=eq.blacff07%2Fcricket-api&id=in.(${ids.join(',')})&limit=200`);
-  const byId = new Map((matches || []).map((match:any) => [String(match.id), match]));
+  const matchIds = active.map((score:any) => String(score.matchId || '')).filter(Boolean);
+  const now = Date.now();
+  for (const [id, entry] of providerLiveMatchMetadataCache) {
+    if (entry.expiresAt <= now && !matchIds.includes(id)) providerLiveMatchMetadataCache.delete(id);
+  }
+  // Fixture metadata changes rarely. Reuse it between score ticks and only
+  // query Supabase for newly-live matches or expired metadata.
+  const missingIds = matchIds.filter((id) => {
+    const entry = providerLiveMatchMetadataCache.get(id);
+    return !entry || entry.expiresAt <= now;
+  });
+  if (missingIds.length) {
+    const ids = missingIds.map(encodeURIComponent);
+    const matches = await supabaseRequest<any[]>('GET',
+      `cricket_matches?select=id,tournament,format,overs_limit,team_a,team_b,match_date,updated_at&source_name=eq.blacff07%2Fcricket-api&id=in.(${ids.join(',')})&limit=200`);
+    for (const match of matches || []) {
+      providerLiveMatchMetadataCache.set(String(match.id), {
+        row: match, expiresAt: now + PROVIDER_LIVE_MATCH_METADATA_TTL_MS,
+      });
+    }
+  }
   for (const score of active) {
-    const match:any = byId.get(String(score.matchId));
+    const match:any = providerLiveMatchMetadataCache.get(String(score.matchId))?.row;
     if (!match) continue;
     try { await refreshScoreDrivenMarketOdds({ ...match, status:'LIVE' }); }
     catch(error:any) { console.warn('[cricket-odds] automatic repricing skipped', { matchId:match.id, reason:error?.message || String(error) }); }
