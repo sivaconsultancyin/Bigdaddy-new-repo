@@ -6,12 +6,10 @@ ALTER TABLE public.cricket_matches
 ALTER TABLE public.cricket_matches
   ADD CONSTRAINT cricket_matches_overs_limit_check
   CHECK (
-    overs_limit BETWEEN 0 AND 50
-    AND (
-      (format = 'T20' AND overs_limit = 20)
-      OR (format = 'ODI' AND overs_limit = 50)
-      OR format = 'LEAGUE'
-    )
+    (format = 'ODI' AND overs_limit = 50)
+    OR (format = 'T20' AND overs_limit = 20)
+    OR (format = 'LEAGUE' AND overs_limit BETWEEN 0 AND 50)
+    OR (format NOT IN ('ODI', 'T20', 'LEAGUE') AND overs_limit = 0)
   );
 
 COMMENT ON COLUMN public.cricket_matches.overs_limit IS
