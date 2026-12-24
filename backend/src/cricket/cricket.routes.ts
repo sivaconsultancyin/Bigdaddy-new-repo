@@ -626,8 +626,23 @@ cricketRouter.post('/matches/:matchId/bets', authenticateJWT, async (req: Authen
     const marketType=String(req.body?.marketType||'').trim().toUpperCase();
     if(!['MATCH_ODDS','BOOKMAKER','TOSS','FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS'].includes(marketType))return res.status(400).json({error:'INVALID_OR_MISSING_CRICKET_MARKET_TYPE'});
     if(marketType==='MATCH_ODDS')return res.status(409).json({error:'MATCH_ODDS_USE_HYBRID_EXCHANGE_ENGINE'});
+    let liveScoreSnapshot: Record<string, unknown> | null = null;
+    if(marketType.startsWith('FANCY_')){
+      const liveScores=await getCricketLiveScoreSnapshot();
+      const liveScore=liveScores.find(row=>String(row.matchId)===String(req.params.matchId));
+      if(!liveScore||String(liveScore.status||'').toUpperCase()!=='LIVE')
+        return res.status(409).json({error:'CRICKET_LIVE_SCORE_UNAVAILABLE'});
+      liveScoreSnapshot={
+        status:liveScore.status,
+        currentInnings:liveScore.currentInnings,
+        legalBalls:liveScore.legalBalls,
+        wickets:liveScore.wickets,
+        updatedAt:liveScore.updatedAt,
+      };
+    }
     const result=await supabaseRequest<any>('POST','rpc/cricket_place_virtual_token_bet',{
-      p_match_id:String(req.params.matchId),p_user_id:req.user!.id,p_selection:selection,p_side:side,p_stake:amount,p_idempotency_key:idempotencyKey,p_market_type:marketType
+      p_match_id:String(req.params.matchId),p_user_id:req.user!.id,p_selection:selection,p_side:side,p_stake:amount,
+      p_idempotency_key:idempotencyKey,p_market_type:marketType,p_live_score_snapshot:liveScoreSnapshot
     });
     const savedMarketType=String(result?.bet?.market_type||result?.marketType||'').toUpperCase();
     if(savedMarketType!==marketType)return res.status(500).json({error:'CRICKET_MARKET_TYPE_PERSISTENCE_MISMATCH',requestedMarketType:marketType,savedMarketType:savedMarketType||null});
