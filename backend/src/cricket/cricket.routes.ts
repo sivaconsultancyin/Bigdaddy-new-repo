@@ -724,9 +724,10 @@ export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches
         // a winner/no-result decision remains eligible for a later provider retry.
         const resolution = resolveProviderMatchSettlement(row);
         if (!resolution) continue;
-        if (resolution.kind === 'WINNER' && providerFinalScoreSnapshot(row).innings.length < 2) {
+        const finalScore = providerFinalScoreSnapshot(row);
+        if (resolution.kind === 'WINNER' && finalScore.innings.length < 2) {
           console.info('[cricket-auto-settlement] final scorecard incomplete; will retry provider lookup', {
-            matchId: id, availableInnings: providerFinalScoreSnapshot(row).innings.length,
+            matchId: id, availableInnings: finalScore.innings.length,
           });
           continue;
         }
