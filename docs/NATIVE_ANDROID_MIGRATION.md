@@ -1,30 +1,106 @@
-# BigDaddy Native Android Migration
+# BigDaddy Casino — Existing Architecture & Native Android Migration
 
-## Goal
-Replace the current React/Vite + Capacitor WebView presentation with a Kotlin + Jetpack Compose Android client for Player, Owner, Admin, Cricket Admin and Football Admin. Keep the existing Node/Express backend, Supabase persistence, REST contracts and WebSocket services as the system of record.
+## 1. Purpose and migration rule
+This document records the architecture found in the existing `main` source and defines the target native Android client. The migration is developed in this single draft PR (#279) on `feature/native-android-compose-foundation`. Do not merge this PR or modify `main` as part of this work unless the owner explicitly requests it.
 
-## Current repository baseline
-- Web client: React 19, Vite, TypeScript under `src/` and `frontend/`.
-- Backend: Node.js + Express under `backend/` and `server.ts`.
-- Existing Android packaging: Capacitor 7 configuration and APK workflows.
-- Existing package identity: `com.bigdaddy.casino`.
-- Existing backend API origin used by Android/web build workflow: `https://bigdaddy-casino-backend-6ig0.onrender.com`.
+**Core rule:** replace the Android presentation/client, not the existing business platform. Keep the existing backend as the authority for identity, roles, wallet balances, bets, odds, game outcomes, escrow, settlement, match state and persistence. Do not recreate these rules in Android.
 
-## Native target
-- Kotlin + Jetpack Compose, Material 3, Navigation Compose.
-- Repository/data layer for REST and authenticated WebSocket access.
-- Role-aware navigation driven only by the backend-authenticated user role. Do not expose a client-side role picker or trust a role supplied by the client.
-- Keep all wallet arithmetic, bet validation, odds, game outcomes, escrow and settlement on the backend. Android must display server-confirmed values only.
-- Never embed Supabase service-role credentials, signing keys, or other server secrets in the APK.
+## 2. Existing repository architecture (verified from source)
 
-## Migration phases
-1. **Foundation (this PR):** isolated Gradle Android project, Compose theme/entry point, API configuration/client boundary, and CI debug APK workflow.
-2. **Authentication:** inspect and map existing auth request/response/session contracts; implement secure token storage and refresh/logout.
-3. **Shared player shell:** native navigation, wallet summary, profile, history, deposit/withdrawal and notifications.
-4. **Games:** port game screens one by one while preserving existing backend contracts and real-time behavior.
-5. **Operations roles:** Owner, Admin, Cricket Admin and Football Admin navigation and permissions based on verified server role.
-6. **Hardening:** reconnect behavior, lifecycle-aware WebSockets, accessibility, offline/error states, security review and device testing.
-7. **Release:** signing via GitHub Actions secrets only, versioning, artifact validation and staged rollout.
+### Web client
+- React 19 + TypeScript + Vite; application entry is `src/main.tsx` and main role-aware shell is `src/App.tsx`.
+- Reusable UI, contexts and pages are under `frontend/src/`; shared domain types/constants/utilities are under `shared/`.
+- Current web client includes authentication/session context, game state context, player dashboard, profile, deposit, withdrawal, referral, tier and history pages; cricket/football live score views; and role-specific administration panels.
+- Existing web UI is retained during migration and remains a reference for behavior and API contracts.
 
-## Important scope boundary
-This foundation does not claim that the existing React screens have already been ported. It intentionally does not change or remove the existing Capacitor project or APK workflows. The first CI run validates the isolated native project; subsequent PRs will migrate each feature with API contract tests.
+### Backend/API
+- Node.js 22 + TypeScript + Express; process entry point is root `server.ts`.
+- Routes/services are organized under `backend/src/`. The server mounts authentication, wallet, token request, withdrawal, audit, health-monitor, game, cricket, football and exchange modules.
+- JWT authentication and backend role checks protect privileged operations. Roles observed in the app include PLAYER, OWNER, ADMIN, SUPER_ADMIN, CRICKET_ADMIN and FOOTBALL_ADMIN.
+- The backend initializes storage and game engines before serving requests, and shuts down engines through lifecycle hooks.
+
+### Casino game engines
+- Dedicated backend modules exist for Aviator, Roulette, Dice, Dragon Tiger and Andar Bahar.
+- Engines are authoritative server-side components. Their round state, bets, history, durable persistence and settlement must remain backend-controlled.
+- Do not add Teen Patti as part of the migration.
+
+### Cricket, football and exchange
+- Cricket has its own backend routes and provider/synchronization services, live-score cache, scorecard/probability payload handling, market/odds logic and WebSocket fan-out.
+- The configured cricket provider integration includes the existing blacff07 provider adapter and fixture/live-score synchronization code. Keep provider ingestion and match reconciliation on the backend.
+- Football has dedicated routes and Supabase-backed match/market/bet operations, including due-match promotion and role-protected market administration.
+- The exchange module supports cricket/football markets, order/bet operations and market-scoped realtime events. Preserve the existing contract and settlement rules; do not assume it is identical to fixed-odds match betting.
+
+### Data and persistence
+- Shared domain models and money helpers live in `shared/src/`.
+- Backend persistence is implemented through `backend/src/db/`, including the storage engine, PostgreSQL adapter and Supabase HTTPS Data API adapter.
+- Production Supabase HTTPS access uses server-only credentials (service-role/secret key) from environment variables. These credentials must never be included in the APK or returned to the Android client.
+- Persisted domains include users/roles, wallets, transactions, ledger entries, token/withdrawal requests, referral data, game state/rounds/bets, audit/health data and sport markets/matches as applicable.
+- Financial values must preserve the existing decimal/paise rules and database atomicity/idempotency. Android only renders server-confirmed balances and results.
+
+### Realtime
+- The backend attaches a WebSocket server at `/ws`.
+- Existing subscriptions cover casino game state, cricket live scores and exchange market events. Native Android must use lifecycle-aware subscriptions, reconnect safely, resubscribe after reconnect and avoid polling as a substitute for existing push updates.
+- Keep message shapes compatible with the current backend.
+
+### Deployment and build
+- `render.yaml` defines a Render Node web service for the backend and a separate Render static site for the Vite frontend.
+- `Dockerfile` and `docker-compose.yml` provide a containerized combined application path; Docker is a deployment/runtime option, not something that runs inside the APK.
+- Existing Capacitor 7 dependencies/configuration and web APK workflows are not removed by this migration.
+- Existing Android application identity is `com.bigdaddy.casino`.
+
+## 3. Target Android architecture
+
+### Native presentation
+- Kotlin + Jetpack Compose + Material 3 + Navigation Compose.
+- A single native Android application with role-aware destinations for Player, Owner, Admin, Cricket Admin and Football Admin.
+- The role and permissions come from the authenticated backend session. No client-side role selector and no trusting role claims supplied by the device.
+- Shared design system, compact mobile layouts, loading/error/empty states, accessibility and lifecycle-aware state handling.
+
+### Native app layers
+1. **Compose UI:** screens and reusable components only.
+2. **Navigation/session:** authenticated navigation, role gates, logout and session expiry.
+3. **ViewModels/state:** screen state and user actions; no financial/game authority.
+4. **Repositories:** typed REST and WebSocket interfaces matching existing backend contracts.
+5. **Data/security:** secure session-token storage, network timeouts, TLS, redacted logs and safe reconnect behavior.
+
+### Feature coverage
+- Authentication and session recovery.
+- Player: dashboard, main wallet, deposit/token requests, withdrawal, profile, history, referral and tiers.
+- Casino: Aviator, Dice, Dragon Tiger, Andar Bahar and Roulette.
+- Cricket: live/upcoming views, scorecard and market/bet experiences supported by current backend.
+- Football: live/upcoming views, markets and bets supported by current backend.
+- Owner/Admin: only the existing authorized management, user, wallet/payment, audit and reporting functions.
+- Cricket Admin and Football Admin: separate role-scoped operational screens, matching current backend permissions.
+
+## 4. Non-negotiable correctness and security
+- Backend remains authoritative for authentication, authorization, wallet arithmetic, ledger writes, odds, bet validation, game results, escrow, settlement, refunds and idempotency.
+- Use the existing Main Wallet behavior for cricket as defined by the current product contract; do not invent a second cricket wallet.
+- Preserve money precision; do not use floating-point arithmetic for financial calculations.
+- Never ship Supabase service-role/secret keys, JWT signing secrets, database credentials or Android signing material inside the APK.
+- Store only user session credentials on-device using Android secure storage; never persist privileged backend secrets.
+- WebSocket messages are realtime updates, not proof of a financial transaction. Confirm writes through authenticated backend responses.
+- Keep the web client, current backend routes, Render deployment and existing Capacitor workflows working while native coverage grows.
+
+## 5. Single-PR implementation plan
+All work stays in this PR and branch. Each stage must be implemented, tested and reviewed before moving to the next:
+1. **Architecture and contract inventory:** map auth, roles, wallet, game, cricket, football, exchange and WebSocket request/response shapes from source/tests.
+2. **Native foundation:** Gradle/Compose build, theme, API configuration, networking and CI APK artifact.
+3. **Authentication:** login, session persistence/refresh, logout, expired-session handling and server-derived role.
+4. **Player shell:** navigation, main wallet, profile, history, deposit/token requests, withdrawal, referral and tiers.
+5. **Casino games:** port each existing game screen and realtime behavior without moving game logic to Android.
+6. **Sports:** cricket provider/live-score/scorecard/markets and football matches/markets/bets.
+7. **Operations roles:** Owner, Admin, Cricket Admin and Football Admin pages with backend-enforced permissions.
+8. **Hardening and release:** reconnect/lifecycle tests, security review, API contract tests, device checks, release signing through CI secrets and APK artifact verification.
+
+## 6. Current implementation status
+The current branch contains only the isolated Kotlin/Compose foundation, API client skeleton, migration documentation and debug-APK CI workflow. It is **not yet a complete native app**: authentication, role navigation, wallet, game screens, sports screens, administration screens and production WebSocket integration still need implementation.
+
+## 7. Acceptance criteria
+- Debug and release builds compile reproducibly in CI.
+- All six existing roles reach only their authorized native destinations.
+- Existing backend API contracts and current web app remain compatible.
+- Player wallet, bets and settlements match backend-confirmed values exactly.
+- Casino and sports realtime subscriptions reconnect/resubscribe without duplicate actions.
+- No privileged secrets are present in APK contents or client logs.
+- Core flows have automated tests and are verified on a real Android device.
+- Work remains in this PR until the owner reviews and explicitly approves merging.
