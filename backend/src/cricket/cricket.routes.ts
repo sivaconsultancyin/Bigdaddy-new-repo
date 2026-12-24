@@ -573,6 +573,10 @@ export async function syncCricketScheduledMatchesNearStart(): Promise<{ due: num
  * provider score payloads remain transient and are never fanned out or persisted.
  */
 const openBetProviderMatchCursor = new OpenBetMatchCursor(1000);
+// Keep an explicit final provider result in memory so a completed match is not
+// fetched from the upstream API every minute while score-line markets remain open.
+// On process restart, the result is fetched once again and repopulates this cache.
+const providerFinalResultCache = new Map<string, any>();
 
 export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches: number; checked: number; completed: number; failures: number }> {
   // Walk the complete OPEN-bet reference set in stable pages. The cursor keeps
@@ -626,6 +630,18 @@ export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches
       const id = String(match.external_match_id || match.id || '');
       if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) continue;
       checked += 1;
+      const cachedFinalResult = providerFinalResultCache.get(id);
+      if (cachedFinalResult) {
+        try {
+          if (await autoSettleProviderMatch(cachedFinalResult)) completed += 1;
+        } catch (error: any) {
+          failures += 1;
+          console.warn('[cricket-auto-settlement] cached final-result retry failed', {
+            matchId: id, reason: error?.message || String(error),
+          });
+        }
+        continue;
+      }
       try {
         const payload = await requestBlacff07('match/score', id);
         const fixture = {
@@ -636,6 +652,10 @@ export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches
         };
         const row = normalizeBlacff07LiveScore(fixture, payload);
         if (!row || !['COMPLETED', 'CANCELLED'].includes(String(row.status).toUpperCase())) continue;
+        // Only cache an explicit final result. A bare terminal status without
+        // a winner/no-result decision remains eligible for a later provider retry.
+        if (!resolveProviderMatchSettlement(row)) continue;
+        providerFinalResultCache.set(id, row);
         const settled = await autoSettleProviderMatch(row);
         if (settled) completed += 1;
         console.info('[cricket-auto-settlement] open-bet final result checked', {
