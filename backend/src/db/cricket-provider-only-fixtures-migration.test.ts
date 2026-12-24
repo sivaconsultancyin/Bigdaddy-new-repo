@@ -5,6 +5,7 @@ import { test } from 'node:test';
 
 const migration = await readFile(resolve(process.cwd(), 'supabase/migrations/20261220150000_cricket_provider_only_fixtures.sql'), 'utf8');
 const routes = await readFile(resolve(process.cwd(), 'backend/src/cricket/cricket.routes.ts'), 'utf8');
+const format = await readFile(resolve(process.cwd(), 'backend/src/cricket/cricket-format.ts'), 'utf8');
 const liveSync = await readFile(resolve(process.cwd(), 'backend/src/cricket/blacff07-live-score-sync.ts'), 'utf8');
 const realtime = await readFile(resolve(process.cwd(), 'backend/src/services/realtime-ws.service.ts'), 'utf8');
 const playerUi = await readFile(resolve(process.cwd(), 'frontend/src/components/player/CricketLiveScores.tsx'), 'utf8');
@@ -24,8 +25,9 @@ test('admin fixture endpoints only read API-imported scheduled fixtures', () => 
 });
 
 test('admin feed preserves Test and unfamiliar provider formats for display', () => {
-  assert.ok(routes.includes("return 'TEST'"));
-  assert.ok(routes.includes('return raw || null'));
+  // Format normalization now lives in the dedicated helper, not the routes file.
+  assert.ok(format.includes("return 'TEST'"));
+  assert.ok(format.includes('return raw || null'));
 });
 
 test('provider match ID is reused as BigDaddy match ID for every API-fed match', () => {
