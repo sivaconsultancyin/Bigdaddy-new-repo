@@ -16,7 +16,7 @@ import { broadcastExchangeEvent } from '../services/realtime-ws.service';
 import { hasCricketMarketActivity } from './provider-match-reconciliation';
 import { buildPlayerMarketResponse, ensureProviderMarketCreated, persistProviderMatchMarket } from './provider-market-bootstrap';
 import { cricketFormatOversLimit, normalizeCricketFeedFormat } from './cricket-format';
-import { resolveProviderMatchSettlement } from './provider-match-settlement';
+import { executeProviderWinnerMarketSettlements, resolveProviderMatchSettlement } from './provider-match-settlement';
 import { resolveSettlementActorId } from './settlement-actor';
 import { OpenBetMatchCursor } from './open-bet-match-cursor';
 
@@ -92,6 +92,21 @@ async function autoSettleProviderMatch(row: any): Promise<boolean> {
   if (!match) {
     console.info('[cricket-auto-settlement] canonical match not created; skipped', { matchId });
     return false;
+  }
+
+  let outcome: 'A' | 'B' | 'VOID' = 'VOID';
+  if (resolution.kind === 'WINNER') {
+    const winnerKey = resolution.winner.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const teamAKey = String(match.team_a || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const teamBKey = String(match.team_b || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (winnerKey === teamAKey) outcome = 'A';
+    else if (winnerKey === teamBKey) outcome = 'B';
+    else {
+      console.warn('[cricket-auto-settlement] provider winner does not match canonical teams', {
+        matchId, providerWinner: resolution.winner,
+      });
+      return false;
+    }
   }
 
   const canonicalStatus = resolution.kind === 'VOID'
