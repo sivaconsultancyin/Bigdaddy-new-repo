@@ -1,4 +1,4 @@
-export type Blacff07Endpoint = 'live-matches' | 'upcoming-matches' | 'score' | 'score/live' | 'match/live' | 'match/score';
+export type Blacff07Endpoint = 'live-matches' | 'upcoming-matches' | 'score' | 'score/live' | 'match/live' | 'match/score' | 'match/result';
 
 export interface Blacff07Config {
   enabled: boolean;
@@ -27,10 +27,10 @@ export async function requestBlacff07(
 ): Promise<unknown> {
   const config = options.config || getBlacff07Config();
   if (!config.enabled || !config.baseUrl) throw new Error('CRICKET_BLACFF07_PROVIDER_DISABLED');
-  if (['score', 'score/live', 'match/live', 'match/score'].includes(endpoint) && (!matchId || !/^[A-Za-z0-9_-]{1,80}$/.test(matchId))) {
+  if (['score', 'score/live', 'match/live', 'match/score', 'match/result'].includes(endpoint) && (!matchId || !/^[A-Za-z0-9_-]{1,80}$/.test(matchId))) {
     throw new Error('CRICKET_PROVIDER_INVALID_MATCH_ID');
   }
-  const path = endpoint === 'live-matches' ? '/live-matches' : endpoint === 'upcoming-matches' ? '/upcoming-matches' : endpoint === 'match/live' ? `/matches/${encodeURIComponent(matchId!)}/live` : endpoint === 'match/score' ? `/matches/${encodeURIComponent(matchId!)}/score` : endpoint === 'score' ? '/score' : '/score/live';
+  const path = endpoint === 'live-matches' ? '/live-matches' : endpoint === 'upcoming-matches' ? '/upcoming-matches' : endpoint === 'match/live' ? `/matches/${encodeURIComponent(matchId!)}/live` : endpoint === 'match/score' ? `/matches/${encodeURIComponent(matchId!)}/score` : endpoint === 'match/result' ? `/matches/${encodeURIComponent(matchId!)}/result` : endpoint === 'score' ? '/score' : '/score/live';
   const url = new URL(path, config.baseUrl);
   if (matchId && !['match/live', 'match/score'].includes(endpoint)) url.searchParams.set('id', matchId);
   for (const [key, value] of Object.entries(options.query || {})) url.searchParams.set(key, value);
