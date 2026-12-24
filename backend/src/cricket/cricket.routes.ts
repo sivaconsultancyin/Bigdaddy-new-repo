@@ -58,16 +58,14 @@ function cricketFeedFormat(formatValue: unknown, tournamentValue: unknown): stri
   return normalizeCricketFeedFormat(formatValue, tournamentValue);
 }
 function effectivePlayerMatchStatus(row: any, liveScore?: any): string {
-  const inningsScores = Array.isArray(liveScore?.inningsScores) && liveScore.inningsScores.length ? liveScore.inningsScores
-    : Array.isArray(row.innings_scores) ? row.innings_scores : [];
-  if (isCompletedByProviderInnings(inningsScores, liveScore?.currentInnings ?? row.current_innings, row.format, row.result)) return 'COMPLETED';
+  const inningsScores = Array.isArray(liveScore?.inningsScores) ? liveScore.inningsScores : [];
+  if (isCompletedByProviderInnings(inningsScores, liveScore?.currentInnings, row.format, null)) return 'COMPLETED';
   return effectivePlayerCricketStatus(row.status, liveScore?.status, Boolean(liveScore));
 }
 
 function publicMatch(row: any, liveScore?: any) {
   const predictions = liveScore?.raw_payload?.predictions || {};
-  const inningsScores = Array.isArray(liveScore?.inningsScores) && liveScore.inningsScores.length ? liveScore.inningsScores
-    : Array.isArray(row.innings_scores) ? row.innings_scores : [];
+  const inningsScores = Array.isArray(liveScore?.inningsScores) ? liveScore.inningsScores : [];
   const status = effectivePlayerMatchStatus(row, liveScore);
   return {
     id: row.id, tournament: row.tournament, format: row.format, matchCategory: row.match_category || 'INTERNATIONAL',
@@ -75,12 +73,12 @@ function publicMatch(row: any, liveScore?: any) {
     oversLimit: row.overs_limit, teamAPlayers: row.team_a_players || [], teamBPlayers: row.team_b_players || [],
     teamACaptain: row.team_a_captain, teamBCaptain: row.team_b_captain,
     teamAWicketkeeper: row.team_a_wicketkeeper, teamBWicketkeeper: row.team_b_wicketkeeper, status,
-    currentInnings: liveScore?.currentInnings ?? row.current_innings,
-    runs: liveScore?.runs ?? row.runs, wickets: liveScore?.wickets ?? row.wickets,
-    legalBalls: liveScore?.legalBalls ?? row.legal_balls, runRate: liveScore?.runRate ?? null,
-    extras: row.extras, target: liveScore?.target ?? row.target,
+    currentInnings: liveScore?.currentInnings ?? null,
+    runs: liveScore?.runs ?? null, wickets: liveScore?.wickets ?? null,
+    legalBalls: liveScore?.legalBalls ?? null, runRate: liveScore?.runRate ?? null,
+    extras: null, target: liveScore?.target ?? null,
     inningsScores,
-    result: row.result, battingTeam: liveScore?.battingTeam ?? row.batting_team, bowlingTeam: liveScore?.bowlingTeam ?? row.bowling_team,
+    result: null, battingTeam: liveScore?.battingTeam ?? null, bowlingTeam: liveScore?.bowlingTeam ?? null,
     winProbability: predictions.win_probability ?? liveScore?.winProbability ?? null,
     probabilityTimeline: Array.isArray(predictions.probability_timeline) ? predictions.probability_timeline
       : Array.isArray(liveScore?.probabilityTimeline) ? liveScore.probabilityTimeline : [],
