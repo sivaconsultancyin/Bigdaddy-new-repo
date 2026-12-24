@@ -856,7 +856,8 @@ export async function syncCricketProviderLiveMatches(): Promise<void> {
     }
     const canonicalStatus = String(match.status || '').toUpperCase();
     const canonicalTerminal = ['COMPLETED', 'FINISHED', 'RESULT', 'NO_RESULT', 'ABANDONED', 'CANCELLED', 'CANCELED'].includes(canonicalStatus);
-    if (!canonicalTerminal && !['LIVE', 'INNINGS_BREAK'].includes(canonicalStatus)) {
+    if (canonicalTerminal) continue;
+    if (!['LIVE', 'INNINGS_BREAK'].includes(canonicalStatus)) {
       try {
         const updatedRows = await supabaseRequest<any[]>('PATCH',
           `cricket_matches?id=eq.${encodeURIComponent(String(match.id))}&status=eq.SCHEDULED`, {
