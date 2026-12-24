@@ -46,19 +46,21 @@ BEGIN
     NEW.non_striker := NULL;
     NEW.current_bowler := NULL;
   ELSE
-    NEW.current_innings := OLD.current_innings;
-    NEW.runs := OLD.runs;
-    NEW.wickets := OLD.wickets;
-    NEW.legal_balls := OLD.legal_balls;
-    NEW.extras := OLD.extras;
-    NEW.target := OLD.target;
-    NEW.batting_team := OLD.batting_team;
-    NEW.bowling_team := OLD.bowling_team;
-    NEW.innings_scores := OLD.innings_scores;
-    NEW.result := OLD.result;
-    NEW.striker := OLD.striker;
-    NEW.non_striker := OLD.non_striker;
-    NEW.current_bowler := OLD.current_bowler;
+    IF NEW.current_innings IS DISTINCT FROM OLD.current_innings OR
+       NEW.runs IS DISTINCT FROM OLD.runs OR
+       NEW.wickets IS DISTINCT FROM OLD.wickets OR
+       NEW.legal_balls IS DISTINCT FROM OLD.legal_balls OR
+       NEW.extras IS DISTINCT FROM OLD.extras OR
+       NEW.target IS DISTINCT FROM OLD.target OR
+       NEW.batting_team IS DISTINCT FROM OLD.batting_team OR
+       NEW.bowling_team IS DISTINCT FROM OLD.bowling_team OR
+       NEW.innings_scores IS DISTINCT FROM OLD.innings_scores OR
+       NEW.result IS DISTINCT FROM OLD.result OR
+       NEW.striker IS DISTINCT FROM OLD.striker OR
+       NEW.non_striker IS DISTINCT FROM OLD.non_striker OR
+       NEW.current_bowler IS DISTINCT FROM OLD.current_bowler THEN
+      RAISE EXCEPTION 'CRICKET_SCORE_PERSISTENCE_DISABLED';
+    END IF;
   END IF;
   RETURN NEW;
 END;
@@ -72,9 +74,9 @@ FOR EACH ROW EXECUTE FUNCTION public.cricket_keep_scores_transient();
 CREATE OR REPLACE FUNCTION public.cricket_reject_persisted_delivery()
 RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$
 BEGIN
-  RETURN NULL;
+  RAISE EXCEPTION 'CRICKET_SCORE_PERSISTENCE_DISABLED';
 END;
-$$;
+$;
 DROP TRIGGER IF EXISTS cricket_deliveries_transient_only ON public.cricket_deliveries;
 CREATE TRIGGER cricket_deliveries_transient_only
 BEFORE INSERT ON public.cricket_deliveries

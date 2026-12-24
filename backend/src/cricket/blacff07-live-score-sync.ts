@@ -427,6 +427,8 @@ export async function fanOutCricketLiveScores(
   try {
     await setCricketLiveScoreSnapshot(rows.map((row) => ({
       matchId: String(row.external_match_id), teamA: row.team_a || null, teamB: row.team_b || null,
+      tournament: row.tournament || null, venue: row.venue || null, matchDate: row.match_date || null,
+      sourceUrl: row.source_url || SOURCE_URL, sourceName: SOURCE_NAME,
       status: String(row.status || 'UNKNOWN').toUpperCase(), runs: Number.isInteger(row.runs) ? row.runs : null,
       wickets: Number.isInteger(row.wickets) ? row.wickets : null, overs: row.overs == null ? null : String(row.overs),
       legalBalls: Number.isInteger(row.legal_balls) ? row.legal_balls : null,
