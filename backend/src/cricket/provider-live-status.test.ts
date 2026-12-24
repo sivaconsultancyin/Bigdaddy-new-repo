@@ -40,6 +40,7 @@ test('keeps fresh explicit provider live states live without requiring score evi
   assert.equal(isProviderScoreLive({ status: 'LIVE', last_synced_at: fresh }, now), true);
   assert.equal(isProviderScoreLive({ status: 'in progress', last_synced_at: fresh }, now), true);
   assert.equal(isProviderScoreLive({ status: 'INNINGS_BREAK', last_synced_at: fresh }, now), true);
+  assert.equal(isProviderScoreLive({ status: 'Toss Result', last_synced_at: fresh }, now), true);
 });
 
 test('does not treat an old explicit LIVE label as a current live match', () => {
