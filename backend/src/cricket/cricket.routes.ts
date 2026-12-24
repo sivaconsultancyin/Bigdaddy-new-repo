@@ -111,18 +111,18 @@ function providerFinalScoreSnapshot(row: any): Record<string, unknown> {
 async function autoSettleProviderMatch(row: any): Promise<boolean> {
   const resolution = resolveProviderMatchSettlement(row);
   if (!resolution) return false;
-  const finalScore = providerFinalScoreSnapshot(row);
-  if (resolution.kind === 'WINNER' && finalScore.innings.length < 2) {
-    console.info('[cricket-auto-settlement] explicit winner waiting for both final innings scores', {
-      matchId: String(row?.external_match_id || ''), availableInnings: finalScore.innings.length,
-    });
-    return false;
-  }
   const matchId = String(row?.external_match_id || '');
   if (!/^[A-Za-z0-9_-]{1,80}$/.test(matchId) || providerSettlementCompleted.has(matchId)) return false;
   const now = Date.now();
   if (now - (providerSettlementLastAttempt.get(matchId) || 0) < 60_000) return false;
   providerSettlementLastAttempt.set(matchId, now);
+  const finalScore = providerFinalScoreSnapshot(row);
+  if (resolution.kind === 'WINNER' && finalScore.innings.length < 2) {
+    console.info('[cricket-auto-settlement] explicit winner waiting for both final innings scores', {
+      matchId, availableInnings: finalScore.innings.length,
+    });
+    return false;
+  }
 
   const encodedId = encodeURIComponent(matchId);
   const matches = await supabaseRequest<any[]>('GET',
