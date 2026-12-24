@@ -104,3 +104,11 @@ The current branch contains the Kotlin/Compose foundation, a native login screen
 - No privileged secrets are present in APK contents or client logs.
 - Core flows have automated tests and are verified on a real Android device.
 - Work remains in this PR until the owner reviews and explicitly approves merging.
+
+
+### Implemented milestone: role workspaces and wallet view
+- Added native role-specific workspace menus for PLAYER, OWNER, SUPER_ADMIN, ADMIN, CRICKET_ADMIN and FOOTBALL_ADMIN, using the exact role values from `shared/src/types/index.ts`.
+- Added authenticated refresh through `GET /api/wallet/my-wallet`; the UI displays the backend-provided balance and reserved balance as strings and does not calculate or mutate balances on-device.
+- Player workspace lists casino games (Aviator, Dice, Dragon Tiger, Andar Bahar, Roulette), Cricket, Football, Main Wallet/Activity, Referral and Profile. No Teen Patti entry is introduced.
+- Owner workspace lists game management, Cricket Admin/Football Admin management, treasury/reports and audit. Cricket Admin and Football Admin receive separate role workspaces.
+- These workspace entries are currently informational placeholders; the feature screens and navigation destinations still need implementation. Wallet refresh and login require real-device/API testing.
