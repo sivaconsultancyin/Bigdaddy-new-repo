@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { resolveProviderMatchSettlement } from './provider-match-settlement';
+import { executeProviderWinnerMarketSettlements, resolveProviderMatchSettlement } from './provider-match-settlement';
 
 const base = {
   team_a: 'India',
