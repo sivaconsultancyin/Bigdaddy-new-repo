@@ -68,10 +68,7 @@ export function validateCricketScoreSnapshot(score:CricketScoreSnapshot):void {
     throw new Error('CRICKET_TARGET_REQUIRED_FOR_SECOND_INNINGS');
 }
 
-/**
- * Legacy transparent score heuristic retained for offline diagnostics/tests only.
- * Production automatic odds consume Provider-native win probability.
- */
+/** Transparent score-based fallback used when provider probability is absent. */
 export function calculateScoreDrivenWinProbability(score:CricketScoreSnapshot):number {
   validateCricketScoreSnapshot(score);
   const overs=Number(score.oversLimit), innings=Number(score.currentInnings);
@@ -119,6 +116,30 @@ export function calculateScoreDrivenWinProbability(score:CricketScoreSnapshot):n
   }
   const teamAProbability=battingIsA?battingProbability:1-battingProbability;
   return Math.max(0.005,Math.min(0.995,teamAProbability));
+}
+
+
+
+export type CricketLiquidityQuote = { selection:string; odds:number|string; remaining_stake:number|string };
+
+/** Build a fair probability from real, open order-book liquidity on both outcomes. */
+export function calculateLiquidityFairProbability(
+  quotes:CricketLiquidityQuote[], selectionA='A', selectionB='B',
+):number|null {
+  const weighted=(selection:string):number|null=>{
+    let implied=0,volume=0;
+    for(const quote of quotes||[]){
+      if(String(quote.selection)!==selection)continue;
+      const odds=Number(quote.odds),stake=Number(quote.remaining_stake);
+      if(!Number.isFinite(odds)||odds<1.01||odds>1000||!Number.isFinite(stake)||stake<=0)continue;
+      implied+=(1/odds)*stake;volume+=stake;
+    }
+    return volume>0?implied/volume:null;
+  };
+  const a=weighted(selectionA),b=weighted(selectionB);
+  if(a===null||b===null||a<=0||b<=0)return null;
+  const probability=a/(a+b);
+  return Number.isFinite(probability)&&probability>0&&probability<1?probability:null;
 }
 
 export function scoreDrivenFairOdds(probabilityA:number):{backA:number;backB:number} {

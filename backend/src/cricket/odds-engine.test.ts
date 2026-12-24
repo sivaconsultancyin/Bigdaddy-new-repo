@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {applyTwoWayMargin,priceFancyMarket,priceStandardMarket} from './odds-engine';
+import {applyTwoWayMargin,calculateLiquidityFairProbability,priceFancyMarket,priceStandardMarket} from './odds-engine';
 
 test('default margin applies a proportional overround to a balanced market',()=>{
  const [a,b]=applyTwoWayMargin(2,2);
@@ -103,4 +103,21 @@ test('reads Provider probability values keyed by the canonical team names',()=>{
  assert.equal(parseProviderTeamAWinProbability({probabilities:{'Royal Challengers Bengaluru':72}},'Royal Challengers Bengaluru','Punjab Golden Fighters'),null);
  assert.equal(parseProviderTeamAWinProbability({probabilities:{team1:72,team2:28}},'Royal Challengers Bengaluru','Punjab Golden Fighters'),0.72);
  assert.equal(parseProviderTeamAWinProbability(null,'Team A','Team B'),null);
+});
+
+
+test('liquidity fair probability uses weighted live quotes for both outcomes',()=>{
+ const probability=calculateLiquidityFairProbability([
+  {selection:'A',odds:1.8,remaining_stake:10000},
+  {selection:'A',odds:2.0,remaining_stake:10000},
+  {selection:'B',odds:2.5,remaining_stake:20000},
+ ]);
+ assert.ok(probability!==null&&probability>0.55&&probability<0.57);
+});
+
+test('liquidity fallback waits until both outcomes have valid available volume',()=>{
+ assert.equal(calculateLiquidityFairProbability([{selection:'A',odds:1.8,remaining_stake:10000}]),null);
+ assert.equal(calculateLiquidityFairProbability([
+  {selection:'A',odds:1.8,remaining_stake:0},{selection:'B',odds:2.2,remaining_stake:10000}
+ ]),null);
 });
