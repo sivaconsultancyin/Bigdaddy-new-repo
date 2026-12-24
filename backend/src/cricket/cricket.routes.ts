@@ -18,6 +18,7 @@ import { buildPlayerMarketResponse, ensureProviderMarketCreated, persistProvider
 import { cricketFormatOversLimit, normalizeCricketFeedFormat } from './cricket-format';
 import { resolveProviderMatchSettlement } from './provider-match-settlement';
 import { resolveSettlementActorId } from './settlement-actor';
+import { OpenBetMatchCursor } from './open-bet-match-cursor';
 
 export const cricketRouter = Router();
 
@@ -590,11 +591,16 @@ export async function syncCricketScheduledMatchesNearStart(): Promise<{ due: num
  * This deliberately reads canonical match metadata + bet references only;
  * provider score payloads remain transient and are never fanned out or persisted.
  */
+const openBetProviderMatchCursor = new OpenBetMatchCursor(1000);
+
 export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches: number; checked: number; completed: number; failures: number }> {
-  const openBets = await supabaseRequest<any[]>('GET',
-    'cricket_virtual_bets?select=match_id&status=eq.OPEN&limit=1000');
-  const matchIds = [...new Set((openBets || []).map((bet: any) => String(bet.match_id || ''))
-    .filter((id: string) => /^[A-Za-z0-9_-]{1,80}$/.test(id)))].slice(0, 40);
+  // Walk the complete OPEN-bet reference set in stable pages. The cursor keeps
+  // unprocessed distinct IDs from a full page in memory, so the 40-match cap
+  // cannot discard later IDs or repeatedly pin the poller to the first page.
+  const matchIds = await openBetProviderMatchCursor.take(async (offset, limit) => {
+    const query = `cricket_virtual_bets?select=match_id&status=eq.OPEN&order=match_id.asc,id.asc&limit=${limit}&offset=${offset}`;
+    return supabaseRequest<any[]>('GET', query);
+  }, 40);
   if (!matchIds.length) return { openMatches: 0, checked: 0, completed: 0, failures: 0 };
 
   const idFilter = matchIds.map((id) => encodeURIComponent(id)).join(',');
