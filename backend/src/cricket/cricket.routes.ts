@@ -587,9 +587,26 @@ export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches
     if (!providerMatches?.length) return [];
     const candidateIds = providerMatches.map((row: any) => String(row.id || '')).filter(Boolean);
     const idFilter = candidateIds.map(encodeURIComponent).join(',');
-    const openBetRows = await supabaseRequest<any[]>('GET',
-      `cricket_virtual_bets?select=match_id&status=eq.OPEN&match_id=in.(${idFilter})&limit=1000`);
-    const openIds = new Set((openBetRows || []).map((row: any) => String(row.match_id || '')));
+    const openIds = new Set<string>();
+    // A busy match can have many OPEN bets. Page the matching bet references
+    // by match_id so duplicate rows cannot hide later provider matches at the
+    // REST row limit; advancing past the last ID is safe because it is already
+    // represented in openIds.
+    let afterOpenBetMatchId: string | null = null;
+    while (true) {
+      const afterBetFilter = afterOpenBetMatchId === null
+        ? '' : `&match_id=gt.${encodeURIComponent(afterOpenBetMatchId)}`;
+      const openBetRows = await supabaseRequest<any[]>('GET',
+        `cricket_virtual_bets?select=match_id&status=eq.OPEN&match_id=in.(${idFilter})${afterBetFilter}&order=match_id.asc&limit=1000`);
+      for (const row of openBetRows || []) {
+        const openId = String(row.match_id || '');
+        if (openId) openIds.add(openId);
+      }
+      if (!openBetRows || openBetRows.length < 1000) break;
+      const lastOpenId = String(openBetRows[openBetRows.length - 1]?.match_id || '');
+      if (!lastOpenId || (afterOpenBetMatchId !== null && lastOpenId <= afterOpenBetMatchId)) break;
+      afterOpenBetMatchId = lastOpenId;
+    }
     return providerMatches.map((row: any) => ({
       match_id: String(row.id || ''),
       has_open_bets: openIds.has(String(row.id || '')),
