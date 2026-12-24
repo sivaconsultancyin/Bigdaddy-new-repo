@@ -146,6 +146,7 @@ test('updates canonical team order and format from authoritative Provider metada
     team_a: 'Punjab Golden Fighters',
     team_b: 'Real Challengers Bengaluru',
     format: 'T20I',
+    tournament: 'Domestic',
     match_date: '2026-12-23',
     venue: 'Bengaluru',
   }), {
@@ -469,4 +470,17 @@ test('prefers canonical Cricket API environment variables and keeps legacy Rende
     CRICKET_BLACFF07_PROVIDER_ENABLED: 'true',
   } as NodeJS.ProcessEnv);
   assert.deepEqual(legacy, { enabled: true, baseUrl: 'https://bigdaddy-cricket-api.onrender.com' });
+});
+
+
+test('keeps generic domestic league overs cap unknown in canonical metadata', () => {
+  assert.deepEqual(providerCanonicalMatchMetadata({
+    team_a: 'Punjab', team_b: 'Chandigarh', format: 'League-Domestic', tournament: 'Domestic',
+  }), { team_a: 'Punjab', team_b: 'Chandigarh', format: 'LEAGUE', overs_limit: 0 });
+});
+
+test('canonical metadata resolves known domestic competition formats', () => {
+  assert.deepEqual(providerCanonicalMatchMetadata({
+    team_a: 'Haryana', team_b: 'Punjab', format: 'League-Domestic', tournament: 'Vijay Hazare Trophy',
+  }), { team_a: 'Haryana', team_b: 'Punjab', format: 'ODI', overs_limit: 50 });
 });

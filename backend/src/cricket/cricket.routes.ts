@@ -15,7 +15,7 @@ import { hasProviderLiveScoreEvidence, isScheduledFixtureDueForProviderPoll, isS
 import { broadcastExchangeEvent } from '../services/realtime-ws.service';
 import { hasCricketMarketActivity } from './provider-match-reconciliation';
 import { buildPlayerMarketResponse, ensureProviderMarketCreated, persistProviderMatchMarket } from './provider-market-bootstrap';
-import { normalizeCricketFeedFormat } from './cricket-format';
+import { cricketFormatOversLimit, normalizeCricketFeedFormat } from './cricket-format';
 
 export const cricketRouter = Router();
 
@@ -120,8 +120,10 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
   const target=score?.target??deriveCricketChaseTarget(score||{},currentInnings)??match.target??null;
   const teamA=normalizeCricketTeamName(score?.teamA||match.team_a||'');
   const teamB=normalizeCricketTeamName(score?.teamB||match.team_b||'');
+  const resolvedFormat=cricketFeedFormat(score?.matchFormat||match.format, match.tournament) || String(match.format||'UNKNOWN');
+  const resolvedOversLimit=cricketFormatOversLimit(resolvedFormat, match.tournament);
   const snapshot={
-    status:'LIVE',format:String(score?.matchFormat||match.format||'T20'),oversLimit:Number(match.overs_limit),
+    status:'LIVE',format:resolvedFormat,oversLimit:resolvedOversLimit,
     currentInnings,
     runs:pickNumber(score?.runs,match.runs),wickets:pickNumber(score?.wickets,match.wickets),
     legalBalls:pickNumber(score?.legalBalls,match.legal_balls),
@@ -290,7 +292,7 @@ cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, Us
         teamA:fixture.team_a, teamB:fixture.team_b, venue:fixture.venue, matchDate:fixture.match_date,
         startTime:fixture.start_time, status:live?'LIVE':'UPCOMING', scoreText:live?.score_text || null,
         overs:live?.overs || null, battingTeam:live?.batting_team || null, updatedAt:live?.last_synced_at || null, created:createdIds.has(id), matchId:createdIds.has(id)?id:null,
-        oversLimit:format==='ODI'?50:/^(T20|LEAGUE)$/.test(format)?20:null,
+        oversLimit:cricketFormatOversLimit(format, fixture.tournament) || null,
       });
     }
     for (const live of activeLiveRows) {
@@ -304,7 +306,7 @@ cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, Us
         teamA:live.team_a, teamB:live.team_b, venue:live.venue || 'To be confirmed',
         matchDate:live.match_date || '', startTime:null, updatedAt:live.last_synced_at || null, status:'LIVE', scoreText:live.score_text || null,
         overs:live.overs || null, battingTeam:live.batting_team || null, created:createdIds.has(id), matchId:createdIds.has(id)?id:null,
-        oversLimit:format==='ODI'?50:/^(T20|LEAGUE)$/.test(format)?20:null,
+        oversLimit:cricketFormatOversLimit(format, live.tournament) || null,
       });
     }
     for (const completed of completedRows || []) {
@@ -319,7 +321,7 @@ cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, Us
         updatedAt:completed.last_synced_at || null, status:'COMPLETED', scoreText:completed.score_text || null,
         overs:completed.overs || null, battingTeam:completed.batting_team || null,
         created:createdIds.has(id), matchId:createdIds.has(id)?id:null,
-        oversLimit:format==='ODI'?50:/^(T20|LEAGUE)$/.test(format)?20:null,
+        oversLimit:cricketFormatOversLimit(format, completed.tournament) || null,
       });
     }
     return res.json({ matches:[...output.values()] });
@@ -358,7 +360,7 @@ cricketRouter.post('/matches/from-feed', authenticateJWT, requireRole(UserRole.O
     const row = {
       id, source_name:'blacff07/cricket-api', external_match_id:externalId, tournament, format, match_category:['DOMESTIC','LEAGUE'].includes(String(fixture?.category || '').toUpperCase())?'DOMESTIC':'INTERNATIONAL',
       team_a:teamA, team_b:teamB, venue:String(fixture?.venue || live?.venue || 'To be confirmed').slice(0,160),
-      match_date:matchDate, start_time:fixture?.start_time || null, overs_limit:format==='ODI'?50:20,
+      match_date:matchDate, start_time:fixture?.start_time || null, overs_limit:cricketFormatOversLimit(format,tournament),
       team_a_squad:[], team_b_squad:[], team_a_players:[], team_b_players:[],
       status:isLive?'LIVE':'SCHEDULED', current_innings:Number(live?.current_innings) || 1,
       runs:Number.isInteger(Number(live?.runs))?Number(live.runs):0,
@@ -455,7 +457,7 @@ async function autoPublishProviderLiveMatches(): Promise<void> {
       venue: String(live.venue || 'To be confirmed').slice(0,160),
       match_date: live.match_date || indiaDateKey(), start_time: null,
       // 0 means no fixed limited-overs cap (Test/multi-day/unknown formats); the DB column is NOT NULL.
-      overs_limit: format === 'ODI' ? 50 : format === 'T20' || format === 'LEAGUE' ? 20 : 0,
+      overs_limit: cricketFormatOversLimit(format, live.tournament),
       team_a_squad: [], team_b_squad: [], team_a_players: [], team_b_players: [],
       ...scorePatch, extras: 0, innings_scores: [],
       created_by: 'system:cricket-api', updated_by: 'system:cricket-api',
@@ -547,7 +549,7 @@ async function autoPublishPlayerWindowFixtures(): Promise<void> {
       match_category: ['DOMESTIC','LEAGUE'].includes(String(fixture.category || '').toUpperCase()) ? 'DOMESTIC' : 'INTERNATIONAL',
       team_a: teamA, team_b: teamB, venue: String(fixture.venue || 'To be confirmed').slice(0,160),
       match_date: date, start_time: rawTime, time_zone: fixture.time_zone || 'Asia/Kolkata',
-      overs_limit: format === 'ODI' ? 50 : format === 'T20' ? 20 : format === 'LEAGUE' ? 20 : 0,
+      overs_limit: cricketFormatOversLimit(format, fixture.tournament),
       team_a_squad: [], team_b_squad: [], team_a_players: [], team_b_players: [],
       status: 'SCHEDULED', current_innings: 1, runs: 0, wickets: 0, legal_balls: 0,
       extras: 0, target: null, batting_team: null, bowling_team: null, innings_scores: [],
