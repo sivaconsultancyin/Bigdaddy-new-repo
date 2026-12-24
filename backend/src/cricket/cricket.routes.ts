@@ -120,9 +120,17 @@ async function autoSettleProviderMatch(row: any): Promise<void> {
     `cricket_virtual_bets?select=id,market_type&match_id=eq.${encodedId}&status=eq.OPEN&limit=1000`);
   const marketTypes = [...new Set((openBets || []).map((bet: any) => String(bet.market_type || '').toUpperCase()))];
   let fancyPending = false;
-  const hasVirtualWinnerBets = marketTypes.some((marketType) =>
-    ['MATCH_ODDS', 'BOOKMAKER', 'TOSS'].includes(marketType));
-  const virtualSettlementActorId = hasVirtualWinnerBets
+  const tossWinnerKey = String(match.toss_winner || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const teamAKey = String(match.team_a || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const teamBKey = String(match.team_b || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const canSettleToss = outcome === 'VOID' || tossWinnerKey === teamAKey || tossWinnerKey === teamBKey;
+  const hasSettleableVirtualWinnerBets = marketTypes.some((marketType) =>
+    ['MATCH_ODDS', 'BOOKMAKER'].includes(marketType)
+      || (marketType === 'TOSS' && canSettleToss));
+  // Do not require an actor for a TOSS market that must remain open because
+  // the provider has not supplied a valid toss winner. This also prevents an
+  // unavailable Owner lookup from blocking independent Exchange settlement.
+  const virtualSettlementActorId = hasSettleableVirtualWinnerBets
     ? await resolveCricketAutoSettlementActor(match.created_by)
     : null;
 
