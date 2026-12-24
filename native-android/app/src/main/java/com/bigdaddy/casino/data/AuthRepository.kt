@@ -49,5 +49,11 @@ class AuthRepository(
         }
     }
 
+    suspend fun refreshWallet(token: String): JSONObject {
+        val response = api.get("/wallet/my-wallet", token)
+        return response.optJSONObject("wallet")
+            ?: throw ApiException(502, "Wallet response did not include a wallet.")
+    }
+
     fun logout() = tokenStore.clear()
 }
