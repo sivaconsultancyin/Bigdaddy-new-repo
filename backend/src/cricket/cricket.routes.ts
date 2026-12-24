@@ -94,22 +94,6 @@ async function autoSettleProviderMatch(row: any): Promise<boolean> {
     return false;
   }
 
-  let outcome: 'A' | 'B' | 'VOID' = 'VOID';
-  if (resolution.kind === 'WINNER') {
-    const winnerKey = resolution.winner.toLowerCase().replace(/[^a-z0-9]/g, '');
-    const teamAKey = String(match.team_a || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    const teamBKey = String(match.team_b || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    if (winnerKey === teamAKey) outcome = 'A';
-    else if (winnerKey === teamBKey) outcome = 'B';
-    else {
-      console.warn('[cricket-auto-settlement] provider winner does not match canonical teams', {
-        matchId, providerWinner: resolution.winner,
-      });
-      return false;
-    }
-  }
-
-  // Match status is fixture metadata, not a persisted score/result snapshot.
   const canonicalStatus = resolution.kind === 'VOID'
     && ['ABANDONED', 'NO_RESULT'].includes(resolution.reason) ? 'ABANDONED' : 'COMPLETED';
   await supabaseRequest<any>('PATCH', `cricket_matches?id=eq.${encodedId}`, {
@@ -120,48 +104,30 @@ async function autoSettleProviderMatch(row: any): Promise<boolean> {
   const openBets = await supabaseRequest<any[]>('GET',
     `cricket_virtual_bets?select=id,market_type&match_id=eq.${encodedId}&status=eq.OPEN&limit=1000`);
   const marketTypes = [...new Set((openBets || []).map((bet: any) => String(bet.market_type || '').toUpperCase()))];
-  let fancyPending = false;
   const tossWinnerKey = String(match.toss_winner || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const teamAKey = String(match.team_a || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const teamBKey = String(match.team_b || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const canSettleToss = outcome === 'VOID' || (Boolean(tossWinnerKey) && (tossWinnerKey === teamAKey || tossWinnerKey === teamBKey));
+  const canSettleToss = resolution.kind === 'VOID'
+    || (Boolean(tossWinnerKey) && (tossWinnerKey === teamAKey || tossWinnerKey === teamBKey));
   const hasSettleableVirtualWinnerBets = marketTypes.some((marketType) =>
     ['MATCH_ODDS', 'BOOKMAKER'].includes(marketType)
       || (marketType === 'TOSS' && canSettleToss));
-  // Do not require an actor for a TOSS market that must remain open because
-  // the provider has not supplied a valid toss winner. This also prevents an
-  // unavailable Owner lookup from blocking independent Exchange settlement.
   const virtualSettlementActorId = hasSettleableVirtualWinnerBets
     ? await resolveCricketAutoSettlementActor(match.created_by)
     : null;
 
-  let settlementExecuted = false;
-  for (const marketType of marketTypes) {
-    if (marketType.startsWith('FANCY_')) {
-      fancyPending = true;
-      continue;
-    }
-    if (!['MATCH_ODDS', 'BOOKMAKER', 'TOSS'].includes(marketType)) continue;
-    let marketOutcome = outcome;
-    if (marketType === 'TOSS') {
-      const tossWinner = String(match.toss_winner || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-      const teamA = String(match.team_a || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-      const teamB = String(match.team_b || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-      if (tossWinner === teamA) marketOutcome = 'A';
-      else if (tossWinner === teamB) marketOutcome = 'B';
-      else if (outcome !== 'VOID') {
-        console.info('[cricket-auto-settlement] toss bets remain open; toss winner is not recorded', { matchId });
-        continue;
-      }
-    }
-    await supabaseRequest<any>('POST', 'rpc/cricket_settle_virtual_token_bets', {
-      p_match_id: matchId,
-      p_market_type: marketType,
-      p_outcome: marketOutcome,
-      p_actor_id: virtualSettlementActorId!,
-    });
-    settlementExecuted = true;
-  }
+  const virtualSettlement = await executeProviderWinnerMarketSettlements({
+    resolution, teamA: String(match.team_a || ''), teamB: String(match.team_b || ''),
+    marketTypes, tossWinner: match.toss_winner,
+    settle: async (marketType, marketOutcome) => {
+      await supabaseRequest<any>('POST', 'rpc/cricket_settle_virtual_token_bets', {
+        p_match_id: matchId, p_market_type: marketType, p_outcome: marketOutcome,
+        p_actor_id: virtualSettlementActorId!,
+      });
+    },
+  });
+  const fancyPending = virtualSettlement.fancyPending;
+  let settlementExecuted = virtualSettlement.executed;
 
   const exchangeMarkets = await supabaseRequest<any[]>('GET',
     `exchange_markets?select=id,created_by&sport=eq.CRICKET&event_id=eq.${encodedId}&market_type=eq.MATCH_ODDS&limit=1`);
