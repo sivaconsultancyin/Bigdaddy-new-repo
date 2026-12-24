@@ -75,13 +75,13 @@ async function resolveCricketAutoSettlementActor(candidate: unknown): Promise<st
  * result. Fancy markets are score-line markets and must not be settled from the
  * match winner; the current scraper does not expose historical over checkpoints.
  */
-async function autoSettleProviderMatch(row: any): Promise<void> {
+async function autoSettleProviderMatch(row: any): Promise<boolean> {
   const resolution = resolveProviderMatchSettlement(row);
-  if (!resolution) return;
+  if (!resolution) return false;
   const matchId = String(row?.external_match_id || '');
-  if (!/^[A-Za-z0-9_-]{1,80}$/.test(matchId) || providerSettlementCompleted.has(matchId)) return;
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(matchId) || providerSettlementCompleted.has(matchId)) return false;
   const now = Date.now();
-  if (now - (providerSettlementLastAttempt.get(matchId) || 0) < 60_000) return;
+  if (now - (providerSettlementLastAttempt.get(matchId) || 0) < 60_000) return false;
   providerSettlementLastAttempt.set(matchId, now);
 
   const encodedId = encodeURIComponent(matchId);
@@ -90,7 +90,7 @@ async function autoSettleProviderMatch(row: any): Promise<void> {
   const match = matches?.[0];
   if (!match) {
     console.info('[cricket-auto-settlement] canonical match not created; skipped', { matchId });
-    return;
+    return false;
   }
 
   let outcome: 'A' | 'B' | 'VOID' = 'VOID';
@@ -104,7 +104,7 @@ async function autoSettleProviderMatch(row: any): Promise<void> {
       console.warn('[cricket-auto-settlement] provider winner does not match canonical teams', {
         matchId, providerWinner: resolution.winner,
       });
-      return;
+      return false;
     }
   }
 
@@ -134,6 +134,7 @@ async function autoSettleProviderMatch(row: any): Promise<void> {
     ? await resolveCricketAutoSettlementActor(match.created_by)
     : null;
 
+  let settlementExecuted = false;
   for (const marketType of marketTypes) {
     if (marketType.startsWith('FANCY_')) {
       fancyPending = true;
@@ -158,6 +159,7 @@ async function autoSettleProviderMatch(row: any): Promise<void> {
       p_outcome: marketOutcome,
       p_actor_id: virtualSettlementActorId!,
     });
+    settlementExecuted = true;
   }
 
   const exchangeMarkets = await supabaseRequest<any[]>('GET',
@@ -175,12 +177,19 @@ async function autoSettleProviderMatch(row: any): Promise<void> {
       p_actor_id: settlementActorId,
       p_idempotency_key: `CRICKET_EXCHANGE_SETTLE_${matchId}_${outcome}`,
     });
+    settlementExecuted = true;
     broadcastExchangeEvent(String(exchangeMarketId), {
       type: 'exchange:update', event: 'MARKET_SETTLED', sequence: null, outcome,
       settlement: exchangeSettlement, serverTime: Date.now(),
     });
   }
 
+  if (!settlementExecuted) {
+    console.info('[cricket-auto-settlement] explicit result found but no settleable winner market was executed', {
+      matchId, marketTypes, fancyPending,
+    });
+    return false;
+  }
   providerSettlementCompleted.add(matchId);
   if (fancyPending) {
     console.warn('[cricket-auto-settlement] winner markets settled; Fancy bets require their own over score-line result', { matchId });
@@ -190,6 +199,7 @@ async function autoSettleProviderMatch(row: any): Promise<void> {
     reason: resolution.kind === 'VOID' ? resolution.reason : null,
     marketTypes, fancyPending,
   });
+  return true;
 }
 
 function indiaDateKey(): string {
@@ -609,10 +619,10 @@ export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches
         };
         const row = normalizeBlacff07LiveScore(fixture, payload);
         if (!row || !['COMPLETED', 'CANCELLED'].includes(String(row.status).toUpperCase())) continue;
-        await autoSettleProviderMatch(row);
-        completed += 1;
+        const settled = await autoSettleProviderMatch(row);
+        if (settled) completed += 1;
         console.info('[cricket-auto-settlement] open-bet final result checked', {
-          matchId: id, status: row.status,
+          matchId: id, status: row.status, settlementExecuted: settled,
         });
       } catch (error: any) {
         failures += 1;
