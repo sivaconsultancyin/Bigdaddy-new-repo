@@ -16,6 +16,7 @@ import { broadcastExchangeEvent } from '../services/realtime-ws.service';
 import { hasCricketMarketActivity } from './provider-match-reconciliation';
 import { buildPlayerMarketResponse, ensureProviderMarketCreated, persistProviderMatchMarket } from './provider-market-bootstrap';
 import { cricketFormatOversLimit, normalizeCricketFeedFormat } from './cricket-format';
+import { resolveProviderMatchSettlement } from './provider-match-settlement';
 
 export const cricketRouter = Router();
 
@@ -48,6 +49,109 @@ async function supabaseRequest<T>(method: 'GET'|'POST'|'PATCH', path: string, bo
     throw error;
   }
   return data as T;
+}
+
+const providerSettlementCompleted = new Set<string>();
+const providerSettlementLastAttempt = new Map<string, number>();
+
+/**
+ * Settle winner-based markets only after the provider returns an explicit final
+ * result. Fancy markets are score-line markets and must not be settled from the
+ * match winner; the current scraper does not expose historical over checkpoints.
+ */
+async function autoSettleProviderMatch(row: any): Promise<void> {
+  const resolution = resolveProviderMatchSettlement(row);
+  if (!resolution) return;
+  const matchId = String(row?.external_match_id || '');
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(matchId) || providerSettlementCompleted.has(matchId)) return;
+  const now = Date.now();
+  if (now - (providerSettlementLastAttempt.get(matchId) || 0) < 60_000) return;
+  providerSettlementLastAttempt.set(matchId, now);
+
+  const encodedId = encodeURIComponent(matchId);
+  const matches = await supabaseRequest<any[]>('GET',
+    `cricket_matches?select=id,status,team_a,team_b,toss_winner& id=eq.${encodedId}&limit=1`.replace('& id=', '&id='));
+  const match = matches?.[0];
+  if (!match) {
+    console.info('[cricket-auto-settlement] canonical match not created; skipped', { matchId });
+    return;
+  }
+
+  let outcome: 'A' | 'B' | 'VOID' = 'VOID';
+  if (resolution.kind === 'WINNER') {
+    const winnerKey = resolution.winner.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const teamAKey = String(match.team_a || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const teamBKey = String(match.team_b || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (winnerKey === teamAKey) outcome = 'A';
+    else if (winnerKey === teamBKey) outcome = 'B';
+    else {
+      console.warn('[cricket-auto-settlement] provider winner does not match canonical teams', {
+        matchId, providerWinner: resolution.winner,
+      });
+      return;
+    }
+  }
+
+  // Match status is fixture metadata, not a persisted score/result snapshot.
+  await supabaseRequest<any>('PATCH', `cricket_matches?id=eq.${encodedId}`, {
+    status: resolution.kind === 'VOID' ? 'ABANDONED' : 'COMPLETED',
+    updated_at: new Date().toISOString(),
+  }, 'return=minimal');
+
+  const openBets = await supabaseRequest<any[]>('GET',
+    `cricket_virtual_bets?select=id,market_type&match_id=eq.${encodedId}&status=eq.OPEN&limit=1000`);
+  const marketTypes = [...new Set((openBets || []).map((bet: any) => String(bet.market_type || '').toUpperCase()))];
+  let fancyPending = false;
+
+  for (const marketType of marketTypes) {
+    if (marketType.startsWith('FANCY_')) {
+      fancyPending = true;
+      continue;
+    }
+    if (!['MATCH_ODDS', 'BOOKMAKER', 'TOSS'].includes(marketType)) continue;
+    let marketOutcome = outcome;
+    if (marketType === 'TOSS' && outcome !== 'VOID') {
+      const tossWinner = String(match.toss_winner || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (!tossWinner) {
+        console.info('[cricket-auto-settlement] toss bets remain open; toss winner is not recorded', { matchId });
+        continue;
+      }
+      marketOutcome = tossWinner === String(match.team_a || '').toLowerCase().replace(/[^a-z0-9]/g, '') ? 'A'
+        : tossWinner === String(match.team_b || '').toLowerCase().replace(/[^a-z0-9]/g, '') ? 'B' : 'VOID';
+    }
+    await supabaseRequest<any>('POST', 'rpc/cricket_settle_virtual_token_bets', {
+      p_match_id: matchId,
+      p_market_type: marketType,
+      p_outcome: marketOutcome,
+      p_actor_id: 'system:cricket-auto-settlement',
+    });
+  }
+
+  const exchangeMarkets = await supabaseRequest<any[]>('GET',
+    `exchange_markets?select=id&sport=eq.CRICKET&event_id=eq.${encodedId}&market_type=eq.MATCH_ODDS&limit=1`);
+  const exchangeMarketId = exchangeMarkets?.[0]?.id;
+  if (exchangeMarketId) {
+    const exchangeSettlement = await supabaseRequest<any>('POST', 'rpc/exchange_settle_market', {
+      p_market_id: String(exchangeMarketId),
+      p_outcome: outcome,
+      p_actor_id: 'system:cricket-auto-settlement',
+      p_idempotency_key: `CRICKET_EXCHANGE_SETTLE_${matchId}_${outcome}`,
+    });
+    broadcastExchangeEvent(String(exchangeMarketId), {
+      type: 'exchange:update', event: 'MARKET_SETTLED', sequence: null, outcome,
+      settlement: exchangeSettlement, serverTime: Date.now(),
+    });
+  }
+
+  providerSettlementCompleted.add(matchId);
+  if (fancyPending) {
+    console.warn('[cricket-auto-settlement] winner markets settled; Fancy bets require their own over score-line result', { matchId });
+  }
+  console.info('[cricket-auto-settlement] provider result processed', {
+    matchId, outcome, winner: resolution.kind === 'WINNER' ? resolution.winner : null,
+    reason: resolution.kind === 'VOID' ? resolution.reason : null,
+    marketTypes, fancyPending,
+  });
 }
 
 function indiaDateKey(): string {
@@ -413,6 +517,15 @@ export async function syncCricketScheduledMatchesNearStart(): Promise<{ due: num
           failures += result.failures.length;
           console.warn('[cricket-provider] scheduled-start score persistence failed', { matchId: id, failures: result.failures });
           return;
+        }
+        if (['COMPLETED', 'CANCELLED'].includes(String(row.status).toUpperCase())) {
+          try {
+            await autoSettleProviderMatch(row);
+          } catch (settlementError: any) {
+            console.error('[cricket-auto-settlement] provider result settlement failed', {
+              matchId: id, reason: settlementError?.message || String(settlementError),
+            });
+          }
         }
         live += 1;
       } catch (error) {
