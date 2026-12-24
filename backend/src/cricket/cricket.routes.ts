@@ -70,7 +70,7 @@ async function autoSettleProviderMatch(row: any): Promise<void> {
 
   const encodedId = encodeURIComponent(matchId);
   const matches = await supabaseRequest<any[]>('GET',
-    `cricket_matches?select=id,status,team_a,team_b,toss_winner& id=eq.${encodedId}&limit=1`.replace('& id=', '&id='));
+    `cricket_matches?select=id,status,team_a,team_b,toss_winner,created_by&id=eq.${encodedId}&limit=1`.replace('& id=', '&id='));
   const match = matches?.[0];
   if (!match) {
     console.info('[cricket-auto-settlement] canonical match not created; skipped', { matchId });
@@ -127,7 +127,7 @@ async function autoSettleProviderMatch(row: any): Promise<void> {
       p_match_id: matchId,
       p_market_type: marketType,
       p_outcome: marketOutcome,
-      p_actor_id: 'system:cricket-auto-settlement',
+      p_actor_id: String(match.created_by || ''),
     });
   }
 
