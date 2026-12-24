@@ -532,13 +532,15 @@ cricketRouter.get('/virtual-tokens/me', authenticateJWT, requireRole(UserRole.PL
 cricketRouter.get('/matches/:matchId/market', authenticateJWT, async(req:AuthenticatedRequest,res)=>{
   try{
     const id=encodeURIComponent(String(req.params.matchId));
-    const [matches,markets,pricing]=await Promise.all([
+    const [matches,markets,pricing,cachedScores]=await Promise.all([
       supabaseRequest<any[]>('GET',`cricket_matches?select=*&id=eq.${id}&limit=1`),
       supabaseRequest<any[]>('GET',`cricket_betting_markets?select=*&match_id=eq.${id}&limit=1`),
-      supabaseRequest<any[]>('GET',`cricket_market_pricing?select=market_type,margin_bps,fair_odds,effective_odds,pricing_mode,score_snapshot,updated_at&match_id=eq.${id}`)
+      supabaseRequest<any[]>('GET',`cricket_market_pricing?select=market_type,margin_bps,fair_odds,effective_odds,pricing_mode,updated_at&match_id=eq.${id}`),
+      getCricketLiveScoreSnapshot()
     ]);
     if(!matches?.[0])return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
-    return res.json(buildPlayerMarketResponse(publicMatch(matches[0]),markets,pricing));
+    const liveScore=(cachedScores||[]).find((score:any)=>String(score.matchId)===String(req.params.matchId));
+    return res.json(buildPlayerMarketResponse(publicMatch(matches[0],liveScore),markets,pricing));
   }catch(error:any){return res.status(503).json({error:error.message||'CRICKET_MARKET_UNAVAILABLE'});}
 });
 cricketRouter.patch('/matches/:matchId/market', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async(req:AuthenticatedRequest,res)=>{
@@ -581,11 +583,14 @@ cricketRouter.patch('/matches/:matchId/market', authenticateJWT, requireRole(Use
         `cricket_matches?select=id,status& id=eq.${encodeURIComponent(String(req.params.matchId))}&limit=1`.replace('& id=','&id='));
       const match=matchRows?.[0];
       if(!match)return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
-      const exchangeEnabled=bettingOpen&&['SCHEDULED','LIVE','INNINGS_BREAK'].includes(String(match.status).toUpperCase());
+      const cachedScores=await getCricketLiveScoreSnapshot();
+      const liveScore:any=(cachedScores||[]).find((score:any)=>String(score.matchId)===String(match.id));
+      const effectiveStatus=String(liveScore?.status||match.status||'SCHEDULED').toUpperCase();
+      const exchangeEnabled=bettingOpen&&['SCHEDULED','LIVE','INNINGS_BREAK'].includes(effectiveStatus);
       const existing=await supabaseRequest<any[]>('GET',
         `exchange_markets?select=id&sport=eq.CRICKET&event_id=eq.${encodeURIComponent(String(match.id))}&market_type=eq.MATCH_ODDS&limit=1`);
       const exchangePayload={...(existing?.[0]?.id?{}:{id:randomUUID()}),sport:'CRICKET',event_id:String(match.id),market_type:'MATCH_ODDS',selection_a:'A',selection_b:'B',
-        status:'SUSPENDED',enabled:false,event_status:String(match.status||'SCHEDULED').toUpperCase(),
+        status:'SUSPENDED',enabled:false,event_status:effectiveStatus,
         max_order_stake:'10000000',max_market_liability:'50000000',created_by:req.user!.id,updated_at:new Date().toISOString()};
       const saved=existing?.[0]?.id
         ? await supabaseRequest<any[]>('PATCH',`exchange_markets?id=eq.${encodeURIComponent(String(existing[0].id))}&select=*`,exchangePayload,'return=representation')
@@ -594,7 +599,7 @@ cricketRouter.patch('/matches/:matchId/market', authenticateJWT, requireRole(Use
       if(exchangeMarket?.id){
         exchangeMarket=await supabaseRequest<any>('POST','rpc/exchange_configure_market',{
           p_market_id:String(exchangeMarket.id),p_enabled:exchangeEnabled,
-          p_status:exchangeEnabled&&!['LIVE','INNINGS_BREAK'].includes(String(match.status).toUpperCase())?'OPEN':'SUSPENDED',
+          p_status:exchangeEnabled&&!['LIVE','INNINGS_BREAK'].includes(effectiveStatus)?'OPEN':'SUSPENDED',
           p_actor_id:req.user!.id
         });
       }
