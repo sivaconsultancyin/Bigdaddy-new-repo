@@ -99,6 +99,8 @@ function providerFinalScoreSnapshot(row: any): Record<string, unknown> {
     });
   }
   return {
+    teamA: String(row?.team_a ?? row?.teamA ?? ''),
+    teamB: String(row?.team_b ?? row?.teamB ?? ''),
     innings,
     summary: String(row?.score_text ?? row?.scoreText ?? ''),
     capturedAt: String(row?.last_synced_at ?? row?.updatedAt ?? new Date().toISOString()),
@@ -109,6 +111,13 @@ function providerFinalScoreSnapshot(row: any): Record<string, unknown> {
 async function autoSettleProviderMatch(row: any): Promise<boolean> {
   const resolution = resolveProviderMatchSettlement(row);
   if (!resolution) return false;
+  const finalScore = providerFinalScoreSnapshot(row);
+  if (resolution.kind === 'WINNER' && finalScore.innings.length < 2) {
+    console.info('[cricket-auto-settlement] explicit winner waiting for both final innings scores', {
+      matchId: String(row?.external_match_id || ''), availableInnings: finalScore.innings.length,
+    });
+    return false;
+  }
   const matchId = String(row?.external_match_id || '');
   if (!/^[A-Za-z0-9_-]{1,80}$/.test(matchId) || providerSettlementCompleted.has(matchId)) return false;
   const now = Date.now();
@@ -146,7 +155,7 @@ async function autoSettleProviderMatch(row: any): Promise<boolean> {
       status: canonicalStatus,
       winner_team: resolution.kind === 'WINNER' ? resolution.winner : null,
       provider_result: String(resolution.providerResult || '').slice(0, 500),
-      final_score: providerFinalScoreSnapshot(row),
+      final_score: finalScore,
       result_confirmed_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     }, 'return=minimal');
