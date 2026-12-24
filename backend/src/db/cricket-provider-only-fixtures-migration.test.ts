@@ -34,10 +34,13 @@ test('provider match ID is reused as BigDaddy match ID for every API-fed match',
   assert.ok(migration.includes('ADD COLUMN IF NOT EXISTS external_match_id TEXT'));
   assert.ok(migration.includes('cricket_matches_provider_external_id_uidx'));
   assert.ok(routes.includes("const id = fixtureKey.slice('blacff07-'.length)"));
-  assert.ok(routes.includes("id, source_name:'blacff07/cricket-api', external_match_id:externalId"));
-  assert.ok(routes.includes("const id = String(live.external_match_id)"));
+  assert.ok(routes.includes("id, source_name:'blacff07/cricket-api', external_match_id:id"));
+  assert.ok(routes.includes("const id = String(live.matchId)"));
   assert.ok(!routes.includes('feed-' + 'blacff07-'));
-  assert.ok(liveSync.includes('const matchId = String(row.external_match_id)'));
+  assert.ok(liveSync.includes('matchId: String(row.external_match_id)'));
+  assert.ok(!routes.includes('cricket_provider_live_scores'));
+  assert.ok(!liveSync.includes('cricket_provider_live_scores'));
+  assert.ok(!liveSync.includes('cricket_provider_live_score_snapshots'));
   assert.ok(!liveSync.includes("'feed-blacff07-' + String(row.external_match_id)"));
 });
 
@@ -72,4 +75,15 @@ test('player refreshes the match catalog while live score updates remain WebSock
   assert.ok(playerUi.includes("message?.type !== 'cricket:live_scores'"));
   assert.ok(!playerUi.includes('previous.runs'));
   assert.ok(playerUi.includes('setMatches(Array.isArray(data.matches) ? data.matches : [])'));
+});
+
+const transientScoreMigration = await readFile(resolve(process.cwd(), 'supabase/migrations/20261224120000_cricket_scores_transient_only.sql'), 'utf8');
+
+test('cricket score persistence is disabled while market and bet tables remain intact', () => {
+  assert.ok(transientScoreMigration.includes('DELETE FROM public.cricket_provider_live_scores'));
+  assert.ok(transientScoreMigration.includes('DELETE FROM public.cricket_provider_live_score_snapshots'));
+  assert.ok(transientScoreMigration.includes('DELETE FROM public.cricket_deliveries'));
+  assert.ok(transientScoreMigration.includes('CRICKET_SCORE_PERSISTENCE_DISABLED'));
+  assert.ok(transientScoreMigration.includes('score_snapshot=NULL'));
+  assert.ok(!/DELETE\\s+FROM\\s+public\\.(cricket_virtual_bets|cricket_bets|wallet_transactions|ledger_entries)/i.test(transientScoreMigration));
 });
