@@ -19,6 +19,16 @@ test('resolves the winner from the Cricbuzz scraper status text', () => {
   });
 });
 
+test('resolves winner when the provider puts the result sentence in top-level status', () => {
+  const result = resolveProviderMatchSettlement({
+    ...base, status: 'India won by 5 wickets',
+  });
+  assert.deepEqual(result, {
+    kind: 'WINNER', selection: 'A', winner: 'India',
+    providerResult: 'India won by 5 wickets',
+  });
+});
+
 test('maps the second team to selection B without assuming team order', () => {
   const result = resolveProviderMatchSettlement({
     ...base,
