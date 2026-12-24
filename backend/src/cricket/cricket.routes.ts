@@ -78,6 +78,34 @@ async function resolveCricketAutoSettlementActor(candidate: unknown): Promise<st
  * result. Fancy markets are score-line markets and must not be settled from the
  * match winner; the current scraper does not expose historical over checkpoints.
  */
+function providerFinalScoreSnapshot(row: any): Record<string, unknown> {
+  const source = Array.isArray(row?.innings_scores) ? row.innings_scores
+    : Array.isArray(row?.inningsScores) ? row.inningsScores : [];
+  const innings = source.map((item: any, index: number) => ({
+    innings: Number(item?.innings_number ?? item?.inningsNumber ?? index + 1),
+    battingTeam: String(item?.batting_team ?? item?.battingTeam ?? ''),
+    runs: Number.isInteger(Number(item?.runs)) ? Number(item.runs) : null,
+    wickets: Number.isInteger(Number(item?.wickets)) ? Number(item.wickets) : null,
+    overs: item?.overs == null ? null : String(item.overs),
+    extras: Number.isInteger(Number(item?.extras)) ? Number(item.extras) : null,
+  })).filter((item: any) => item.runs !== null && item.wickets !== null);
+  if (!innings.length && Number.isInteger(Number(row?.runs)) && Number.isInteger(Number(row?.wickets))) {
+    innings.push({
+      innings: Number(row?.current_innings ?? row?.currentInnings ?? 1),
+      battingTeam: String(row?.batting_team ?? row?.battingTeam ?? ''),
+      runs: Number(row.runs), wickets: Number(row.wickets),
+      overs: row?.overs == null ? null : String(row.overs),
+      extras: null,
+    });
+  }
+  return {
+    innings,
+    summary: String(row?.score_text ?? row?.scoreText ?? ''),
+    capturedAt: String(row?.last_synced_at ?? row?.updatedAt ?? new Date().toISOString()),
+    source: 'blacff07/cricket-api',
+  };
+}
+
 async function autoSettleProviderMatch(row: any): Promise<boolean> {
   const resolution = resolveProviderMatchSettlement(row);
   if (!resolution) return false;
@@ -89,7 +117,7 @@ async function autoSettleProviderMatch(row: any): Promise<boolean> {
 
   const encodedId = encodeURIComponent(matchId);
   const matches = await supabaseRequest<any[]>('GET',
-    `cricket_matches?select=id,status,team_a,team_b,toss_winner,created_by&id=eq.${encodedId}&limit=1`.replace('& id=', '&id='));
+    `cricket_matches?select=id,status,team_a,team_b,toss_winner,created_by,final_score,result_confirmed_at&id=eq.${encodedId}&limit=1`);
   const match = matches?.[0];
   if (!match) {
     console.info('[cricket-auto-settlement] canonical match not created; skipped', { matchId });
@@ -113,10 +141,16 @@ async function autoSettleProviderMatch(row: any): Promise<boolean> {
 
   const canonicalStatus = resolution.kind === 'VOID'
     && ['ABANDONED', 'NO_RESULT'].includes(resolution.reason) ? 'ABANDONED' : 'COMPLETED';
-  await supabaseRequest<any>('PATCH', `cricket_matches?id=eq.${encodedId}`, {
-    status: canonicalStatus,
-    updated_at: new Date().toISOString(),
-  }, 'return=minimal');
+  if (!match.result_confirmed_at) {
+    await supabaseRequest<any>('PATCH', `cricket_matches?id=eq.${encodedId}&result_confirmed_at=is.null`, {
+      status: canonicalStatus,
+      winner_team: resolution.kind === 'WINNER' ? resolution.winner : null,
+      provider_result: String(resolution.providerResult || '').slice(0, 500),
+      final_score: providerFinalScoreSnapshot(row),
+      result_confirmed_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    }, 'return=minimal');
+  }
 
   const openBets = await supabaseRequest<any[]>('GET',
     `cricket_virtual_bets?select=id,market_type&match_id=eq.${encodedId}&status=eq.OPEN&limit=1000`);
@@ -730,13 +764,14 @@ export async function syncCricketPlayerWindowFixtures(): Promise<void> {
 }
 
 const providerLiveMatchMetadataCache = new Map<string, { row: any; expiresAt: number }>();
-const PROVIDER_LIVE_MATCH_METADATA_TTL_MS = 30_000;
+const PROVIDER_LIVE_MATCH_METADATA_TTL_MS = 5 * 60_000;
 
 export async function syncCricketProviderLiveMatches(): Promise<void> {
   const cachedScores = await getCricketLiveScoreSnapshot();
-  const active = (cachedScores || []).filter((score:any) => String(score.status || '').toUpperCase() === 'LIVE');
-  if (!active.length) return;
-  const matchIds = active.map((score:any) => String(score.matchId || '')).filter(Boolean);
+  const actionable = (cachedScores || []).filter((score:any) =>
+    ['LIVE', 'INNINGS_BREAK', 'COMPLETED', 'CANCELLED'].includes(String(score.status || '').toUpperCase()));
+  if (!actionable.length) return;
+  const matchIds = actionable.map((score:any) => String(score.matchId || '')).filter(Boolean);
   const now = Date.now();
   for (const [id, entry] of providerLiveMatchMetadataCache) {
     if (entry.expiresAt <= now && !matchIds.includes(id)) providerLiveMatchMetadataCache.delete(id);
@@ -750,16 +785,51 @@ export async function syncCricketProviderLiveMatches(): Promise<void> {
   if (missingIds.length) {
     const ids = missingIds.map(encodeURIComponent);
     const matches = await supabaseRequest<any[]>('GET',
-      `cricket_matches?select=id,tournament,format,overs_limit,team_a,team_b,match_date,updated_at&source_name=eq.blacff07%2Fcricket-api&id=in.(${ids.join(',')})&limit=200`);
+      `cricket_matches?select=id,status,tournament,format,overs_limit,team_a,team_b,match_date,updated_at&source_name=eq.blacff07%2Fcricket-api&id=in.(${ids.join(',')})&limit=200`);
     for (const match of matches || []) {
       providerLiveMatchMetadataCache.set(String(match.id), {
         row: match, expiresAt: now + PROVIDER_LIVE_MATCH_METADATA_TTL_MS,
       });
     }
   }
-  for (const score of active) {
+  for (const score of actionable) {
     const match:any = providerLiveMatchMetadataCache.get(String(score.matchId))?.row;
     if (!match) continue;
+    const providerStatus = String(score.status || '').toUpperCase();
+    if (['COMPLETED', 'CANCELLED'].includes(providerStatus)) {
+      try {
+        await autoSettleProviderMatch({
+          ...score,
+          external_match_id: String(score.matchId),
+          team_a: score.teamA || match.team_a,
+          team_b: score.teamB || match.team_b,
+          innings_scores: score.inningsScores || [],
+          score_text: score.scoreText || null,
+          last_synced_at: score.updatedAt || null,
+        });
+      } catch (error:any) {
+        console.warn('[cricket-result] final result persistence/settlement retry pending', {
+          matchId: match.id, reason: error?.message || String(error),
+        });
+      }
+      continue;
+    }
+    if (!['LIVE', 'INNINGS_BREAK'].includes(String(match.status || '').toUpperCase())) {
+      try {
+        await supabaseRequest<any>('PATCH', `cricket_matches?id=eq.${encodeURIComponent(String(match.id))}&status=eq.SCHEDULED`, {
+          status: 'LIVE', updated_at: new Date().toISOString(),
+        }, 'return=minimal');
+        match.status = 'LIVE';
+        providerLiveMatchMetadataCache.set(String(match.id), {
+          row: match, expiresAt: Date.now() + PROVIDER_LIVE_MATCH_METADATA_TTL_MS,
+        });
+        console.info('[cricket-lifecycle] provider match moved to LIVE', { matchId: match.id });
+      } catch (error:any) {
+        console.warn('[cricket-lifecycle] live status persistence skipped', {
+          matchId: match.id, reason: error?.message || String(error),
+        });
+      }
+    }
     try { await refreshScoreDrivenMarketOdds({ ...match, status:'LIVE' }); }
     catch(error:any) { console.warn('[cricket-odds] automatic repricing skipped', { matchId:match.id, reason:error?.message || String(error) }); }
   }
