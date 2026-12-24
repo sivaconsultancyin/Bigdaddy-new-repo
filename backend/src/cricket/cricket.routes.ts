@@ -247,7 +247,8 @@ cricketRouter.get('/provider-live-scores', authenticateJWT, requireRole(UserRole
   const rows = await getCricketLiveScoreSnapshot();
   return res.json({ matches: (rows || []).map((row:any) => ({
     id: row.matchId, sourceName: 'blacff07/cricket-api', tournament: row.tournament || null,
-    format: row.matchFormat || null, teamA: row.teamA, teamB: row.teamB, status: row.status,
+    format: row.matchFormat || null, teamA: row.teamA, teamB: row.teamB,
+    matchDate: row.matchDate || null, venue: row.venue || null, sourceUrl: row.sourceUrl || null, status: row.status,
     scoreText: row.scoreText, runs: row.runs, wickets: row.wickets, overs: row.overs,
     legalBalls: row.legalBalls, runRate: row.runRate, target: row.target,
     currentInnings: row.currentInnings, battingTeam: row.battingTeam, bowlingTeam: row.bowlingTeam,
@@ -266,9 +267,12 @@ cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, Us
       getCricketLiveScoreSnapshot(),
     ]);
     const createdIds = new Set((existingRows || []).map((row:any) => String(row.id)));
-    const activeLiveRows = (cachedScores || []).filter((row:any) =>
-      ['LIVE','IN_PROGRESS','INNINGS_BREAK','UNKNOWN'].includes(String(row.status).toUpperCase()) &&
-      cricketFeedFormat(row.matchFormat, row.tournament) !== 'TEST');
+    const activeLiveRows = (cachedScores || []).filter((row:any) => {
+      const status = String(row.status || '').toUpperCase();
+      const active = ['LIVE','IN_PROGRESS','INNINGS_BREAK'].includes(status) ||
+        (status === 'UNKNOWN' && hasProviderLiveScoreEvidence(row));
+      return active && cricketFeedFormat(row.matchFormat, row.tournament) !== 'TEST';
+    });
     const completedRows = (cachedScores || []).filter((row:any) =>
       ['COMPLETED','FINISHED','RESULT','NO_RESULT'].includes(String(row.status).toUpperCase()));
     const liveByKey = new Map<string, any>(activeLiveRows.map((row:any) => [`blacff07-${row.matchId}`, row] as const));
@@ -296,7 +300,9 @@ cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, Us
       output.set(key, { fixtureKey:key, tournament:live.tournament || 'Cricket', format,
         matchCategory:'INTERNATIONAL', teamA:live.teamA, teamB:live.teamB,
         venue:live.venue || 'To be confirmed', matchDate:live.matchDate || '', startTime:null,
-        updatedAt:live.updatedAt || null, status:String(live.status).toUpperCase()==='COMPLETED'?'COMPLETED':'LIVE',
+        updatedAt:live.updatedAt || null,
+        status:['ABANDONED','CANCELLED','CANCELED'].includes(String(live.status).toUpperCase())?'ABANDONED':
+          ['COMPLETED','COMPLETE','FINISHED','RESULT','NO_RESULT'].includes(String(live.status).toUpperCase())?'COMPLETED':'LIVE',
         scoreText:live.scoreText || null, overs:live.overs || null, battingTeam:live.battingTeam || null,
         created:createdIds.has(id), matchId:createdIds.has(id)?id:null,
         oversLimit:cricketFormatOversLimit(format, live.tournament) || null });
