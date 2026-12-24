@@ -23,6 +23,8 @@ test('maps explicit provider live and terminal labels', () => {
   assert.equal(normalizeProviderMatchStatus('Live'), 'LIVE');
   assert.equal(normalizeProviderMatchStatus('In Progress'), 'LIVE');
   assert.equal(normalizeProviderMatchStatus('Innings Break'), 'LIVE');
+  assert.equal(normalizeProviderMatchStatus('Toss'), 'LIVE');
+  assert.equal(normalizeProviderMatchStatus('Toss Done'), 'LIVE');
   assert.equal(normalizeProviderMatchStatus('Complete'), 'COMPLETED');
   assert.equal(normalizeProviderMatchStatus('Match Finished'), 'COMPLETED');
   assert.equal(normalizeProviderMatchStatus('Abandoned'), 'CANCELLED');
