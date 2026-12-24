@@ -86,6 +86,8 @@ test('provider team codes normalize to scorecard team names',()=>{
 test('second innings target is recovered from the first innings score',()=>{
  assert.equal(deriveCricketChaseTarget({inningsScores:[{innings_number:1,runs:378},{innings_number:2,runs:73}]},2),379);
  assert.equal(deriveCricketChaseTarget({target:151,inningsScores:[]},2),151);
+ assert.equal(deriveCricketChaseTarget({firstInningsRuns:188,inningsScores:[]},2),189);
+ assert.equal(deriveCricketChaseTarget({first_innings_runs:0,inningsScores:[]},2),1);
  assert.equal(deriveCricketChaseTarget({inningsScores:[{innings_number:1,runs:150}]},1),null);
 });
 

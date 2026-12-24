@@ -118,6 +118,34 @@ test('full batting and bowling scorecard is retained in cache and on partial upd
   }
 });
 
+test('captures and retains the first innings total across the second-innings transition', async () => {
+  const previousRedisUrl = process.env.REDIS_URL;
+  delete process.env.REDIS_URL;
+  resetCricketLiveScoreCacheForTests();
+  try {
+    const updatedAt = new Date().toISOString();
+    await setCricketLiveScoreSnapshot([{
+      matchId: 'innings-transition', status: 'LIVE', currentInnings: 1,
+      runs: 188, wickets: 10, updatedAt,
+    }]);
+    await setCricketLiveScoreSnapshot([{
+      matchId: 'innings-transition', status: 'LIVE', currentInnings: 2,
+      runs: 41, wickets: 1, updatedAt,
+    }]);
+    await setCricketLiveScoreSnapshot([{
+      matchId: 'innings-transition', status: 'LIVE', currentInnings: 2,
+      runs: 55, wickets: 2, updatedAt,
+    }]);
+    const snapshot = await getCricketLiveScoreSnapshot();
+    assert.equal(snapshot[0].runs, 55);
+    assert.equal(snapshot[0].firstInningsRuns, 188);
+  } finally {
+    resetCricketLiveScoreCacheForTests();
+    if (previousRedisUrl === undefined) delete process.env.REDIS_URL;
+    else process.env.REDIS_URL = previousRedisUrl;
+  }
+});
+
 test('stale LIVE cache entries retain the score but downgrade status to UNKNOWN', async () => {
   const previousRedisUrl = process.env.REDIS_URL;
   delete process.env.REDIS_URL;

@@ -198,12 +198,16 @@ export function parseProviderTeamAWinProbability(value: unknown, teamA?: string,
 
 /** Derive a chase target from the prior innings when the provider omits target at top level. */
 export function deriveCricketChaseTarget(
-  score: { target?: unknown; inningsScores?: unknown; innings_scores?: unknown },
+  score: { target?: unknown; firstInningsRuns?: unknown; first_innings_runs?: unknown; inningsScores?: unknown; innings_scores?: unknown },
   currentInnings: number,
 ): number | null {
   const direct = Number(score.target);
   if (Number.isInteger(direct) && direct > 0) return direct;
   if (currentInnings !== 2) return null;
+  // The live provider may return only the active innings. The cache captures
+  // the previous innings total when it observes the 1 -> 2 transition.
+  const cachedFirstInningsRuns = Number(score.firstInningsRuns ?? score.first_innings_runs);
+  if (Number.isInteger(cachedFirstInningsRuns) && cachedFirstInningsRuns >= 0) return cachedFirstInningsRuns + 1;
   const innings = Array.isArray(score.inningsScores) ? score.inningsScores
     : Array.isArray(score.innings_scores) ? score.innings_scores : [];
   const previous = innings.find((item: any) => Number(item?.innings_number ?? item?.inningsNumber ?? item?.innings) === 1);
