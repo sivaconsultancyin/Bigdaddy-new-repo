@@ -91,3 +91,48 @@ export function resolveProviderMatchSettlement(row: Row): ProviderMatchSettlemen
   }
   return null;
 }
+
+export interface ProviderWinnerSettlementArgs {
+  resolution: ProviderMatchSettlement | null;
+  teamA: string;
+  teamB: string;
+  marketTypes: string[];
+  tossWinner?: string | null;
+  settle: (marketType: string, outcome: 'A' | 'B' | 'VOID') => Promise<void>;
+}
+
+/** Execute only winner-based market RPCs after an explicit provider result. */
+export async function executeProviderWinnerMarketSettlements(
+  args: ProviderWinnerSettlementArgs,
+): Promise<{ executed: boolean; fancyPending: boolean }> {
+  const { resolution, teamA, teamB, marketTypes } = args;
+  if (!resolution) return { executed: false, fancyPending: false };
+
+  let outcome: 'A' | 'B' | 'VOID' = 'VOID';
+  if (resolution.kind === 'WINNER') {
+    const winnerKey = compact(resolution.winner);
+    if (winnerKey === compact(teamA)) outcome = 'A';
+    else if (winnerKey === compact(teamB)) outcome = 'B';
+    else return { executed: false, fancyPending: false };
+  }
+
+  let executed = false;
+  let fancyPending = false;
+  for (const marketType of marketTypes) {
+    if (marketType.startsWith('FANCY_')) {
+      fancyPending = true;
+      continue;
+    }
+    if (!['MATCH_ODDS', 'BOOKMAKER', 'TOSS'].includes(marketType)) continue;
+    let marketOutcome = outcome;
+    if (marketType === 'TOSS') {
+      const tossKey = compact(args.tossWinner);
+      if (outcome !== 'VOID' && tossKey !== compact(teamA) && tossKey !== compact(teamB)) continue;
+      if (tossKey === compact(teamA)) marketOutcome = 'A';
+      else if (tossKey === compact(teamB)) marketOutcome = 'B';
+    }
+    await args.settle(marketType, marketOutcome);
+    executed = true;
+  }
+  return { executed, fancyPending };
+}
