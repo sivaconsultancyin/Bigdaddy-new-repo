@@ -134,7 +134,7 @@ BEFORE INSERT OR UPDATE ON public.cricket_matches
 FOR EACH ROW EXECUTE FUNCTION public.cricket_keep_scores_transient();
 
 CREATE OR REPLACE FUNCTION public.cricket_reject_persisted_delivery()
-RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$
+RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $fn$
 BEGIN
   RAISE EXCEPTION 'CRICKET_SCORE_PERSISTENCE_DISABLED';
 END;
