@@ -623,12 +623,13 @@ const openBetProviderMatchCursor = new OpenBetMatchCursor(1000);
 const providerFinalResultCache = new Map<string, any>();
 
 export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches: number; checked: number; completed: number; failures: number }> {
-  // Walk the complete OPEN-bet reference set in stable pages. The cursor keeps
-  // unprocessed distinct IDs from a full page in memory, so the 40-match cap
-  // cannot discard later IDs or repeatedly pin the poller to the first page.
+  // Walk active provider LIVE matches plus every match with OPEN bets in stable
+  // pages. The cursor keeps unprocessed IDs in memory so the 40-match cap cannot
+  // discard later live matches or repeatedly pin the poller to the first page.
   const matchIds = await openBetProviderMatchCursor.take(async (afterMatchId, limit) => {
-    // Page provider-owned canonical fixtures first. This prevents unrelated
-    // OPEN bets from consuming the 40-match work budget before provider filtering.
+    // Page provider-owned canonical fixtures first. Poll active LIVE matches even
+    // without bets so every official final result is captured; also retain matches
+    // with OPEN bets so scheduled-market refunds/settlement can be checked.
     const afterFilter = afterMatchId === null ? '' : `&id=gt.${encodeURIComponent(afterMatchId)}`;
     const providerMatches = await supabaseRequest<any[]>('GET',
       `cricket_matches?select=id,status&source_name=eq.blacff07%2Fcricket-api${afterFilter}&order=id.asc&limit=${limit}`);
