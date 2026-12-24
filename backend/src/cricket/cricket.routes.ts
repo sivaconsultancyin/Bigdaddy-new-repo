@@ -16,8 +16,9 @@ import { broadcastExchangeEvent } from '../services/realtime-ws.service';
 import { hasCricketMarketActivity } from './provider-match-reconciliation';
 import { buildPlayerMarketResponse, ensureProviderMarketCreated, persistProviderMatchMarket } from './provider-market-bootstrap';
 import { cricketFormatOversLimit, normalizeCricketFeedFormat } from './cricket-format';
-import { resolveProviderMatchSettlement } from './provider-match-settlement';
+import { executeProviderWinnerMarketSettlements, resolveProviderMatchSettlement } from './provider-match-settlement';
 import { resolveSettlementActorId } from './settlement-actor';
+import { OpenBetMatchCursor } from './open-bet-match-cursor';
 
 export const cricketRouter = Router();
 
@@ -75,13 +76,13 @@ async function resolveCricketAutoSettlementActor(candidate: unknown): Promise<st
  * result. Fancy markets are score-line markets and must not be settled from the
  * match winner; the current scraper does not expose historical over checkpoints.
  */
-async function autoSettleProviderMatch(row: any): Promise<void> {
+async function autoSettleProviderMatch(row: any): Promise<boolean> {
   const resolution = resolveProviderMatchSettlement(row);
-  if (!resolution) return;
+  if (!resolution) return false;
   const matchId = String(row?.external_match_id || '');
-  if (!/^[A-Za-z0-9_-]{1,80}$/.test(matchId) || providerSettlementCompleted.has(matchId)) return;
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(matchId) || providerSettlementCompleted.has(matchId)) return false;
   const now = Date.now();
-  if (now - (providerSettlementLastAttempt.get(matchId) || 0) < 60_000) return;
+  if (now - (providerSettlementLastAttempt.get(matchId) || 0) < 60_000) return false;
   providerSettlementLastAttempt.set(matchId, now);
 
   const encodedId = encodeURIComponent(matchId);
@@ -90,7 +91,7 @@ async function autoSettleProviderMatch(row: any): Promise<void> {
   const match = matches?.[0];
   if (!match) {
     console.info('[cricket-auto-settlement] canonical match not created; skipped', { matchId });
-    return;
+    return false;
   }
 
   let outcome: 'A' | 'B' | 'VOID' = 'VOID';
@@ -104,11 +105,10 @@ async function autoSettleProviderMatch(row: any): Promise<void> {
       console.warn('[cricket-auto-settlement] provider winner does not match canonical teams', {
         matchId, providerWinner: resolution.winner,
       });
-      return;
+      return false;
     }
   }
 
-  // Match status is fixture metadata, not a persisted score/result snapshot.
   const canonicalStatus = resolution.kind === 'VOID'
     && ['ABANDONED', 'NO_RESULT'].includes(resolution.reason) ? 'ABANDONED' : 'COMPLETED';
   await supabaseRequest<any>('PATCH', `cricket_matches?id=eq.${encodedId}`, {
@@ -119,46 +119,30 @@ async function autoSettleProviderMatch(row: any): Promise<void> {
   const openBets = await supabaseRequest<any[]>('GET',
     `cricket_virtual_bets?select=id,market_type&match_id=eq.${encodedId}&status=eq.OPEN&limit=1000`);
   const marketTypes = [...new Set((openBets || []).map((bet: any) => String(bet.market_type || '').toUpperCase()))];
-  let fancyPending = false;
   const tossWinnerKey = String(match.toss_winner || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const teamAKey = String(match.team_a || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const teamBKey = String(match.team_b || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const canSettleToss = outcome === 'VOID' || (Boolean(tossWinnerKey) && (tossWinnerKey === teamAKey || tossWinnerKey === teamBKey));
+  const canSettleToss = resolution.kind === 'VOID'
+    || (Boolean(tossWinnerKey) && (tossWinnerKey === teamAKey || tossWinnerKey === teamBKey));
   const hasSettleableVirtualWinnerBets = marketTypes.some((marketType) =>
     ['MATCH_ODDS', 'BOOKMAKER'].includes(marketType)
       || (marketType === 'TOSS' && canSettleToss));
-  // Do not require an actor for a TOSS market that must remain open because
-  // the provider has not supplied a valid toss winner. This also prevents an
-  // unavailable Owner lookup from blocking independent Exchange settlement.
   const virtualSettlementActorId = hasSettleableVirtualWinnerBets
     ? await resolveCricketAutoSettlementActor(match.created_by)
     : null;
 
-  for (const marketType of marketTypes) {
-    if (marketType.startsWith('FANCY_')) {
-      fancyPending = true;
-      continue;
-    }
-    if (!['MATCH_ODDS', 'BOOKMAKER', 'TOSS'].includes(marketType)) continue;
-    let marketOutcome = outcome;
-    if (marketType === 'TOSS') {
-      const tossWinner = String(match.toss_winner || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-      const teamA = String(match.team_a || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-      const teamB = String(match.team_b || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-      if (tossWinner === teamA) marketOutcome = 'A';
-      else if (tossWinner === teamB) marketOutcome = 'B';
-      else if (outcome !== 'VOID') {
-        console.info('[cricket-auto-settlement] toss bets remain open; toss winner is not recorded', { matchId });
-        continue;
-      }
-    }
-    await supabaseRequest<any>('POST', 'rpc/cricket_settle_virtual_token_bets', {
-      p_match_id: matchId,
-      p_market_type: marketType,
-      p_outcome: marketOutcome,
-      p_actor_id: virtualSettlementActorId!,
-    });
-  }
+  const virtualSettlement = await executeProviderWinnerMarketSettlements({
+    resolution, teamA: String(match.team_a || ''), teamB: String(match.team_b || ''),
+    marketTypes, tossWinner: match.toss_winner,
+    settle: async (marketType, marketOutcome) => {
+      await supabaseRequest<any>('POST', 'rpc/cricket_settle_virtual_token_bets', {
+        p_match_id: matchId, p_market_type: marketType, p_outcome: marketOutcome,
+        p_actor_id: virtualSettlementActorId!,
+      });
+    },
+  });
+  const fancyPending = virtualSettlement.fancyPending;
+  let settlementExecuted = virtualSettlement.executed;
 
   const exchangeMarkets = await supabaseRequest<any[]>('GET',
     `exchange_markets?select=id,created_by&sport=eq.CRICKET&event_id=eq.${encodedId}&market_type=eq.MATCH_ODDS&limit=1`);
@@ -175,12 +159,19 @@ async function autoSettleProviderMatch(row: any): Promise<void> {
       p_actor_id: settlementActorId,
       p_idempotency_key: `CRICKET_EXCHANGE_SETTLE_${matchId}_${outcome}`,
     });
+    settlementExecuted = true;
     broadcastExchangeEvent(String(exchangeMarketId), {
       type: 'exchange:update', event: 'MARKET_SETTLED', sequence: null, outcome,
       settlement: exchangeSettlement, serverTime: Date.now(),
     });
   }
 
+  if (!settlementExecuted) {
+    console.info('[cricket-auto-settlement] explicit result found but no settleable winner market was executed', {
+      matchId, marketTypes, fancyPending,
+    });
+    return false;
+  }
   providerSettlementCompleted.add(matchId);
   if (fancyPending) {
     console.warn('[cricket-auto-settlement] winner markets settled; Fancy bets require their own over score-line result', { matchId });
@@ -190,6 +181,7 @@ async function autoSettleProviderMatch(row: any): Promise<void> {
     reason: resolution.kind === 'VOID' ? resolution.reason : null,
     marketTypes, fancyPending,
   });
+  return true;
 }
 
 function indiaDateKey(): string {
@@ -573,6 +565,92 @@ export async function syncCricketScheduledMatchesNearStart(): Promise<{ due: num
     }));
   }
   return { due: due.length, polled, live, failures };
+}
+
+/**
+ * Poll final results for provider matches that still have OPEN player bets.
+ * This deliberately reads canonical match metadata + bet references only;
+ * provider score payloads remain transient and are never fanned out or persisted.
+ */
+const openBetProviderMatchCursor = new OpenBetMatchCursor(1000);
+
+export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches: number; checked: number; completed: number; failures: number }> {
+  // Walk the complete OPEN-bet reference set in stable pages. The cursor keeps
+  // unprocessed distinct IDs from a full page in memory, so the 40-match cap
+  // cannot discard later IDs or repeatedly pin the poller to the first page.
+  const matchIds = await openBetProviderMatchCursor.take(async (afterMatchId, limit) => {
+    // Page provider-owned canonical fixtures first. This prevents unrelated
+    // OPEN bets from consuming the 40-match work budget before provider filtering.
+    const afterFilter = afterMatchId === null ? '' : `&id=gt.${encodeURIComponent(afterMatchId)}`;
+    const providerMatches = await supabaseRequest<any[]>('GET',
+      `cricket_matches?select=id&source_name=eq.blacff07%2Fcricket-api${afterFilter}&order=id.asc&limit=${limit}`);
+    if (!providerMatches?.length) return [];
+    const candidateIds = providerMatches.map((row: any) => String(row.id || '')).filter(Boolean);
+    const idFilter = candidateIds.map(encodeURIComponent).join(',');
+    const openIds = new Set<string>();
+    // A busy match can have many OPEN bets. Page the matching bet references
+    // by match_id so duplicate rows cannot hide later provider matches at the
+    // REST row limit; advancing past the last ID is safe because it is already
+    // represented in openIds.
+    let afterOpenBetMatchId: string | null = null;
+    while (true) {
+      const afterBetFilter: string = afterOpenBetMatchId === null
+        ? '' : `&match_id=gt.${encodeURIComponent(afterOpenBetMatchId)}`;
+      const openBetRows: any[] = await supabaseRequest<any[]>('GET',
+        `cricket_virtual_bets?select=match_id&status=eq.OPEN&match_id=in.(${idFilter})${afterBetFilter}&order=match_id.asc&limit=1000`);
+      for (const row of openBetRows || []) {
+        const openId = String(row.match_id || '');
+        if (openId) openIds.add(openId);
+      }
+      if (!openBetRows || openBetRows.length < 1000) break;
+      const lastOpenId: string = String(openBetRows[openBetRows.length - 1]?.match_id || '');
+      if (!lastOpenId || (afterOpenBetMatchId !== null && lastOpenId <= afterOpenBetMatchId)) break;
+      afterOpenBetMatchId = lastOpenId;
+    }
+    return providerMatches.map((row: any) => ({
+      match_id: String(row.id || ''),
+      has_open_bets: openIds.has(String(row.id || '')),
+    }));
+  }, 40);
+  if (!matchIds.length) return { openMatches: 0, checked: 0, completed: 0, failures: 0 };
+
+  const idFilter = matchIds.map((id) => encodeURIComponent(id)).join(',');
+  const matches = await supabaseRequest<any[]>('GET',
+    `cricket_matches?select=id,external_match_id,source_name,status,team_a,team_b,format,tournament,venue,match_date&id=in.(${idFilter})&source_name=eq.blacff07%2Fcricket-api&limit=40`);
+  let checked = 0, completed = 0, failures = 0;
+  const pending = [...(matches || [])];
+  const worker = async () => {
+    while (pending.length) {
+      const match = pending.shift();
+      if (!match) return;
+      const id = String(match.external_match_id || match.id || '');
+      if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) continue;
+      checked += 1;
+      try {
+        const payload = await requestBlacff07('match/score', id);
+        const fixture = {
+          id, match_id: id, title: `${match.team_a || ''} vs ${match.team_b || ''}`,
+          team_a: match.team_a, team_b: match.team_b, teams: [match.team_a, match.team_b],
+          match_format: match.format, format: match.format, tournament: match.tournament,
+          venue: match.venue, match_date: match.match_date, status: match.status,
+        };
+        const row = normalizeBlacff07LiveScore(fixture, payload);
+        if (!row || !['COMPLETED', 'CANCELLED'].includes(String(row.status).toUpperCase())) continue;
+        const settled = await autoSettleProviderMatch(row);
+        if (settled) completed += 1;
+        console.info('[cricket-auto-settlement] open-bet final result checked', {
+          matchId: id, status: row.status, settlementExecuted: settled,
+        });
+      } catch (error: any) {
+        failures += 1;
+        console.warn('[cricket-auto-settlement] open-bet result poll failed', {
+          matchId: id, reason: error?.message || String(error),
+        });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, pending.length) }, () => worker()));
+  return { openMatches: matchIds.length, checked, completed, failures };
 }
 
 async function autoPublishPlayerWindowFixtures(): Promise<void> {

@@ -18,7 +18,7 @@ import { recordHealthFailure } from './backend/src/services/health-monitor.servi
 import { isExpectedValidationProbe, isLoginPath } from './backend/src/services/request-monitoring';
 import { postgresStore } from './backend/src/db/postgres';
 import { attachRealtimeWebSocketServer } from './backend/src/services/realtime-ws.service';
-import { cricketRouter, syncCricketPlayerWindowFixtures, syncCricketProviderLiveMatches, syncCricketScheduledMatchesNearStart } from './backend/src/cricket/cricket.routes';
+import { cricketRouter, syncCricketPlayerWindowFixtures, syncCricketProviderLiveMatches, syncCricketScheduledMatchesNearStart, syncCricketOpenBetProviderResults } from './backend/src/cricket/cricket.routes';
 import { exchangeRouter } from './backend/src/exchange/exchange.routes';
 import { footballRouter } from './backend/src/football/football.routes';
 import { blacff07CricketRouter } from './backend/src/cricket/blacff07-cricket.routes';
@@ -186,6 +186,23 @@ async function startServer() {
     };
     void pollScheduledStarts();
     const scheduledStartPollTimer = setInterval(() => void pollScheduledStarts(), 15_000);
+    let openBetResultPollRunning = false;
+    const pollOpenBetResults = async () => {
+      if (openBetResultPollRunning) return;
+      openBetResultPollRunning = true;
+      try {
+        const result = await syncCricketOpenBetProviderResults();
+        if (result.openMatches || result.failures) {
+          console.log('[cricket-provider] open-bet result poll', result);
+        }
+      } catch (error) {
+        console.warn('[cricket-provider] open-bet result polling skipped:', error instanceof Error ? error.message : String(error));
+      } finally {
+        openBetResultPollRunning = false;
+      }
+    };
+    void pollOpenBetResults();
+    const openBetResultPollTimer = setInterval(() => void pollOpenBetResults(), 60_000);
     // Alternate /matches/:id/live and /matches/:id/score every 3.5 seconds.
     // Keep one cycle in flight; a slow provider response skips a tick rather
     // than overlapping requests or reordering the endpoint sequence.
@@ -224,6 +241,7 @@ async function startServer() {
     fixtureSyncTimer.unref();
     playerMatchPublishTimer.unref();
     scheduledStartPollTimer.unref();
+    openBetResultPollTimer.unref();
     liveScoreSyncTimer?.unref();
     databaseReconcileTimer.unref();
   }
