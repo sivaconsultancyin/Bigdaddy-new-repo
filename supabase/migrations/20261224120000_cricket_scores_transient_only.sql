@@ -260,6 +260,8 @@ END; $function$;
 
 REVOKE ALL ON FUNCTION public.cricket_place_virtual_token_bet(text,text,text,text,numeric,text,text)
   FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.cricket_place_virtual_token_bet(text,text,text,text,numeric,text,text,jsonb)
+  FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.cricket_place_virtual_token_bet(text,text,text,text,numeric,text,text,jsonb)
   TO service_role;
 
