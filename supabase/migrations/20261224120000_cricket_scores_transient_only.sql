@@ -27,6 +27,68 @@ UPDATE public.exchange_events SET payload = payload - 'scoreSnapshot'
 UPDATE public.exchange_audit_logs SET details = details - 'scoreSnapshot'
  WHERE details ? 'scoreSnapshot';
 
+-- Reject any future provider score/snapshot writes, including legacy paths.
+CREATE OR REPLACE FUNCTION public.cricket_reject_provider_score_storage()
+RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $
+BEGIN
+  RAISE EXCEPTION 'CRICKET_SCORE_PERSISTENCE_DISABLED';
+END;
+$;
+DROP TRIGGER IF EXISTS cricket_provider_live_scores_transient_only ON public.cricket_provider_live_scores;
+CREATE TRIGGER cricket_provider_live_scores_transient_only
+BEFORE INSERT OR UPDATE ON public.cricket_provider_live_scores
+FOR EACH ROW EXECUTE FUNCTION public.cricket_reject_provider_score_storage();
+DROP TRIGGER IF EXISTS cricket_provider_score_snapshots_transient_only ON public.cricket_provider_live_score_snapshots;
+CREATE TRIGGER cricket_provider_score_snapshots_transient_only
+BEFORE INSERT OR UPDATE ON public.cricket_provider_live_score_snapshots
+FOR EACH ROW EXECUTE FUNCTION public.cricket_reject_provider_score_storage();
+
+-- Never persist raw score snapshots in market-pricing or exchange event/audit payloads.
+CREATE OR REPLACE FUNCTION public.cricket_strip_persisted_score_snapshot()
+RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $
+BEGIN
+  NEW.score_snapshot := NULL;
+  RETURN NEW;
+END;
+$;
+DROP TRIGGER IF EXISTS cricket_market_pricing_score_snapshot_null ON public.cricket_market_pricing;
+CREATE TRIGGER cricket_market_pricing_score_snapshot_null
+BEFORE INSERT OR UPDATE ON public.cricket_market_pricing
+FOR EACH ROW EXECUTE FUNCTION public.cricket_strip_persisted_score_snapshot();
+DROP TRIGGER IF EXISTS cricket_market_pricing_audit_score_snapshot_null ON public.cricket_market_pricing_audit;
+CREATE TRIGGER cricket_market_pricing_audit_score_snapshot_null
+BEFORE INSERT OR UPDATE ON public.cricket_market_pricing_audit
+FOR EACH ROW EXECUTE FUNCTION public.cricket_strip_persisted_score_snapshot();
+DROP TRIGGER IF EXISTS exchange_markets_score_snapshot_null ON public.exchange_markets;
+CREATE TRIGGER exchange_markets_score_snapshot_null
+BEFORE INSERT OR UPDATE ON public.exchange_markets
+FOR EACH ROW WHEN (NEW.sport = 'CRICKET')
+EXECUTE FUNCTION public.cricket_strip_persisted_score_snapshot();
+
+CREATE OR REPLACE FUNCTION public.cricket_strip_exchange_event_score()
+RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $
+BEGIN
+  NEW.payload := COALESCE(NEW.payload,'{}'::jsonb) - 'scoreSnapshot';
+  RETURN NEW;
+END;
+$;
+DROP TRIGGER IF EXISTS exchange_events_score_payload_transient_only ON public.exchange_events;
+CREATE TRIGGER exchange_events_score_payload_transient_only
+BEFORE INSERT OR UPDATE ON public.exchange_events
+FOR EACH ROW EXECUTE FUNCTION public.cricket_strip_exchange_event_score();
+
+CREATE OR REPLACE FUNCTION public.cricket_strip_exchange_audit_score()
+RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $
+BEGIN
+  NEW.details := COALESCE(NEW.details,'{}'::jsonb) - 'scoreSnapshot';
+  RETURN NEW;
+END;
+$;
+DROP TRIGGER IF EXISTS exchange_audit_score_payload_transient_only ON public.exchange_audit_logs;
+CREATE TRIGGER exchange_audit_score_payload_transient_only
+BEFORE INSERT OR UPDATE ON public.exchange_audit_logs
+FOR EACH ROW EXECUTE FUNCTION public.cricket_strip_exchange_audit_score();
+
 -- Guard against legacy/provider/manual scoring paths reintroducing persisted score state.
 CREATE OR REPLACE FUNCTION public.cricket_keep_scores_transient()
 RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$
