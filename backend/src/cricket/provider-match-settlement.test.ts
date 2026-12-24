@@ -123,3 +123,17 @@ test('propagates RPC failure so the next poll can retry', async () => {
   assert.equal(result.executed, true);
   assert.equal(attempts, 2);
 });
+
+test('keeps Fancy score-line markets pending when only the match winner is known', async () => {
+  const calls: unknown[] = [];
+  const result = await executeProviderWinnerMarketSettlements({
+    resolution: {
+      kind: 'WINNER', winner: 'India', selection: 'A', providerResult: 'India won by 30 runs',
+    },
+    teamA: 'India', teamB: 'Sri Lanka',
+    marketTypes: ['MATCH_ODDS', 'FANCY_6_OVERS', 'FANCY_10_OVERS'],
+    settle: async (...args) => { calls.push(args); },
+  });
+  assert.deepEqual(result, { executed: true, fancyPending: true });
+  assert.deepEqual(calls, [['MATCH_ODDS', 'A']]);
+});
