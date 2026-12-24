@@ -147,7 +147,7 @@ export async function getCricketLiveScoreSnapshot(): Promise<CricketScore[]> {
   memorySnapshot = [];
   memorySnapshotAt = Date.now();
   return memorySnapshot;
-
+}
 
 export function resetCricketLiveScoreCacheForTests(): void {
   memorySnapshot = [];
