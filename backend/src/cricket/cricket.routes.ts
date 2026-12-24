@@ -132,13 +132,26 @@ async function autoSettleProviderMatch(row: any): Promise<void> {
   }
 
   const exchangeMarkets = await supabaseRequest<any[]>('GET',
-    `exchange_markets?select=id&sport=eq.CRICKET&event_id=eq.${encodedId}&market_type=eq.MATCH_ODDS&limit=1`);
-  const exchangeMarketId = exchangeMarkets?.[0]?.id;
+    `exchange_markets?select=id,created_by&sport=eq.CRICKET&event_id=eq.${encodedId}&market_type=eq.MATCH_ODDS&limit=1`);
+  const exchangeMarket = exchangeMarkets?.[0];
+  const exchangeMarketId = exchangeMarket?.id;
   if (exchangeMarketId) {
+    // exchange_settlements.actor_id and exchange_audit_logs.actor_id both
+    // reference users.id. Provider-created matches/markets use system IDs or
+    // NULL, so resolve a real active Owner only when the market has no creator.
+    let settlementActorId = String(exchangeMarket.created_by || '');
+    if (!settlementActorId) {
+      const owners = await supabaseRequest<any[]>('GET',
+        'users?select=id&role=eq.OWNER&is_active=eq.true&order=created_at.asc&limit=1');
+      settlementActorId = String(owners?.[0]?.id || '');
+    }
+    if (!settlementActorId) {
+      throw new Error('CRICKET_AUTO_SETTLEMENT_ACTOR_NOT_FOUND');
+    }
     const exchangeSettlement = await supabaseRequest<any>('POST', 'rpc/exchange_settle_market', {
       p_market_id: String(exchangeMarketId),
       p_outcome: outcome,
-      p_actor_id: 'system:cricket-auto-settlement',
+      p_actor_id: settlementActorId,
       p_idempotency_key: `CRICKET_EXCHANGE_SETTLE_${matchId}_${outcome}`,
     });
     broadcastExchangeEvent(String(exchangeMarketId), {
