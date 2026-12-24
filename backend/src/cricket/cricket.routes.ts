@@ -6,7 +6,7 @@ import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 import { UserRole } from '../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../shared/src/constants';
 import { backendWalletService } from '../services/wallet.service';
-import { DEFAULT_MARKET_MARGIN_BPS, deriveCricketChaseTarget, normalizeCricketTeamName, parseProviderTeamAWinProbability, priceFancyMarket, priceStandardMarket, scoreDrivenFairOdds, validateCricketScoreSnapshot } from './odds-engine';
+import { DEFAULT_MARKET_MARGIN_BPS, calculateLiquidityFairProbability, calculateScoreDrivenWinProbability, deriveCricketChaseTarget, normalizeCricketTeamName, parseProviderTeamAWinProbability, priceFancyMarket, priceStandardMarket, scoreDrivenFairOdds, validateCricketScoreSnapshot } from './odds-engine';
 import { effectivePlayerCricketStatus, isCompletedByProviderInnings } from './provider-live-status';
 import { requestBlacff07 } from './blacff07-cricket-provider';
 import { fanOutCricketLiveScores, mergeProviderScorecardDetails, normalizeBlacff07LiveScore } from './blacff07-live-score-sync';
@@ -131,25 +131,38 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
     teamA,teamB,
   };
   if(!Number.isFinite(snapshot.oversLimit)||snapshot.oversLimit<=0||!teamA||!teamB||teamA===teamB)return false;
+  let scoreSnapshotValid=true;
   try {
     validateCricketScoreSnapshot(snapshot);
-  } catch (error) {
-    console.warn('[cricket-odds] invalid score snapshot details', {
-      matchId: String(match.id), format: snapshot.format, oversLimit: snapshot.oversLimit,
-      currentInnings: snapshot.currentInnings, runs: snapshot.runs, wickets: snapshot.wickets,
-      legalBalls: snapshot.legalBalls, target: snapshot.target,
-      battingTeam: snapshot.battingTeam, bowlingTeam: snapshot.bowlingTeam,
-      teamA: snapshot.teamA, teamB: snapshot.teamB,
+  } catch (error:any) {
+    scoreSnapshotValid=false;
+    console.warn('[cricket-odds] score snapshot unavailable for model fallback', {
+      matchId:String(match.id),reason:error?.message||String(error),format:snapshot.format,
+      oversLimit:snapshot.oversLimit,currentInnings:snapshot.currentInnings,runs:snapshot.runs,
+      wickets:snapshot.wickets,legalBalls:snapshot.legalBalls,target:snapshot.target,
+      battingTeam:snapshot.battingTeam,bowlingTeam:snapshot.bowlingTeam,
     });
-    throw error;
+  }
+  const matchId=encodeURIComponent(String(match.id));
+  const liquidityExchangeRows=await supabaseRequest<any[]>('GET',
+    `exchange_markets?select=id&sport=eq.CRICKET&event_id=eq.${matchId}&market_type=eq.MATCH_ODDS&limit=1`);
+  const liquidityExchangeId=liquidityExchangeRows?.[0]?.id;
+  let liquidityProbability:number|null=null;
+  if(liquidityExchangeId){
+    const quotes=await supabaseRequest<any[]>('GET',
+      `exchange_orders?select=selection,odds,remaining_stake&market_id=eq.${encodeURIComponent(String(liquidityExchangeId))}&status=in.(OPEN,PARTIAL)&remaining_stake=gt.0&limit=1000`);
+    liquidityProbability=calculateLiquidityFairProbability(quotes||[],'A','B');
   }
   const providerProbability=score?.raw_payload?.predictions?.win_probability??score?.winProbability;
-  const probabilityA=parseProviderTeamAWinProbability(providerProbability,teamA,teamB);
-  // Odds are only priced from the Provider's native win probability. Never
-  // invent a probability from score heuristics when the feed omits it.
+  const providerWinProbability=parseProviderTeamAWinProbability(providerProbability,teamA,teamB);
+  const scoreWinProbability=scoreSnapshotValid?calculateScoreDrivenWinProbability(snapshot):null;
+  // Real order-book liquidity takes priority; otherwise provider probability,
+  // then the score/run-rate/wickets/remaining-overs model is the safe fallback.
+  const pricingSource=liquidityProbability!==null?'LIQUIDITY'
+    :providerWinProbability!==null?'PROVIDER_PROBABILITY':'SCORE_MODEL';
+  const probabilityA=liquidityProbability??providerWinProbability??scoreWinProbability;
   if(probabilityA===null)return false;
   const generated=scoreDrivenFairOdds(probabilityA);
-  const matchId=encodeURIComponent(String(match.id));
   let [pricingRows,marketRows]=await Promise.all([
     supabaseRequest<any[]>('GET',`cricket_market_pricing?select=market_type,margin_bps,fair_odds&match_id=eq.${matchId}&market_type=in.(MATCH_ODDS,BOOKMAKER)`),
     supabaseRequest<any[]>('GET',`cricket_betting_markets?select=*&match_id=eq.${matchId}&limit=1`)
@@ -175,7 +188,7 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
       p_back_odds_a:effective.backA,p_lay_odds_a:effective.layA,
       p_back_odds_b:effective.backB,p_lay_odds_b:effective.layB,
       p_betting_open:true,p_actor_id:actorId,p_margin_bps:marginBps,
-      p_fair_odds:fairOdds,p_effective_odds:effective,p_score_snapshot:{...snapshot,probabilityA}
+      p_fair_odds:fairOdds,p_effective_odds:effective,p_score_snapshot:{...snapshot,probabilityA,pricingSource}
     });
     updated=true;
   }
@@ -201,7 +214,7 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
       });
       if(fairUpdate?.staleUpdateIgnored!==true)broadcastExchangeEvent(String(exchangeId),{
         type:'exchange:update',event:'FAIR_ODDS_UPDATED',sequence:fairUpdate?.sequence??null,
-        fairOdds:{probabilityA,fairOddsA:generated.backA,fairOddsB:generated.backB},
+        fairOdds:{probabilityA,fairOddsA:generated.backA,fairOddsB:generated.backB,source:pricingSource},
         scoreSnapshot:snapshot,serverTime:Date.now()
       });
     }
