@@ -6,6 +6,7 @@ import { test } from 'node:test';
 const migration = await readFile(resolve(process.cwd(), 'supabase/migrations/20261225120000_cricket_final_result_metadata.sql'), 'utf8');
 const routes = await readFile(resolve(process.cwd(), 'backend/src/cricket/cricket.routes.ts'), 'utf8');
 const liveSync = await readFile(resolve(process.cwd(), 'backend/src/cricket/blacff07-live-score-sync.ts'), 'utf8');
+const transientMigration = await readFile(resolve(process.cwd(), 'supabase/migrations/20261224120000_cricket_scores_transient_only.sql'), 'utf8');
 
 test('official cricket final result has dedicated terminal-only metadata columns', () => {
   assert.ok(migration.includes('ADD COLUMN IF NOT EXISTS winner_team TEXT'));
@@ -27,5 +28,6 @@ test('live score snapshots remain transient and are never written to Supabase', 
   assert.ok(liveSync.includes('broadcastCricketLiveScores'));
   assert.ok(liveSync.includes('Scores are transient only'));
   assert.doesNotMatch(liveSync, /rest\/v1\/cricket_matches.*(?:runs|wickets|innings_scores)/s);
-  assert.ok(migration.includes('CRICKET_SCORE_PERSISTENCE_DISABLED'));
+  assert.ok(transientMigration.includes('CRICKET_SCORE_PERSISTENCE_DISABLED'));
+  assert.ok(routes.includes("['LIVE', 'INNINGS_BREAK', 'COMPLETED', 'CANCELLED']"));
 });
