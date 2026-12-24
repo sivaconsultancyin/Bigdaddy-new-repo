@@ -1,12 +1,12 @@
 export interface OpenBetMatchReference { match_id?: unknown }
 
 /**
- * Fair, in-process pagination over OPEN bet references. A page is retained in
- * memory until every distinct match ID from it has been handed to the poller,
- * so the 40-match work cap never discards the remainder of a page.
+ * Keyset pagination over OPEN bet references. Only match_id is needed because
+ * each match is polled once; advancing past duplicate bet rows for that match
+ * is safe. Unlike OFFSET, status changes cannot shift later rows backwards.
  */
 export class OpenBetMatchCursor {
-  private offset = 0;
+  private afterMatchId: string | null = null;
   private exhausted = false;
   private pending: string[] = [];
   private cycleSeen = new Set<string>();
@@ -14,18 +14,29 @@ export class OpenBetMatchCursor {
   constructor(private readonly pageSize = 1000) {}
 
   async take(
-    fetchPage: (offset: number, limit: number) => Promise<OpenBetMatchReference[]>,
+    fetchPage: (afterMatchId: string | null, limit: number) => Promise<OpenBetMatchReference[]>,
     maxMatches = 40,
   ): Promise<string[]> {
     if (this.exhausted && this.pending.length === 0) {
-      this.offset = 0;
+      this.afterMatchId = null;
       this.exhausted = false;
       this.cycleSeen.clear();
     }
 
     while (this.pending.length < maxMatches && !this.exhausted) {
-      const rows = await fetchPage(this.offset, this.pageSize);
-      this.offset += rows.length;
+      const rows = await fetchPage(this.afterMatchId, this.pageSize);
+      if (rows.length === 0) {
+        this.exhausted = true;
+        break;
+      }
+
+      const lastId = String(rows[rows.length - 1]?.match_id || '');
+      if (!lastId || (this.afterMatchId !== null && lastId <= this.afterMatchId)) {
+        this.exhausted = true;
+        break;
+      }
+      this.afterMatchId = lastId;
+
       for (const row of rows) {
         const id = String(row.match_id || '');
         if (!/^[A-Za-z0-9_-]{1,80}$/.test(id) || this.cycleSeen.has(id)) continue;
@@ -35,10 +46,6 @@ export class OpenBetMatchCursor {
       if (rows.length < this.pageSize) this.exhausted = true;
     }
 
-    const result = this.pending.splice(0, maxMatches);
-    if (this.exhausted && this.pending.length === 0) {
-      // Reset on the next take, not before the current batch is returned.
-    }
-    return result;
+    return this.pending.splice(0, maxMatches);
   }
 }
