@@ -205,8 +205,9 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
       exchangeId=created?.[0]?.id;
     }
     if(exchangeId){
-      const parsed=match.updated_at?new Date(match.updated_at):new Date();
-      const updatedAt=Number.isNaN(parsed.getTime())?new Date().toISOString():parsed.toISOString();
+      // Use the provider score timestamp, not the fixture metadata timestamp,
+      // so a fresh score update is never rejected as an older fair-odds update.
+      const updatedAt=new Date(scoreSyncedAt).toISOString();
       const fairUpdate=await supabaseRequest<any>('POST','rpc/exchange_update_fair_odds',{
         p_market_id:String(exchangeId),p_probability_a:probabilityA,
         p_fair_odds_a:generated.backA,p_fair_odds_b:generated.backB,
