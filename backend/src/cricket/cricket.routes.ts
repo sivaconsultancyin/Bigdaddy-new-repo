@@ -589,7 +589,7 @@ export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches
 
   const idFilter = matchIds.map((id) => encodeURIComponent(id)).join(',');
   const matches = await supabaseRequest<any[]>('GET',
-    `cricket_matches?select=id,external_match_id,source_name,status,team_a,team_b,format,tournament,venue,match_date& id=in.(${idFilter})&source_name=eq.blacff07%2Fcricket-api&limit=40`.replace('& id=', '&id='));
+    `cricket_matches?select=id,external_match_id,source_name,status,team_a,team_b,format,tournament,venue,match_date&id=in.(${idFilter})&source_name=eq.blacff07%2Fcricket-api&limit=40`);
   let checked = 0, completed = 0, failures = 0;
   const pending = [...(matches || [])];
   const worker = async () => {
