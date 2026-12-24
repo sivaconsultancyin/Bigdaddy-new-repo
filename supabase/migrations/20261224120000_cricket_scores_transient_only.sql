@@ -235,7 +235,7 @@ BEGIN
     v_legal_balls:=NULLIF(COALESCE(p_live_score_snapshot->>'legalBalls',p_live_score_snapshot->>'legal_balls'),'')::integer;
     v_wickets:=NULLIF(p_live_score_snapshot->>'wickets','')::integer;
     v_score_updated_at:=NULLIF(p_live_score_snapshot->>'updatedAt','')::timestamptz;
-    IF v_current_innings NOT BETWEEN 1 AND 4 OR v_legal_balls IS NULL OR v_legal_balls<0 OR
+    IF v_current_innings IS NULL OR v_current_innings NOT BETWEEN 1 AND 4 OR v_legal_balls IS NULL OR v_legal_balls<0 OR
        v_wickets IS NULL OR v_wickets NOT BETWEEN 0 AND 10 OR v_score_updated_at IS NULL OR
        v_score_updated_at<NOW()-INTERVAL '3 minutes' OR v_score_updated_at>NOW()+INTERVAL '2 minutes' THEN
       RAISE EXCEPTION 'CRICKET_LIVE_SCORE_UNAVAILABLE';
