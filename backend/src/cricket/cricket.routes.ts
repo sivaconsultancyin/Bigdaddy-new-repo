@@ -597,8 +597,9 @@ export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches
   // Walk the complete OPEN-bet reference set in stable pages. The cursor keeps
   // unprocessed distinct IDs from a full page in memory, so the 40-match cap
   // cannot discard later IDs or repeatedly pin the poller to the first page.
-  const matchIds = await openBetProviderMatchCursor.take(async (offset, limit) => {
-    const query = `cricket_virtual_bets?select=match_id&status=eq.OPEN&order=match_id.asc,id.asc&limit=${limit}&offset=${offset}`;
+  const matchIds = await openBetProviderMatchCursor.take(async (afterMatchId, limit) => {
+    const afterFilter = afterMatchId === null ? '' : `&match_id=gt.${encodeURIComponent(afterMatchId)}`;
+    const query = `cricket_virtual_bets?select=match_id&status=eq.OPEN${afterFilter}&order=match_id.asc&limit=${limit}`;
     return supabaseRequest<any[]>('GET', query);
   }, 40);
   if (!matchIds.length) return { openMatches: 0, checked: 0, completed: 0, failures: 0 };
