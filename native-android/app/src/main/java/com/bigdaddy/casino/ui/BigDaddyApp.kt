@@ -3,13 +3,18 @@ package com.bigdaddy.casino.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -32,12 +37,17 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.KeyboardOptions
 import com.bigdaddy.casino.data.ApiClient
 import com.bigdaddy.casino.data.ApiException
 import com.bigdaddy.casino.data.AuthRepository
 import com.bigdaddy.casino.data.NativeSession
 import com.bigdaddy.casino.data.SecureTokenStore
 import kotlinx.coroutines.launch
+
+private val Gold = Color(0xFFF4C45E)
+private val Panel = Color(0xFF15171C)
+private val Muted = Color(0xFFA1A1AA)
 
 @Composable
 fun BigDaddyApp() {
@@ -63,17 +73,11 @@ fun BigDaddyApp() {
 
     Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF050608)) {
         when {
-            loading -> Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                CircularProgressIndicator(color = Color(0xFFF4C45E))
-                Spacer(Modifier.height(12.dp))
-                Text("Checking secure session…", color = Color.White)
-            }
+            loading -> CenterLoading("Checking secure session…")
             session != null -> SignedInHome(
                 session = session!!,
+                repository = repository,
+                onSessionUpdate = { session = it },
                 onLogout = {
                     repository.logout()
                     session = null
@@ -99,10 +103,7 @@ fun BigDaddyApp() {
                                 session = repository.login(username, password)
                                 password = ""
                             } catch (error: Exception) {
-                                errorMessage = when (error) {
-                                    is ApiException -> error.message
-                                    else -> error.message ?: "Login failed. Please try again."
-                                }
+                                errorMessage = error.message ?: "Login failed. Please try again."
                             } finally {
                                 submitting = false
                             }
@@ -111,6 +112,19 @@ fun BigDaddyApp() {
                 }
             )
         }
+    }
+}
+
+@Composable
+private fun CenterLoading(message: String) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        CircularProgressIndicator(color = Gold)
+        Spacer(Modifier.height(12.dp))
+        Text(message, color = Color.White)
     }
 }
 
@@ -129,26 +143,20 @@ private fun LoginScreen(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("BIGDADDY", color = Color(0xFFF4C45E), fontSize = 30.sp, fontWeight = FontWeight.Black)
+        Text("BIGDADDY", color = Gold, fontSize = 30.sp, fontWeight = FontWeight.Black)
         Text("CASINO", color = Color(0xFFE4E4E7), style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(28.dp))
         OutlinedTextField(
-            value = username,
-            onValueChange = onUsernameChange,
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Username") },
-            singleLine = true,
-            enabled = !loading,
+            value = username, onValueChange = onUsernameChange,
+            modifier = Modifier.fillMaxWidth(), label = { Text("Username") },
+            singleLine = true, enabled = !loading,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text)
         )
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(
-            value = password,
-            onValueChange = onPasswordChange,
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Password") },
-            singleLine = true,
-            enabled = !loading,
+            value = password, onValueChange = onPasswordChange,
+            modifier = Modifier.fillMaxWidth(), label = { Text("Password") },
+            singleLine = true, enabled = !loading,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
         )
@@ -162,28 +170,142 @@ private fun LoginScreen(
             else Text("Sign in")
         }
         Spacer(Modifier.height(10.dp))
-        Text("Secure sign-in · BigDaddy backend", color = Color(0xFFA1A1AA), style = MaterialTheme.typography.bodySmall)
+        Text("Secure sign-in · BigDaddy backend", color = Muted, style = MaterialTheme.typography.bodySmall)
     }
 }
 
 @Composable
-private fun SignedInHome(session: NativeSession, onLogout: () -> Unit) {
+private fun SignedInHome(
+    session: NativeSession,
+    repository: AuthRepository,
+    onSessionUpdate: (NativeSession) -> Unit,
+    onLogout: () -> Unit
+) {
+    var wallet by remember(session.wallet) { mutableStateOf(session.wallet) }
+    var walletLoading by remember { mutableStateOf(false) }
+    var walletError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
     Column(
-        modifier = Modifier.fillMaxSize().background(Color(0xFF050608)).padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
+        modifier = Modifier.fillMaxSize().background(Color(0xFF050608))
+            .verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("BIGDADDY", color = Color(0xFFF4C45E), fontSize = 30.sp, fontWeight = FontWeight.Black)
-        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+            Column {
+                Text("BIGDADDY", color = Gold, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                Text(roleTitle(session.role), color = Muted, style = MaterialTheme.typography.labelMedium)
+            }
+            TextButton(onClick = onLogout) { Text("Sign out") }
+        }
         Text("Welcome, ${session.username}", color = Color.White, style = MaterialTheme.typography.titleLarge)
-        Text("Role: ${session.role}", color = Color(0xFFA1A1AA), style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.height(24.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = Panel)
+        ) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (session.role == "OWNER") "Treasury Wallet" else "Main Wallet", color = Muted)
+                Text(
+                    wallet?.optString("balance")?.let { "₹$it" } ?: "Balance unavailable",
+                    color = Gold, fontSize = 28.sp, fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "Reserved: ₹${wallet?.optString("reservedBalance") ?: "—"}",
+                    color = Muted, style = MaterialTheme.typography.bodySmall
+                )
+                if (!walletError.isNullOrBlank()) Text(walletError!!, color = Color(0xFFFF7777))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        enabled = !walletLoading,
+                        onClick = {
+                            walletLoading = true
+                            walletError = null
+                            scope.launch {
+                                try {
+                                    wallet = repository.refreshWallet(session.token)
+                                    onSessionUpdate(session.copy(wallet = wallet))
+                                } catch (error: Exception) {
+                                    walletError = error.message ?: "Wallet refresh failed."
+                                } finally {
+                                    walletLoading = false
+                                }
+                            }
+                        }
+                    ) {
+                        if (walletLoading) CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.height(18.dp))
+                        else Text("Refresh balance")
+                    }
+                }
+            }
+        }
+        Text("Your workspace", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        roleModules(session.role).forEach { module ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = Panel)
+            ) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 13.dp)) {
+                    Text(module.first, color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text(module.second, color = Muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
         Text(
-            "Your account is authenticated. Role-specific native navigation and feature screens are the next migration stage.",
-            color = Color.White,
-            style = MaterialTheme.typography.bodyMedium
+            "Wallet balance is read from the authenticated backend. No balance is calculated or changed on this device.",
+            color = Muted, style = MaterialTheme.typography.bodySmall
         )
-        Spacer(Modifier.height(24.dp))
-        TextButton(onClick = onLogout) { Text("Sign out") }
     }
+}
+
+private fun roleTitle(role: String): String = when (role) {
+    "OWNER" -> "Owner Console"
+    "SUPER_ADMIN" -> "Super Admin Console"
+    "ADMIN" -> "Admin Console"
+    "CRICKET_ADMIN" -> "Cricket Admin"
+    "FOOTBALL_ADMIN" -> "Football Admin"
+    "PLAYER" -> "Player"
+    else -> "Account"
+}
+
+private fun roleModules(role: String): List<Pair<String, String>> = when (role) {
+    "PLAYER" -> listOf(
+        "Casino Games" to "Aviator · Dice · Dragon Tiger · Andar Bahar · Roulette",
+        "Cricket" to "Live matches and markets",
+        "Football" to "Live matches and markets",
+        "Wallet & Activity" to "Main wallet, requests and transaction history",
+        "Referral" to "Your referral code and commission summary",
+        "Profile" to "Account and payment details"
+    )
+    "OWNER" -> listOf(
+        "Games Management" to "Casino engines and game configuration",
+        "Cricket Admin Management" to "Create and manage Cricket Admin accounts",
+        "Football Admin Management" to "Create and manage Football Admin accounts",
+        "Treasury & Reports" to "Supply, treasury and platform reports",
+        "Users & Audit" to "Account hierarchy and audit activity"
+    )
+    "SUPER_ADMIN" -> listOf(
+        "Admin Management" to "Create and manage assigned Admin accounts",
+        "Wallet & Transfers" to "Role wallet and approved transfers",
+        "Reports" to "Assigned network reports"
+    )
+    "ADMIN" -> listOf(
+        "Players" to "Create and manage assigned players",
+        "Deposit Requests" to "Review player token requests",
+        "Withdrawals" to "Review player withdrawal requests",
+        "Profit & Loss" to "Your player network report",
+        "Payment Details" to "UPI and QR payment information"
+    )
+    "CRICKET_ADMIN" -> listOf(
+        "Cricket Matches" to "Create matches, squads and fixtures",
+        "Live Scoring" to "Toss, innings, ball-by-ball scoring",
+        "Markets" to "Manage cricket market odds"
+    )
+    "FOOTBALL_ADMIN" -> listOf(
+        "Football Matches" to "Create matches and manage fixtures",
+        "Live Match" to "Update match events and score",
+        "Markets" to "Manage football market odds"
+    )
+    else -> emptyList()
 }
