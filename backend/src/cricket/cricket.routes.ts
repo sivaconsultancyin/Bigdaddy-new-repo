@@ -631,7 +631,7 @@ export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches
     // OPEN bets from consuming the 40-match work budget before provider filtering.
     const afterFilter = afterMatchId === null ? '' : `&id=gt.${encodeURIComponent(afterMatchId)}`;
     const providerMatches = await supabaseRequest<any[]>('GET',
-      `cricket_matches?select=id&source_name=eq.blacff07%2Fcricket-api${afterFilter}&order=id.asc&limit=${limit}`);
+      `cricket_matches?select=id,status&source_name=eq.blacff07%2Fcricket-api${afterFilter}&order=id.asc&limit=${limit}`);
     if (!providerMatches?.length) return [];
     const candidateIds = providerMatches.map((row: any) => String(row.id || '')).filter(Boolean);
     const idFilter = candidateIds.map(encodeURIComponent).join(',');
@@ -658,6 +658,7 @@ export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches
     return providerMatches.map((row: any) => ({
       match_id: String(row.id || ''),
       has_open_bets: openIds.has(String(row.id || '')),
+      is_live: ['LIVE', 'INNINGS_BREAK'].includes(String(row.status || '').toUpperCase()),
     }));
   }, 40);
   if (!matchIds.length) return { openMatches: 0, checked: 0, completed: 0, failures: 0 };
