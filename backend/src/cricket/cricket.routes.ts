@@ -7,7 +7,7 @@ import { UserRole } from '../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../shared/src/constants';
 import { backendWalletService } from '../services/wallet.service';
 import { DEFAULT_MARKET_MARGIN_BPS, deriveCricketChaseTarget, normalizeCricketTeamName, parseProviderTeamAWinProbability, priceFancyMarket, priceStandardMarket, scoreDrivenFairOdds, validateCricketScoreSnapshot } from './odds-engine';
-import { effectivePlayerCricketStatus, isCompletedByProviderInnings, isProviderScoreLive } from './provider-live-status';
+import { effectivePlayerCricketStatus, isCompletedByProviderInnings } from './provider-live-status';
 import { requestBlacff07 } from './blacff07-cricket-provider';
 import { fanOutCricketLiveScores, mergeProviderScorecardDetails, normalizeBlacff07LiveScore } from './blacff07-live-score-sync';
 import { getCricketLiveScoreSnapshot } from './cricket-live-score-cache';
@@ -347,10 +347,6 @@ cricketRouter.post('/matches/from-feed', authenticateJWT, requireRole(UserRole.O
     return res.status(503).json({error:error.message || 'CRICKET_FEED_MATCH_CREATE_FAILED'});
   }
 });
-
-async function autoPublishProviderLiveMatches(): Promise<void> {
-  // Live scores are never copied into the persistent cricket match table.
-}
 
 /**
  * Poll upcoming fixtures directly by Provider match ID near scheduled start.

@@ -1,4 +1,4 @@
-import { isCompletedByProviderInnings, isTerminalProviderMatchStatus, normalizeProviderMatchStatus, preserveTerminalProviderMatchStatus, shouldIgnoreStaleProviderMatchUpdate } from './provider-live-status';
+import { isCompletedByProviderInnings, isTerminalProviderMatchStatus, normalizeProviderMatchStatus, preserveTerminalProviderMatchStatus } from './provider-live-status';
 import { getBlacff07Config, requestBlacff07 } from './blacff07-cricket-provider';
 import { broadcastCricketLiveScores } from '../services/realtime-ws.service';
 import { getCricketLiveScoreSnapshot, setCricketLiveScoreSnapshot } from './cricket-live-score-cache';
@@ -353,38 +353,6 @@ export function normalizeBlacff07LiveScore(fixture: Row, scorePayload: any): Row
       },
     },
   };
-}
-
-function mergeInningsScores(previous: unknown, incoming: unknown, currentInnings: number | null, status: string): Row[] {
-  const merged = new Map<number, Row>();
-  const add = (value: any, index: number) => {
-    if (!value || typeof value !== 'object') return;
-    const number = Number(value.innings_number ?? value.inningsNumber ?? index + 1);
-    const inningsNumber = Number.isInteger(number) && number >= 1 && number <= 4 ? number : index + 1;
-    const old = merged.get(inningsNumber) || {};
-    merged.set(inningsNumber, {
-      ...old,
-      ...value,
-      innings_number: inningsNumber,
-      batting_team: value.batting_team || value.battingTeam || value.team || old.batting_team || null,
-      bowling_team: value.bowling_team || value.bowlingTeam || old.bowling_team || null,
-      runs: value.runs ?? old.runs ?? null,
-      wickets: value.wickets ?? old.wickets ?? null,
-      overs: value.overs ?? old.overs ?? null,
-      legal_balls: value.legal_balls ?? value.legalBalls ?? old.legal_balls ?? null,
-      target: value.target ?? old.target ?? null,
-      completed: value.completed === true || value.is_completed === true || old.completed === true,
-    });
-  };
-  if (Array.isArray(previous)) previous.forEach(add);
-  if (Array.isArray(incoming)) incoming.forEach(add);
-  if (currentInnings && currentInnings > 1) {
-    for (const [number, score] of merged) if (number < currentInnings) score.completed = true;
-  }
-  if (String(status).toUpperCase() === 'COMPLETED') {
-    for (const score of merged.values()) score.completed = true;
-  }
-  return [...merged.values()].sort((a, b) => Number(a.innings_number) - Number(b.innings_number));
 }
 
 function canonicalProviderMatchFormat(value: unknown): string {

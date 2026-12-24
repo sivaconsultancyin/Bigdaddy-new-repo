@@ -182,15 +182,22 @@ test('uses the active innings teams when provider top-level team fields are stal
 
 
 test('fans out transient scores without any database persistence sink', async () => {
+  const previousRedisUrl = process.env.REDIS_URL;
+  delete process.env.REDIS_URL;
   const rows = [{ external_match_id: 'match-1', runs: 42, wickets: 1 }];
   const order: string[] = [];
-  const result = await fanOutCricketLiveScores(rows, {
-    broadcast: async received => { order.push('ui'); assert.equal(received, rows); return 3; },
-  });
-  assert.deepEqual(order, ['ui']);
-  assert.equal(result.uiClientsReached, 3);
-  assert.equal(result.playerMatchesUpdated, 0);
-  assert.deepEqual(result.failures, []);
+  try {
+    const result = await fanOutCricketLiveScores(rows, {
+      broadcast: async received => { order.push('ui'); assert.equal(received, rows); return 3; },
+    });
+    assert.deepEqual(order, ['ui']);
+    assert.equal(result.uiClientsReached, 3);
+    assert.equal(result.playerMatchesUpdated, 0);
+    assert.deepEqual(result.failures, []);
+  } finally {
+    if (previousRedisUrl === undefined) delete process.env.REDIS_URL;
+    else process.env.REDIS_URL = previousRedisUrl;
+  }
 });
 
 test('only reconciles DB-only matches when the provider returns real score or result evidence', () => {
