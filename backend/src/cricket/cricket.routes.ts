@@ -579,9 +579,21 @@ export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches
   // unprocessed distinct IDs from a full page in memory, so the 40-match cap
   // cannot discard later IDs or repeatedly pin the poller to the first page.
   const matchIds = await openBetProviderMatchCursor.take(async (afterMatchId, limit) => {
-    const afterFilter = afterMatchId === null ? '' : `&match_id=gt.${encodeURIComponent(afterMatchId)}`;
-    const query = `cricket_virtual_bets?select=match_id&status=eq.OPEN${afterFilter}&order=match_id.asc&limit=${limit}`;
-    return supabaseRequest<any[]>('GET', query);
+    // Page provider-owned canonical fixtures first. This prevents unrelated
+    // OPEN bets from consuming the 40-match work budget before provider filtering.
+    const afterFilter = afterMatchId === null ? '' : `&id=gt.${encodeURIComponent(afterMatchId)}`;
+    const providerMatches = await supabaseRequest<any[]>('GET',
+      `cricket_matches?select=id&source_name=eq.blacff07%2Fcricket-api${afterFilter}&order=id.asc&limit=${limit}`);
+    if (!providerMatches?.length) return [];
+    const candidateIds = providerMatches.map((row: any) => String(row.id || '')).filter(Boolean);
+    const idFilter = candidateIds.map(encodeURIComponent).join(',');
+    const openBetRows = await supabaseRequest<any[]>('GET',
+      `cricket_virtual_bets?select=match_id&status=eq.OPEN&match_id=in.(${idFilter})&limit=1000`);
+    const openIds = new Set((openBetRows || []).map((row: any) => String(row.match_id || '')));
+    return providerMatches.map((row: any) => ({
+      match_id: String(row.id || ''),
+      has_open_bets: openIds.has(String(row.id || '')),
+    }));
   }, 40);
   if (!matchIds.length) return { openMatches: 0, checked: 0, completed: 0, failures: 0 };
 
