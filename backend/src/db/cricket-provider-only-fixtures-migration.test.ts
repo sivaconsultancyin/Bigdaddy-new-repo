@@ -96,8 +96,8 @@ test('cricket score persistence is disabled while market and bet tables remain i
   assert.ok(transientScoreMigration.includes("'probabilityA',v_probability"));
   assert.ok(transientScoreMigration.includes("odds_source='AUTO_MODEL'"));
   assert.ok(transientScoreMigration.includes('score_snapshot=NULL'));
-  assert.equal((transientScoreMigration.match(/END; \\$function\\$;/g) || []).length, 2);
-  assert.doesNotMatch(transientScoreMigration, /END \\$function\\$;/);
+  assert.equal((transientScoreMigration.match(/END; \$function\$;/g) || []).length, 2);
+  assert.doesNotMatch(transientScoreMigration, /END \$function\$;/);
   assert.ok(!transientScoreMigration.includes('DELETE FROM public.cricket_virtual_bets'));
   assert.ok(!transientScoreMigration.includes('DELETE FROM public.cricket_bets'));
   assert.ok(!transientScoreMigration.includes('DELETE FROM public.wallet_transactions'));
