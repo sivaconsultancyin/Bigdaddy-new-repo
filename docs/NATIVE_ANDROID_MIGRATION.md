@@ -120,3 +120,10 @@ The current branch contains the Kotlin/Compose foundation, a native login screen
 - Withdrawal requests use the backend's decimal amount contract, require a UPI ID or UPI number, send a per-request Idempotency-Key, and explain that the backend locks the requested amount in escrow.
 - Wallet balance and reserved balance are fetched from the authenticated wallet endpoint; the app does not calculate balances or mutate ledger entries locally.
 - These screens are wired into the Player workspace. They still require CI build verification and real-device/backend account testing. QR-code upload and request-decision/admin screens are not included in this milestone.
+
+
+### Implemented milestone: native Player Profile view
+- Added a native read-only Player Profile screen using the authenticated session's user object; it displays only profile fields actually present in the backend session response.
+- Connected the Player workspace Profile entry to the screen with back navigation.
+- Profile editing is intentionally not exposed until the existing backend profile-update route and validation contract are verified. Referral is a separate next feature and its API contract still needs source verification.
+- The native build must be rechecked against the latest PR head; this screen has not yet been device-tested.
