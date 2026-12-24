@@ -5,6 +5,7 @@ import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 import { broadcastCricketLiveScores } from '../services/realtime-ws.service';
 import { getCricketLiveScoreSnapshot, setCricketLiveScoreSnapshot } from './cricket-live-score-cache';
 import { hasCricketMarketActivity } from './provider-match-reconciliation';
+import { cricketFormatOversLimit, normalizeCricketFeedFormat } from './cricket-format';
 
 type Row = Record<string, any>;
 const SOURCE_NAME = 'blacff07/cricket-api';
@@ -516,10 +517,10 @@ export function providerCanonicalMatchMetadata(row: Row): Row {
     patch.team_a = teamA;
     patch.team_b = teamB;
   }
-  const format = canonicalProviderMatchFormat(row?.format);
+  const format = normalizeCricketFeedFormat(row?.format, row?.tournament) || canonicalProviderMatchFormat(row?.format);
   if (format !== 'UNKNOWN') {
     patch.format = format;
-    patch.overs_limit = format === 'ODI' ? 50 : format === 'T20' || format === 'LEAGUE' ? 20 : 0;
+    patch.overs_limit = cricketFormatOversLimit(format, row?.tournament);
   }
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(row?.match_date || ''))) patch.match_date = row.match_date;
   const venue = textValue(row?.venue);
@@ -558,7 +559,7 @@ async function syncCreatedPlayerMatchScores(rows: Row[]): Promise<number> {
         team_a: row.team_a, team_b: row.team_b, status,
         match_date: row.match_date || null, start_time: row.start_time || null,
         time_zone: row.time_zone || 'Asia/Kolkata', venue: row.venue || '',
-        overs_limit: format === 'ODI' ? 50 : format === 'T20' || format === 'LEAGUE' ? 20 : 0,
+        overs_limit: cricketFormatOversLimit(format, row?.tournament),
         match_category: 'INTERNATIONAL', current_innings: normalizePlayerMatchInnings(row.current_innings, 1),
         runs: Number.isInteger(row.runs) ? row.runs : 0,
         wickets: Number.isInteger(row.wickets) ? row.wickets : 0,
