@@ -722,7 +722,14 @@ export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches
         if (!row || !['COMPLETED', 'CANCELLED'].includes(String(row.status).toUpperCase())) continue;
         // Only cache an explicit final result. A bare terminal status without
         // a winner/no-result decision remains eligible for a later provider retry.
-        if (!resolveProviderMatchSettlement(row)) continue;
+        const resolution = resolveProviderMatchSettlement(row);
+        if (!resolution) continue;
+        if (resolution.kind === 'WINNER' && providerFinalScoreSnapshot(row).innings.length < 2) {
+          console.info('[cricket-auto-settlement] final scorecard incomplete; will retry provider lookup', {
+            matchId: id, availableInnings: providerFinalScoreSnapshot(row).innings.length,
+          });
+          continue;
+        }
         providerFinalResultCache.set(id, row);
         const settled = await autoSettleProviderMatch(row);
         if (settled) completed += 1;
