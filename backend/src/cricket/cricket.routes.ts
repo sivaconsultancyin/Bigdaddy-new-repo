@@ -19,6 +19,7 @@ import { cricketFormatOversLimit, normalizeCricketFeedFormat } from './cricket-f
 import { executeProviderWinnerMarketSettlements, resolveProviderMatchSettlement } from './provider-match-settlement';
 import { resolveSettlementActorId } from './settlement-actor';
 import { OpenBetMatchCursor } from './open-bet-match-cursor';
+import { ScoreDrivenOddsRefreshGate } from './score-driven-odds-refresh-gate';
 
 export const cricketRouter = Router();
 
@@ -235,6 +236,8 @@ function publicMatch(row: any, liveScore?: any) {
  * and Bookmaker without requiring an Admin to enter prices. Main Wallet funds
  * remain individual collateral; they are not synthetic shared order-book liquidity.
  */
+const scoreDrivenOddsRefreshGate = new ScoreDrivenOddsRefreshGate(10_000);
+
 async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-odds-engine'):Promise<boolean> {
   if(!match)return false;
   // Provider live-score cache is the authoritative source for ball-by-ball
@@ -265,6 +268,12 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
     teamA,teamB,
   };
   if(!Number.isFinite(snapshot.oversLimit)||snapshot.oversLimit<=0||!teamA||!teamB||teamA===teamB)return false;
+  // Score feeds can publish the same scoreboard every 3 seconds. Skip repeated
+  // DB pricing work for identical score states, but retain a short heartbeat so
+  // order-book liquidity changes are picked up even when the score is unchanged.
+  const providerProbabilityForFingerprint=score?.raw_payload?.predictions?.win_probability??score?.winProbability??null;
+  const refreshFingerprint=JSON.stringify({...snapshot,providerProbability:providerProbabilityForFingerprint});
+  if(!scoreDrivenOddsRefreshGate.shouldRefresh(String(match.id),refreshFingerprint,Date.now()))return false;
   let scoreSnapshotValid=true;
   try {
     validateCricketScoreSnapshot(snapshot);
