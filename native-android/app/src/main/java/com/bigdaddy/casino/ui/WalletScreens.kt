@@ -132,7 +132,7 @@ fun WalletHub(token: String, onBack: () -> Unit) {
                     OutlinedTextField(note, { note = it }, label = { Text("Note (optional)") }, modifier = Modifier.fillMaxWidth())
                     Button(enabled = !busy &&
                         amount.matches(Regex("^(?=.*[1-9])(?:0|[1-9][0-9]{0,14})(?:\\.[0-9]{1,2})?$")) &&
-                        (upiId.isNotBlank() || upiNumber.matches(Regex("^[0-9]{10,15}$"))), onClick = {
+                        ((upiId.isBlank() || upiId.matches(Regex("^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,32}$"))) && (upiNumber.isBlank() || upiNumber.matches(Regex("^[0-9]{10,15}$"))) && (upiId.isNotBlank() || upiNumber.isNotBlank())), onClick = {
                         busy = true; error = null; message = null
                         scope.launch {
                             try {
