@@ -85,5 +85,8 @@ test('cricket score persistence is disabled while market and bet tables remain i
   assert.ok(transientScoreMigration.includes('DELETE FROM public.cricket_deliveries'));
   assert.ok(transientScoreMigration.includes('CRICKET_SCORE_PERSISTENCE_DISABLED'));
   assert.ok(transientScoreMigration.includes('score_snapshot=NULL'));
-  assert.ok(!/DELETE\\s+FROM\\s+public\\.(cricket_virtual_bets|cricket_bets|wallet_transactions|ledger_entries)/i.test(transientScoreMigration));
+  assert.ok(!transientScoreMigration.includes('DELETE FROM public.cricket_virtual_bets'));
+  assert.ok(!transientScoreMigration.includes('DELETE FROM public.cricket_bets'));
+  assert.ok(!transientScoreMigration.includes('DELETE FROM public.wallet_transactions'));
+  assert.ok(!transientScoreMigration.includes('DELETE FROM public.ledger_entries'));
 });
