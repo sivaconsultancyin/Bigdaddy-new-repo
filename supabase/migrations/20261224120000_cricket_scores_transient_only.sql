@@ -11,8 +11,8 @@ DELETE FROM public.cricket_data_score_snapshots;
 DELETE FROM public.cricket_data_deliveries;
 DELETE FROM public.cricket_data_player_match_stats;
 DELETE FROM public.cricket_data_innings;
-UPDATE public.cricket_data_matches SET winner=NULL,result=NULL,raw_payload=NULL;
-UPDATE public.cricket_data_import_records SET raw_payload=NULL;
+UPDATE public.cricket_data_matches SET winner=NULL,result=NULL,raw_payload='{}'::jsonb;
+UPDATE public.cricket_data_import_records SET raw_payload='{}'::jsonb;
 
 UPDATE public.cricket_matches SET current_innings=1,runs=0,wickets=0,legal_balls=0,extras=0,
   target=NULL,batting_team=NULL,bowling_team=NULL,innings_scores='[]'::jsonb,result=NULL,
