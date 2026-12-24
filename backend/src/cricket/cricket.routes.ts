@@ -575,6 +575,57 @@ export async function syncCricketScheduledMatchesNearStart(): Promise<{ due: num
   return { due: due.length, polled, live, failures };
 }
 
+/**
+ * Poll final results for provider matches that still have OPEN player bets.
+ * This deliberately reads canonical match metadata + bet references only;
+ * provider score payloads remain transient and are never fanned out or persisted.
+ */
+export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches: number; checked: number; completed: number; failures: number }> {
+  const openBets = await supabaseRequest<any[]>('GET',
+    'cricket_virtual_bets?select=match_id&status=eq.OPEN&limit=1000');
+  const matchIds = [...new Set((openBets || []).map((bet: any) => String(bet.match_id || ''))
+    .filter((id: string) => /^[A-Za-z0-9_-]{1,80}$/.test(id)))].slice(0, 40);
+  if (!matchIds.length) return { openMatches: 0, checked: 0, completed: 0, failures: 0 };
+
+  const idFilter = matchIds.map((id) => encodeURIComponent(id)).join(',');
+  const matches = await supabaseRequest<any[]>('GET',
+    `cricket_matches?select=id,external_match_id,source_name,status,team_a,team_b,format,tournament,venue,match_date& id=in.(${idFilter})&source_name=eq.blacff07%2Fcricket-api&limit=40`.replace('& id=', '&id='));
+  let checked = 0, completed = 0, failures = 0;
+  const pending = [...(matches || [])];
+  const worker = async () => {
+    while (pending.length) {
+      const match = pending.shift();
+      if (!match) return;
+      const id = String(match.external_match_id || match.id || '');
+      if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) continue;
+      checked += 1;
+      try {
+        const payload = await requestBlacff07('match/score', id);
+        const fixture = {
+          id, match_id: id, title: `${match.team_a || ''} vs ${match.team_b || ''}`,
+          team_a: match.team_a, team_b: match.team_b, teams: [match.team_a, match.team_b],
+          match_format: match.format, format: match.format, tournament: match.tournament,
+          venue: match.venue, match_date: match.match_date, status: match.status,
+        };
+        const row = normalizeBlacff07LiveScore(fixture, payload);
+        if (!row || !['COMPLETED', 'CANCELLED'].includes(String(row.status).toUpperCase())) continue;
+        await autoSettleProviderMatch(row);
+        completed += 1;
+        console.info('[cricket-auto-settlement] open-bet final result checked', {
+          matchId: id, status: row.status,
+        });
+      } catch (error: any) {
+        failures += 1;
+        console.warn('[cricket-auto-settlement] open-bet result poll failed', {
+          matchId: id, reason: error?.message || String(error),
+        });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, pending.length) }, () => worker()));
+  return { openMatches: matchIds.length, checked, completed, failures };
+}
+
 async function autoPublishPlayerWindowFixtures(): Promise<void> {
   const now = Date.now();
   const end = now + 24 * 60 * 60 * 1000;
