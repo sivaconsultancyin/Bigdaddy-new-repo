@@ -214,6 +214,55 @@ BEGIN
   RETURN to_jsonb(v_market);
 END; $function$;
 
+-- Fancy market cutoffs must use the transient provider score, not database score columns.
+CREATE OR REPLACE FUNCTION public.cricket_place_virtual_token_bet(
+  p_match_id text,p_user_id text,p_selection text,p_side text,p_stake numeric,
+  p_idempotency_key text,p_market_type text,p_live_score_snapshot jsonb
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $function$
+DECLARE
+  v_fancy_innings integer;
+  v_current_innings integer;
+  v_legal_balls integer;
+  v_wickets integer;
+  v_overs_limit integer;
+  v_score_updated_at timestamptz;
+BEGIN
+  IF p_market_type LIKE 'FANCY_%' THEN
+    IF p_live_score_snapshot IS NULL OR upper(COALESCE(p_live_score_snapshot->>'status',''))<>'LIVE' THEN
+      RAISE EXCEPTION 'CRICKET_LIVE_SCORE_UNAVAILABLE';
+    END IF;
+    v_current_innings:=NULLIF(COALESCE(p_live_score_snapshot->>'currentInnings',p_live_score_snapshot->>'current_innings'),'')::integer;
+    v_legal_balls:=NULLIF(COALESCE(p_live_score_snapshot->>'legalBalls',p_live_score_snapshot->>'legal_balls'),'')::integer;
+    v_wickets:=NULLIF(p_live_score_snapshot->>'wickets','')::integer;
+    v_score_updated_at:=NULLIF(p_live_score_snapshot->>'updatedAt','')::timestamptz;
+    IF v_current_innings NOT BETWEEN 1 AND 4 OR v_legal_balls IS NULL OR v_legal_balls<0 OR
+       v_wickets IS NULL OR v_wickets NOT BETWEEN 0 AND 10 OR v_score_updated_at IS NULL OR
+       v_score_updated_at<NOW()-INTERVAL '3 minutes' OR v_score_updated_at>NOW()+INTERVAL '2 minutes' THEN
+      RAISE EXCEPTION 'CRICKET_LIVE_SCORE_UNAVAILABLE';
+    END IF;
+    SELECT fancy_innings INTO v_fancy_innings
+      FROM public.cricket_betting_markets WHERE match_id=p_match_id FOR UPDATE;
+    IF NOT FOUND OR v_fancy_innings IS NULL THEN RAISE EXCEPTION 'CRICKET_BETTING_CLOSED'; END IF;
+    IF p_market_type='FANCY_6_OVERS' THEN v_overs_limit:=6;
+    ELSIF p_market_type='FANCY_10_OVERS' THEN v_overs_limit:=10;
+    ELSIF p_market_type='FANCY_15_OVERS' THEN v_overs_limit:=15;
+    ELSE v_overs_limit:=20;
+    END IF;
+    IF v_current_innings>v_fancy_innings OR
+       (v_current_innings=v_fancy_innings AND (v_legal_balls>=v_overs_limit*6 OR v_wickets>=10)) THEN
+      RAISE EXCEPTION 'CRICKET_BETTING_CLOSED';
+    END IF;
+  END IF;
+  RETURN public.cricket_place_virtual_token_bet(
+    p_match_id,p_user_id,p_selection,p_side,p_stake,p_idempotency_key,p_market_type
+  );
+END; $function$;
+
+REVOKE ALL ON FUNCTION public.cricket_place_virtual_token_bet(text,text,text,text,numeric,text,text)
+  FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.cricket_place_virtual_token_bet(text,text,text,text,numeric,text,text,jsonb)
+  TO service_role;
+
 REVOKE ALL ON FUNCTION public.cricket_set_score_driven_market_priced(TEXT,TEXT,NUMERIC,NUMERIC,NUMERIC,NUMERIC,BOOLEAN,TEXT,INTEGER,JSONB,JSONB,JSONB)
   FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.cricket_set_score_driven_market_priced(TEXT,TEXT,NUMERIC,NUMERIC,NUMERIC,NUMERIC,BOOLEAN,TEXT,INTEGER,JSONB,JSONB,JSONB)
