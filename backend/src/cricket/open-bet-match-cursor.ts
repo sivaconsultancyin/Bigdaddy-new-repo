@@ -9,7 +9,6 @@ export class OpenBetMatchCursor {
   private offset = 0;
   private exhausted = false;
   private pending: string[] = [];
-  private pendingSet = new Set<string>();
   private cycleSeen = new Set<string>();
 
   constructor(private readonly pageSize = 1000) {}
@@ -32,13 +31,11 @@ export class OpenBetMatchCursor {
         if (!/^[A-Za-z0-9_-]{1,80}$/.test(id) || this.cycleSeen.has(id)) continue;
         this.cycleSeen.add(id);
         this.pending.push(id);
-        this.pendingSet.add(id);
       }
       if (rows.length < this.pageSize) this.exhausted = true;
     }
 
     const result = this.pending.splice(0, maxMatches);
-    for (const id of result) this.pendingSet.delete(id);
     if (this.exhausted && this.pending.length === 0) {
       // Reset on the next take, not before the current batch is returned.
     }
