@@ -719,7 +719,7 @@ export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches
         continue;
       }
       try {
-        const payload = await requestBlacff07('match/score', id);
+        const payload = await requestBlacff07('match/result', id);
         const fixture = {
           id, match_id: id, title: `${match.team_a || ''} vs ${match.team_b || ''}`,
           team_a: match.team_a, team_b: match.team_b, teams: [match.team_a, match.team_b],
