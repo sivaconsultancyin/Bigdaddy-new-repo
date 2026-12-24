@@ -87,7 +87,7 @@ test('cricket score persistence is disabled while market and bet tables remain i
   assert.ok(transientScoreMigration.includes('DELETE FROM public.cricket_data_deliveries'));
   assert.ok(transientScoreMigration.includes('DELETE FROM public.cricket_data_innings'));
   assert.ok(transientScoreMigration.includes('DELETE FROM public.cricket_data_player_match_stats'));
-  assert.ok(transientScoreMigration.includes('UPDATE public.cricket_data_matches SET winner=NULL,result=NULL,raw_payload=NULL'));
+  assert.ok(transientScoreMigration.includes('UPDATE public.cricket_data_matches SET winner=NULL,result=NULL,raw_payload='{}'::jsonb'));
   assert.ok(transientScoreMigration.includes('DROP TRIGGER IF EXISTS trg_cricket_archive_live_match'));
   assert.ok(transientScoreMigration.includes('DROP TRIGGER IF EXISTS trg_cricket_archive_live_delivery'));
   assert.ok(transientScoreMigration.includes('CRICKET_SCORE_PERSISTENCE_DISABLED'));
