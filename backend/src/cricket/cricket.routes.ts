@@ -20,6 +20,7 @@ import { executeProviderWinnerMarketSettlements, resolveProviderMatchSettlement 
 import { resolveSettlementActorId } from './settlement-actor';
 import { OpenBetMatchCursor } from './open-bet-match-cursor';
 import { ScoreDrivenOddsRefreshGate } from './score-driven-odds-refresh-gate';
+import { retryCachedProviderFinalResult } from './provider-final-result-cache';
 
 export const cricketRouter = Router();
 
@@ -642,7 +643,7 @@ export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches
       const cachedFinalResult = providerFinalResultCache.get(id);
       if (cachedFinalResult) {
         try {
-          if (await autoSettleProviderMatch(cachedFinalResult)) completed += 1;
+          if (await retryCachedProviderFinalResult(providerFinalResultCache, id, autoSettleProviderMatch)) completed += 1;
         } catch (error: any) {
           failures += 1;
           console.warn('[cricket-auto-settlement] cached final-result retry failed', {
