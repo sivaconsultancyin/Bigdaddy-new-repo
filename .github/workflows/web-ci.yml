@@ -1,10 +1,11 @@
 name: Web CI
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: [main, master]
   push:
-    branches: [main, master]
+    branches: ['**']
 
 permissions:
   contents: read
