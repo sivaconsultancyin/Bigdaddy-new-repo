@@ -183,13 +183,7 @@ BEGIN
     'effectiveOdds',p_effective_odds,'pricingMode','SCORE_DRIVEN','probabilityA',v_probability);
 END $function$;
 
-REVOKE ALL ON FUNCTION public.cricket_set_score_driven_market_priced(TEXT,TEXT,NUMERIC,NUMERIC,NUMERIC,NUMERIC,BOOLEAN,TEXT,INTEGER,JSONB,JSONB,JSONB)
-  FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.cricket_set_score_driven_market_priced(TEXT,TEXT,NUMERIC,NUMERIC,NUMERIC,NUMERIC,BOOLEAN,TEXT,INTEGER,JSONB,JSONB,JSONB)
-  TO service_role;
-REVOKE ALL ON FUNCTION public.exchange_update_fair_odds(text,numeric,numeric,numeric,jsonb,timestamptz) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.exchange_update_fair_odds(text,numeric,numeric,numeric,jsonb,timestamptz) TO service_role;
-NOTIFY pgrst,'reload schema';CREATE OR REPLACE FUNCTION public.exchange_update_fair_odds(
+CREATE OR REPLACE FUNCTION public.exchange_update_fair_odds(
   p_market_id text,p_probability_a numeric,p_fair_odds_a numeric,p_fair_odds_b numeric,
   p_score_snapshot jsonb,p_updated_at timestamptz
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $function$
@@ -220,6 +214,10 @@ BEGIN
   RETURN to_jsonb(v_market);
 END $function$;
 
+REVOKE ALL ON FUNCTION public.cricket_set_score_driven_market_priced(TEXT,TEXT,NUMERIC,NUMERIC,NUMERIC,NUMERIC,BOOLEAN,TEXT,INTEGER,JSONB,JSONB,JSONB)
+  FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.cricket_set_score_driven_market_priced(TEXT,TEXT,NUMERIC,NUMERIC,NUMERIC,NUMERIC,BOOLEAN,TEXT,INTEGER,JSONB,JSONB,JSONB)
+  TO service_role;
 REVOKE ALL ON FUNCTION public.exchange_update_fair_odds(text,numeric,numeric,numeric,jsonb,timestamptz) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.exchange_update_fair_odds(text,numeric,numeric,numeric,jsonb,timestamptz) TO service_role;
 NOTIFY pgrst,'reload schema';
