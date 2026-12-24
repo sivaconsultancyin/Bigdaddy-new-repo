@@ -78,13 +78,21 @@ async function resolveCricketAutoSettlementActor(candidate: unknown): Promise<st
  * result. Fancy markets are score-line markets and must not be settled from the
  * match winner; the current scraper does not expose historical over checkpoints.
  */
-function providerFinalScoreSnapshot(row: any): Record<string, unknown> {
-  const source = Array.isArray(row?.innings_scores) ? row.innings_scores
+function providerFinalScoreSnapshot(row: any): {
+  teamA: string; teamB: string; innings: Array<Record<string, unknown>>;
+  summary: string; capturedAt: string; source: string;
+} {
+  const normalized = Array.isArray(row?.innings_scores) ? row.innings_scores
     : Array.isArray(row?.inningsScores) ? row.inningsScores : [];
+  const scoreEnvelope = row?.raw_payload?.score ?? {};
+  const scoreData = scoreEnvelope?.data?.match ?? scoreEnvelope?.data ?? scoreEnvelope;
+  const rawInnings = Array.isArray(scoreData?.innings) ? scoreData.innings
+    : Array.isArray(scoreData?.innings_scores) ? scoreData.innings_scores : [];
+  const source = normalized.length ? normalized : rawInnings;
   const innings = source.map((item: any, index: number) => ({
-    innings: Number(item?.innings_number ?? item?.inningsNumber ?? index + 1),
-    battingTeam: String(item?.batting_team ?? item?.battingTeam ?? ''),
-    runs: Number.isInteger(Number(item?.runs)) ? Number(item.runs) : null,
+    innings: Number(item?.innings_number ?? item?.inningsNumber ?? item?.innings ?? index + 1),
+    battingTeam: String(item?.batting_team ?? item?.battingTeam ?? item?.team ?? ''),
+    runs: Number.isInteger(Number(item?.runs ?? item?.total_runs)) ? Number(item?.runs ?? item?.total_runs) : null,
     wickets: Number.isInteger(Number(item?.wickets)) ? Number(item.wickets) : null,
     overs: item?.overs == null ? null : String(item.overs),
     extras: Number.isInteger(Number(item?.extras)) ? Number(item.extras) : null,
@@ -102,7 +110,7 @@ function providerFinalScoreSnapshot(row: any): Record<string, unknown> {
     teamA: String(row?.team_a ?? row?.teamA ?? ''),
     teamB: String(row?.team_b ?? row?.teamB ?? ''),
     innings,
-    summary: String(row?.score_text ?? row?.scoreText ?? ''),
+    summary: String(row?.score_text ?? row?.scoreText ?? scoreData?.current_score ?? ''),
     capturedAt: String(row?.last_synced_at ?? row?.updatedAt ?? new Date().toISOString()),
     source: 'blacff07/cricket-api',
   };
