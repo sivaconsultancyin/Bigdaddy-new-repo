@@ -80,6 +80,17 @@ function mergeIncomingScore(previous: CricketScore | undefined, incoming: Cricke
     }
     merged[key] = value;
   }
+  // Capture the completed first-innings total at the transition. The provider
+  // feed exposes only the current innings score, so without this transient
+  // value the second-innings odds model has no chase target after the scorecard
+  // endpoint omits the earlier innings. Keep it in memory/Redis only.
+  const previousInnings = Number((previous as any).currentInnings ?? (previous as any).current_innings);
+  const incomingInnings = Number((incoming as any).currentInnings ?? (incoming as any).current_innings);
+  const existingFirstInningsRuns = Number(merged.firstInningsRuns ?? merged.first_innings_runs);
+  if (!Number.isInteger(existingFirstInningsRuns) && previousInnings === 1 && incomingInnings === 2) {
+    const previousRuns = Number((previous as any).runs);
+    if (Number.isInteger(previousRuns) && previousRuns >= 0) merged.firstInningsRuns = previousRuns;
+  }
   return merged as CricketScore;
 }
 
