@@ -112,3 +112,11 @@ The current branch contains the Kotlin/Compose foundation, a native login screen
 - Player workspace lists casino games (Aviator, Dice, Dragon Tiger, Andar Bahar, Roulette), Cricket, Football, Main Wallet/Activity, Referral and Profile. No Teen Patti entry is introduced.
 - Owner workspace lists game management, Cricket Admin/Football Admin management, treasury/reports and audit. Cricket Admin and Football Admin receive separate role workspaces.
 - These workspace entries are currently informational placeholders; the feature screens and navigation destinations still need implementation. Wallet refresh and login require real-device/API testing.
+
+### Implemented milestone: native Player Wallet flows
+- Verified the backend routes from source: `GET /api/wallet/my-wallet`, `GET /api/wallet/ledger`, `POST /api/requests/create`, `GET /api/requests/list`, `POST /api/withdrawals/create`, and `GET /api/withdrawals/list`.
+- Added native Player Wallet, deposit-token request, withdrawal request and activity views in Compose.
+- Deposit requests use the backend's positive whole-number amount contract and remain pending for the responsible parent to review.
+- Withdrawal requests use the backend's decimal amount contract, require a UPI ID or UPI number, send a per-request Idempotency-Key, and explain that the backend locks the requested amount in escrow.
+- Wallet balance and reserved balance are fetched from the authenticated wallet endpoint; the app does not calculate balances or mutate ledger entries locally.
+- These screens are wired into the Player workspace. They still require CI build verification and real-device/backend account testing. QR-code upload and request-decision/admin screens are not included in this milestone.
