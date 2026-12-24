@@ -594,16 +594,16 @@ export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches
     // represented in openIds.
     let afterOpenBetMatchId: string | null = null;
     while (true) {
-      const afterBetFilter = afterOpenBetMatchId === null
+      const afterBetFilter: string = afterOpenBetMatchId === null
         ? '' : `&match_id=gt.${encodeURIComponent(afterOpenBetMatchId)}`;
-      const openBetRows = await supabaseRequest<any[]>('GET',
+      const openBetRows: any[] = await supabaseRequest<any[]>('GET',
         `cricket_virtual_bets?select=match_id&status=eq.OPEN&match_id=in.(${idFilter})${afterBetFilter}&order=match_id.asc&limit=1000`);
       for (const row of openBetRows || []) {
         const openId = String(row.match_id || '');
         if (openId) openIds.add(openId);
       }
       if (!openBetRows || openBetRows.length < 1000) break;
-      const lastOpenId = String(openBetRows[openBetRows.length - 1]?.match_id || '');
+      const lastOpenId: string = String(openBetRows[openBetRows.length - 1]?.match_id || '');
       if (!lastOpenId || (afterOpenBetMatchId !== null && lastOpenId <= afterOpenBetMatchId)) break;
       afterOpenBetMatchId = lastOpenId;
     }
