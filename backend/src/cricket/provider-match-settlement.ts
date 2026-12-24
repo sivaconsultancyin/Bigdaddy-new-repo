@@ -84,7 +84,7 @@ export function resolveProviderMatchSettlement(row: Row): ProviderMatchSettlemen
   }
 
   for (const [team, selection] of [[teamA, 'A'], [teamB, 'B']] as const) {
-    const wonPattern = new RegExp('(?:^|\\\\b)' + escapeRegExp(team) + '\\\\s+(?:won|wins|win)\\\\b', 'i');
+    const wonPattern = new RegExp('(?:^|\\b)' + escapeRegExp(team) + '\\s+(?:won|wins|win)\\b', 'i');
     if (wonPattern.test(evidence)) {
       return { kind: 'WINNER', selection, winner: team, providerResult: evidence };
     }
