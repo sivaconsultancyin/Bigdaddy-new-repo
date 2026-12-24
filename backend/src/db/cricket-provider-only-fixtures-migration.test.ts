@@ -83,7 +83,18 @@ test('cricket score persistence is disabled while market and bet tables remain i
   assert.ok(transientScoreMigration.includes('DELETE FROM public.cricket_provider_live_scores'));
   assert.ok(transientScoreMigration.includes('DELETE FROM public.cricket_provider_live_score_snapshots'));
   assert.ok(transientScoreMigration.includes('DELETE FROM public.cricket_deliveries'));
+  assert.ok(transientScoreMigration.includes('DELETE FROM public.cricket_data_score_snapshots'));
+  assert.ok(transientScoreMigration.includes('DELETE FROM public.cricket_data_deliveries'));
+  assert.ok(transientScoreMigration.includes('DELETE FROM public.cricket_data_innings'));
+  assert.ok(transientScoreMigration.includes('DELETE FROM public.cricket_data_player_match_stats'));
+  assert.ok(transientScoreMigration.includes('UPDATE public.cricket_data_matches SET winner=NULL,result=NULL,raw_payload=NULL'));
+  assert.ok(transientScoreMigration.includes('DROP TRIGGER IF EXISTS trg_cricket_archive_live_match'));
+  assert.ok(transientScoreMigration.includes('DROP TRIGGER IF EXISTS trg_cricket_archive_live_delivery'));
   assert.ok(transientScoreMigration.includes('CRICKET_SCORE_PERSISTENCE_DISABLED'));
+  assert.ok(transientScoreMigration.includes('REVOKE ALL ON FUNCTION public.cricket_import_historical_match'));
+  assert.ok(transientScoreMigration.includes("probability_a=CASE WHEN p_market_type='MATCH_ODDS' THEN v_probability"));
+  assert.ok(transientScoreMigration.includes("'probabilityA',v_probability"));
+  assert.ok(transientScoreMigration.includes("odds_source='AUTO_MODEL'"));
   assert.ok(transientScoreMigration.includes('score_snapshot=NULL'));
   assert.ok(!transientScoreMigration.includes('DELETE FROM public.cricket_virtual_bets'));
   assert.ok(!transientScoreMigration.includes('DELETE FROM public.cricket_bets'));
