@@ -17,6 +17,7 @@ import { hasCricketMarketActivity } from './provider-match-reconciliation';
 import { buildPlayerMarketResponse, ensureProviderMarketCreated, persistProviderMatchMarket } from './provider-market-bootstrap';
 import { cricketFormatOversLimit, normalizeCricketFeedFormat } from './cricket-format';
 import { resolveProviderMatchSettlement } from './provider-match-settlement';
+import { resolveSettlementActorId } from './settlement-actor';
 
 export const cricketRouter = Router();
 
@@ -53,6 +54,21 @@ async function supabaseRequest<T>(method: 'GET'|'POST'|'PATCH', path: string, bo
 
 const providerSettlementCompleted = new Set<string>();
 const providerSettlementLastAttempt = new Map<string, number>();
+
+async function resolveCricketAutoSettlementActor(candidate: unknown): Promise<string> {
+  return resolveSettlementActorId(candidate, {
+    findActiveUserById: async (id) => {
+      const users = await supabaseRequest<any[]>('GET',
+        `users?select=id&id=eq.${encodeURIComponent(id)}&is_active=eq.true&limit=1`);
+      return users?.[0]?.id ? String(users[0].id) : null;
+    },
+    findActiveOwner: async () => {
+      const owners = await supabaseRequest<any[]>('GET',
+        'users?select=id&role=eq.OWNER&is_active=eq.true&order=created_at.asc&limit=1');
+      return owners?.[0]?.id ? String(owners[0].id) : null;
+    },
+  });
+}
 
 /**
  * Settle winner-based markets only after the provider returns an explicit final
@@ -104,6 +120,11 @@ async function autoSettleProviderMatch(row: any): Promise<void> {
     `cricket_virtual_bets?select=id,market_type&match_id=eq.${encodedId}&status=eq.OPEN&limit=1000`);
   const marketTypes = [...new Set((openBets || []).map((bet: any) => String(bet.market_type || '').toUpperCase()))];
   let fancyPending = false;
+  const hasVirtualWinnerBets = marketTypes.some((marketType) =>
+    ['MATCH_ODDS', 'BOOKMAKER', 'TOSS'].includes(marketType));
+  const virtualSettlementActorId = hasVirtualWinnerBets
+    ? await resolveCricketAutoSettlementActor(match.created_by)
+    : null;
 
   for (const marketType of marketTypes) {
     if (marketType.startsWith('FANCY_')) {
@@ -127,7 +148,7 @@ async function autoSettleProviderMatch(row: any): Promise<void> {
       p_match_id: matchId,
       p_market_type: marketType,
       p_outcome: marketOutcome,
-      p_actor_id: String(match.created_by || ''),
+      p_actor_id: virtualSettlementActorId!,
     });
   }
 
@@ -136,18 +157,10 @@ async function autoSettleProviderMatch(row: any): Promise<void> {
   const exchangeMarket = exchangeMarkets?.[0];
   const exchangeMarketId = exchangeMarket?.id;
   if (exchangeMarketId) {
-    // exchange_settlements.actor_id and exchange_audit_logs.actor_id both
-    // reference users.id. Provider-created matches/markets use system IDs or
-    // NULL, so resolve a real active Owner only when the market has no creator.
-    let settlementActorId = String(exchangeMarket.created_by || '');
-    if (!settlementActorId) {
-      const owners = await supabaseRequest<any[]>('GET',
-        'users?select=id&role=eq.OWNER&is_active=eq.true&order=created_at.asc&limit=1');
-      settlementActorId = String(owners?.[0]?.id || '');
-    }
-    if (!settlementActorId) {
-      throw new Error('CRICKET_AUTO_SETTLEMENT_ACTOR_NOT_FOUND');
-    }
+    // Validate the market creator against active users. Provider/system IDs
+    // (including non-null values such as system:cricket-api) must never reach
+    // settlement RPCs whose actor columns reference users.id.
+    const settlementActorId = await resolveCricketAutoSettlementActor(exchangeMarket.created_by);
     const exchangeSettlement = await supabaseRequest<any>('POST', 'rpc/exchange_settle_market', {
       p_market_id: String(exchangeMarketId),
       p_outcome: outcome,
