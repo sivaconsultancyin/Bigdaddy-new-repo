@@ -93,7 +93,7 @@ All work stays in this PR and branch. Each stage must be implemented, tested and
 8. **Hardening and release:** reconnect/lifecycle tests, security review, API contract tests, device checks, release signing through CI secrets and APK artifact verification.
 
 ## 6. Current implementation status
-The current branch contains only the isolated Kotlin/Compose foundation, API client skeleton, migration documentation and debug-APK CI workflow. It is **not yet a complete native app**: authentication, role navigation, wallet, game screens, sports screens, administration screens and production WebSocket integration still need implementation.
+The current branch contains the Kotlin/Compose foundation, a native login screen, the existing backend login and session-verification integration, Android Keystore-backed encrypted bearer-token storage, and debug-APK CI. Authentication currently supports username/password login, secure session persistence, session restoration through GET /api/auth/me, and sign out. It is **not yet a complete native app**: role-aware navigation, wallet screens, game screens, sports screens, administration screens and production WebSocket integration still need implementation and testing.
 
 ## 7. Acceptance criteria
 - Debug and release builds compile reproducibly in CI.
