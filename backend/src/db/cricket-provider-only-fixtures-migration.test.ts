@@ -100,6 +100,7 @@ test('cricket score persistence is disabled while market and bet tables remain i
   assert.ok(transientScoreMigration.includes('p_live_score_snapshot jsonb'));
   assert.ok(transientScoreMigration.includes('CRICKET_LIVE_SCORE_UNAVAILABLE'));
   assert.ok(transientScoreMigration.includes('REVOKE ALL ON FUNCTION public.cricket_place_virtual_token_bet(text,text,text,text,numeric,text,text)'));
+  assert.ok(transientScoreMigration.includes('REVOKE ALL ON FUNCTION public.cricket_place_virtual_token_bet(text,text,text,text,numeric,text,text,jsonb)'));
   assert.ok(routes.includes('getCricketLiveScoreSnapshot()'));
   assert.ok(routes.includes('p_live_score_snapshot:liveScoreSnapshot'));
   assert.equal((transientScoreMigration.match(/END; \$function\$;/g) || []).length, 3);
