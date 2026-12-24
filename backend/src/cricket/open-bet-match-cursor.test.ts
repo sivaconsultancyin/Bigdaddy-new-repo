@@ -48,3 +48,18 @@ test('ignores malformed and empty match references', async () => {
   const rows = [{ match_id: '' }, { match_id: 'bad id' }, { match_id: 'valid_1' }];
   assert.deepEqual(await cursor.take(async () => rows, 5), ['valid_1']);
 });
+
+test('advances across provider matches without OPEN bets without spending the poll budget', async () => {
+  const rows = [
+    { match_id: 'match-a', has_open_bets: false },
+    { match_id: 'match-b', has_open_bets: false },
+    { match_id: 'match-c', has_open_bets: true },
+    { match_id: 'match-d', has_open_bets: false },
+    { match_id: 'match-e', has_open_bets: true },
+  ];
+  const cursor = new OpenBetMatchCursor(5);
+  const fetchPage = async (after: string | null, limit: number) =>
+    rows.filter((row) => after === null || row.match_id > after).slice(0, limit);
+  assert.deepEqual(await cursor.take(fetchPage, 2), ['match-c', 'match-e']);
+  assert.deepEqual(await cursor.take(fetchPage, 2), ['match-c', 'match-e']);
+});
