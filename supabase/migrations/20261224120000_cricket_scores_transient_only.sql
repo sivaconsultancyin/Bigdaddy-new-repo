@@ -183,10 +183,10 @@ BEGIN
      p_score_snapshot IS NULL OR p_updated_at IS NULL THEN
     RAISE EXCEPTION 'INVALID_EXCHANGE_FAIR_ODDS';
   END IF;
-  v_status:=upper(COALESCE(p_score_snapshot->>'status','LIVE'));
   SELECT * INTO v_market FROM public.exchange_markets WHERE id=p_market_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'EXCHANGE_MARKET_NOT_FOUND'; END IF;
   IF v_market.status='SETTLED' THEN RAISE EXCEPTION 'EXCHANGE_MARKET_ALREADY_SETTLED'; END IF;
+  v_status:=upper(COALESCE(p_score_snapshot->>'status',v_market.event_status,'LIVE'));
   IF v_market.last_score_at IS NOT NULL AND p_updated_at<v_market.last_score_at THEN
     RETURN to_jsonb(v_market)||jsonb_build_object('staleUpdateIgnored',true);
   END IF;
