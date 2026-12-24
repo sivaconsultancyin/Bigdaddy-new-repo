@@ -53,6 +53,19 @@ export function resolveProviderMatchSettlement(row: Row): ProviderMatchSettlemen
   const evidence = [resultText, text(row?.provider_result), text(row?.winner_team)].filter(Boolean).join(' | ');
   const evidenceKey = compact(evidence);
 
+  // Cancellation/tie/no-result states take precedence over any stale winner field.
+  if (evidenceKey.includes('noresult') || evidenceKey.includes('abandoned')
+    || evidenceKey.includes('cancelled') || evidenceKey.includes('canceled')
+    || evidenceKey.includes('washedout') || status === 'CANCELLED') {
+    return { kind: 'VOID', reason: evidenceKey.includes('abandoned') ? 'ABANDONED' : 'NO_RESULT', providerResult: evidence || status };
+  }
+  if (evidenceKey.includes('tied') || evidenceKey.includes('matchtie') || evidenceKey.includes('matchtied')) {
+    return { kind: 'VOID', reason: 'TIED', providerResult: evidence };
+  }
+  if (evidenceKey.includes('drawn') || evidenceKey.includes('matchdraw') || evidenceKey.includes('matchdrawn')) {
+    return { kind: 'VOID', reason: 'DRAWN', providerResult: evidence };
+  }
+
   const explicitWinner = [
     score?.winner, score?.winning_team, score?.winningTeam, score?.winner_team,
     score?.winnerTeam, nestedResult?.winner, nestedResult?.winning_team,
@@ -68,18 +81,6 @@ export function resolveProviderMatchSettlement(row: Row): ProviderMatchSettlemen
       winner: explicitSelection === 'A' ? teamA : teamB,
       providerResult: resultText || explicitWinner!,
     };
-  }
-
-  if (evidenceKey.includes('noresult') || evidenceKey.includes('abandoned')
-    || evidenceKey.includes('cancelled') || evidenceKey.includes('canceled')
-    || evidenceKey.includes('washedout') || status === 'CANCELLED') {
-    return { kind: 'VOID', reason: evidenceKey.includes('abandoned') ? 'ABANDONED' : 'NO_RESULT', providerResult: evidence || status };
-  }
-  if (evidenceKey.includes('tied') || evidenceKey.includes('matchtie') || evidenceKey.includes('matchtied')) {
-    return { kind: 'VOID', reason: 'TIED', providerResult: evidence };
-  }
-  if (evidenceKey.includes('drawn') || evidenceKey.includes('matchdraw') || evidenceKey.includes('matchdrawn')) {
-    return { kind: 'VOID', reason: 'DRAWN', providerResult: evidence };
   }
 
   for (const [team, selection] of [[teamA, 'A'], [teamB, 'B']] as const) {
