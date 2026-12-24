@@ -19,6 +19,8 @@ import { cricketFormatOversLimit, normalizeCricketFeedFormat } from './cricket-f
 import { executeProviderWinnerMarketSettlements, resolveProviderMatchSettlement } from './provider-match-settlement';
 import { resolveSettlementActorId } from './settlement-actor';
 import { OpenBetMatchCursor } from './open-bet-match-cursor';
+import { ScoreDrivenOddsRefreshGate } from './score-driven-odds-refresh-gate';
+import { retryCachedProviderFinalResult } from './provider-final-result-cache';
 
 export const cricketRouter = Router();
 
@@ -235,6 +237,8 @@ function publicMatch(row: any, liveScore?: any) {
  * and Bookmaker without requiring an Admin to enter prices. Main Wallet funds
  * remain individual collateral; they are not synthetic shared order-book liquidity.
  */
+const scoreDrivenOddsRefreshGate = new ScoreDrivenOddsRefreshGate(10_000);
+
 async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-odds-engine'):Promise<boolean> {
   if(!match)return false;
   // Provider live-score cache is the authoritative source for ball-by-ball
@@ -265,6 +269,12 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
     teamA,teamB,
   };
   if(!Number.isFinite(snapshot.oversLimit)||snapshot.oversLimit<=0||!teamA||!teamB||teamA===teamB)return false;
+  // Score feeds can publish the same scoreboard every 3 seconds. Skip repeated
+  // DB pricing work for identical score states, but retain a short heartbeat so
+  // order-book liquidity changes are picked up even when the score is unchanged.
+  const providerProbabilityForFingerprint=score?.raw_payload?.predictions?.win_probability??score?.winProbability??null;
+  const refreshFingerprint=JSON.stringify({...snapshot,providerProbability:providerProbabilityForFingerprint});
+  if(!scoreDrivenOddsRefreshGate.shouldRefresh(String(match.id),refreshFingerprint,Date.now()))return false;
   let scoreSnapshotValid=true;
   try {
     validateCricketScoreSnapshot(snapshot);
@@ -573,6 +583,10 @@ export async function syncCricketScheduledMatchesNearStart(): Promise<{ due: num
  * provider score payloads remain transient and are never fanned out or persisted.
  */
 const openBetProviderMatchCursor = new OpenBetMatchCursor(1000);
+// Keep an explicit final provider result in memory so a completed match is not
+// fetched from the upstream API every minute while score-line markets remain open.
+// On process restart, the result is fetched once again and repopulates this cache.
+const providerFinalResultCache = new Map<string, any>();
 
 export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches: number; checked: number; completed: number; failures: number }> {
   // Walk the complete OPEN-bet reference set in stable pages. The cursor keeps
@@ -626,6 +640,18 @@ export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches
       const id = String(match.external_match_id || match.id || '');
       if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) continue;
       checked += 1;
+      const cachedFinalResult = providerFinalResultCache.get(id);
+      if (cachedFinalResult) {
+        try {
+          if (await retryCachedProviderFinalResult(providerFinalResultCache, id, autoSettleProviderMatch)) completed += 1;
+        } catch (error: any) {
+          failures += 1;
+          console.warn('[cricket-auto-settlement] cached final-result retry failed', {
+            matchId: id, reason: error?.message || String(error),
+          });
+        }
+        continue;
+      }
       try {
         const payload = await requestBlacff07('match/score', id);
         const fixture = {
@@ -636,6 +662,10 @@ export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches
         };
         const row = normalizeBlacff07LiveScore(fixture, payload);
         if (!row || !['COMPLETED', 'CANCELLED'].includes(String(row.status).toUpperCase())) continue;
+        // Only cache an explicit final result. A bare terminal status without
+        // a winner/no-result decision remains eligible for a later provider retry.
+        if (!resolveProviderMatchSettlement(row)) continue;
+        providerFinalResultCache.set(id, row);
         const settled = await autoSettleProviderMatch(row);
         if (settled) completed += 1;
         console.info('[cricket-auto-settlement] open-bet final result checked', {
@@ -699,16 +729,36 @@ export async function syncCricketPlayerWindowFixtures(): Promise<void> {
   await autoPublishPlayerWindowFixtures();
 }
 
+const providerLiveMatchMetadataCache = new Map<string, { row: any; expiresAt: number }>();
+const PROVIDER_LIVE_MATCH_METADATA_TTL_MS = 30_000;
+
 export async function syncCricketProviderLiveMatches(): Promise<void> {
   const cachedScores = await getCricketLiveScoreSnapshot();
   const active = (cachedScores || []).filter((score:any) => String(score.status || '').toUpperCase() === 'LIVE');
   if (!active.length) return;
-  const ids = active.map((score:any) => encodeURIComponent(String(score.matchId))).filter(Boolean);
-  const matches = await supabaseRequest<any[]>('GET',
-    `cricket_matches?select=id,tournament,format,overs_limit,team_a,team_b,match_date,updated_at&source_name=eq.blacff07%2Fcricket-api&id=in.(${ids.join(',')})&limit=200`);
-  const byId = new Map((matches || []).map((match:any) => [String(match.id), match]));
+  const matchIds = active.map((score:any) => String(score.matchId || '')).filter(Boolean);
+  const now = Date.now();
+  for (const [id, entry] of providerLiveMatchMetadataCache) {
+    if (entry.expiresAt <= now && !matchIds.includes(id)) providerLiveMatchMetadataCache.delete(id);
+  }
+  // Fixture metadata changes rarely. Reuse it between score ticks and only
+  // query Supabase for newly-live matches or expired metadata.
+  const missingIds = matchIds.filter((id) => {
+    const entry = providerLiveMatchMetadataCache.get(id);
+    return !entry || entry.expiresAt <= now;
+  });
+  if (missingIds.length) {
+    const ids = missingIds.map(encodeURIComponent);
+    const matches = await supabaseRequest<any[]>('GET',
+      `cricket_matches?select=id,tournament,format,overs_limit,team_a,team_b,match_date,updated_at&source_name=eq.blacff07%2Fcricket-api&id=in.(${ids.join(',')})&limit=200`);
+    for (const match of matches || []) {
+      providerLiveMatchMetadataCache.set(String(match.id), {
+        row: match, expiresAt: now + PROVIDER_LIVE_MATCH_METADATA_TTL_MS,
+      });
+    }
+  }
   for (const score of active) {
-    const match:any = byId.get(String(score.matchId));
+    const match:any = providerLiveMatchMetadataCache.get(String(score.matchId))?.row;
     if (!match) continue;
     try { await refreshScoreDrivenMarketOdds({ ...match, status:'LIVE' }); }
     catch(error:any) { console.warn('[cricket-odds] automatic repricing skipped', { matchId:match.id, reason:error?.message || String(error) }); }
