@@ -15,6 +15,7 @@ import { hasProviderLiveScoreEvidence, isScheduledFixtureDueForProviderPoll, isS
 import { broadcastExchangeEvent } from '../services/realtime-ws.service';
 import { hasCricketMarketActivity } from './provider-match-reconciliation';
 import { buildPlayerMarketResponse, ensureProviderMarketCreated, persistProviderMatchMarket } from './provider-market-bootstrap';
+import { normalizeCricketFeedFormat } from './cricket-format';
 
 export const cricketRouter = Router();
 
@@ -54,15 +55,8 @@ function indiaDateKey(): string {
 }
 
 function cricketFeedFormat(formatValue: unknown, tournamentValue: unknown): string|null {
-  const raw = String(formatValue || '').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '');
-  const label = `${raw} ${String(tournamentValue || '')}`.toUpperCase();
-  if (/T20|TWENTY20|BIG BASH|SUPER SMASH|INDIAN PREMIER LEAGUE/.test(label)) return 'T20';
-  if (/ODI|LIST.?A|ONE.?DAY|VIJAY HAZARE/.test(label)) return 'ODI';
-  if (/\bTEST\b|TEST MATCH|FIRST.?CLASS|MULTI.?DAY|FOUR.?DAY|RED.?BALL/.test(label)) return 'TEST';
-  if (/\bLEAGUE\b/.test(label)) return 'LEAGUE';
-  return raw || null;
+  return normalizeCricketFeedFormat(formatValue, tournamentValue);
 }
-
 function effectivePlayerMatchStatus(row: any, liveScore?: any): string {
   const inningsScores = Array.isArray(liveScore?.inningsScores) && liveScore.inningsScores.length ? liveScore.inningsScores
     : Array.isArray(row.innings_scores) ? row.innings_scores : [];
@@ -137,7 +131,18 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
     teamA,teamB,
   };
   if(!Number.isFinite(snapshot.oversLimit)||snapshot.oversLimit<=0||!teamA||!teamB||teamA===teamB)return false;
-  validateCricketScoreSnapshot(snapshot);
+  try {
+    validateCricketScoreSnapshot(snapshot);
+  } catch (error) {
+    console.warn('[cricket-odds] invalid score snapshot details', {
+      matchId: String(match.id), format: snapshot.format, oversLimit: snapshot.oversLimit,
+      currentInnings: snapshot.currentInnings, runs: snapshot.runs, wickets: snapshot.wickets,
+      legalBalls: snapshot.legalBalls, target: snapshot.target,
+      battingTeam: snapshot.battingTeam, bowlingTeam: snapshot.bowlingTeam,
+      teamA: snapshot.teamA, teamB: snapshot.teamB,
+    });
+    throw error;
+  }
   const providerProbability=score?.raw_payload?.predictions?.win_probability??score?.winProbability;
   const probabilityA=parseProviderTeamAWinProbability(providerProbability,teamA,teamB);
   // Odds are only priced from the Provider's native win probability. Never
