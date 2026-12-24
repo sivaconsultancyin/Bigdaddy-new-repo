@@ -93,8 +93,10 @@ async function autoSettleProviderMatch(row: any): Promise<void> {
   }
 
   // Match status is fixture metadata, not a persisted score/result snapshot.
+  const canonicalStatus = resolution.kind === 'VOID'
+    && ['ABANDONED', 'NO_RESULT'].includes(resolution.reason) ? 'ABANDONED' : 'COMPLETED';
   await supabaseRequest<any>('PATCH', `cricket_matches?id=eq.${encodedId}`, {
-    status: resolution.kind === 'VOID' ? 'ABANDONED' : 'COMPLETED',
+    status: canonicalStatus,
     updated_at: new Date().toISOString(),
   }, 'return=minimal');
 
@@ -110,14 +112,16 @@ async function autoSettleProviderMatch(row: any): Promise<void> {
     }
     if (!['MATCH_ODDS', 'BOOKMAKER', 'TOSS'].includes(marketType)) continue;
     let marketOutcome = outcome;
-    if (marketType === 'TOSS' && outcome !== 'VOID') {
+    if (marketType === 'TOSS') {
       const tossWinner = String(match.toss_winner || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-      if (!tossWinner) {
+      const teamA = String(match.team_a || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const teamB = String(match.team_b || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (tossWinner === teamA) marketOutcome = 'A';
+      else if (tossWinner === teamB) marketOutcome = 'B';
+      else if (outcome !== 'VOID') {
         console.info('[cricket-auto-settlement] toss bets remain open; toss winner is not recorded', { matchId });
         continue;
       }
-      marketOutcome = tossWinner === String(match.team_a || '').toLowerCase().replace(/[^a-z0-9]/g, '') ? 'A'
-        : tossWinner === String(match.team_b || '').toLowerCase().replace(/[^a-z0-9]/g, '') ? 'B' : 'VOID';
     }
     await supabaseRequest<any>('POST', 'rpc/cricket_settle_virtual_token_bets', {
       p_match_id: matchId,
