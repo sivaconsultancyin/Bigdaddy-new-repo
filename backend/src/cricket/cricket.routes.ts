@@ -858,14 +858,17 @@ export async function syncCricketProviderLiveMatches(): Promise<void> {
     const canonicalTerminal = ['COMPLETED', 'FINISHED', 'RESULT', 'NO_RESULT', 'ABANDONED', 'CANCELLED', 'CANCELED'].includes(canonicalStatus);
     if (!canonicalTerminal && !['LIVE', 'INNINGS_BREAK'].includes(canonicalStatus)) {
       try {
-        await supabaseRequest<any>('PATCH', `cricket_matches?id=eq.${encodeURIComponent(String(match.id))}`, {
-          status: 'LIVE', updated_at: new Date().toISOString(),
-        }, 'return=minimal');
-        match.status = 'LIVE';
-        providerLiveMatchMetadataCache.set(String(match.id), {
-          row: match, expiresAt: Date.now() + PROVIDER_LIVE_MATCH_METADATA_TTL_MS,
-        });
-        console.info('[cricket-lifecycle] provider match moved to LIVE', { matchId: match.id });
+        const updatedRows = await supabaseRequest<any[]>('PATCH',
+          `cricket_matches?id=eq.${encodeURIComponent(String(match.id))}&status=eq.SCHEDULED`, {
+            status: 'LIVE', updated_at: new Date().toISOString(),
+          }, 'return=representation');
+        if (updatedRows?.length) {
+          match.status = 'LIVE';
+          providerLiveMatchMetadataCache.set(String(match.id), {
+            row: match, expiresAt: Date.now() + PROVIDER_LIVE_MATCH_METADATA_TTL_MS,
+          });
+          console.info('[cricket-lifecycle] provider match moved to LIVE', { matchId: match.id });
+        }
       } catch (error:any) {
         console.warn('[cricket-lifecycle] live status persistence skipped', {
           matchId: match.id, reason: error?.message || String(error),
