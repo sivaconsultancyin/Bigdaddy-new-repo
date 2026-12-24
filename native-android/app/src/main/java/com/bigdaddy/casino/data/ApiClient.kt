@@ -23,16 +23,20 @@ class ApiClient(
         .build()
 ) {
     suspend fun post(path: String, body: JSONObject): JSONObject =
-        execute(path, "POST", body, null)
+        execute(path, "POST", body, null, emptyMap())
+
+    suspend fun postAuthenticated(path: String, body: JSONObject, bearerToken: String, headers: Map<String, String> = emptyMap()): JSONObject =
+        execute(path, "POST", body, bearerToken, headers)
 
     suspend fun get(path: String, bearerToken: String): JSONObject =
-        execute(path, "GET", null, bearerToken)
+        execute(path, "GET", null, bearerToken, emptyMap())
 
     private suspend fun execute(
         path: String,
         method: String,
         body: JSONObject?,
-        bearerToken: String?
+        bearerToken: String?,
+        headers: Map<String, String> = emptyMap()
     ): JSONObject = withContext(Dispatchers.IO) {
         val requestBuilder = Request.Builder()
             .url("${baseUrl.trimEnd('/')}/api/${path.trimStart('/')}")
@@ -41,6 +45,7 @@ class ApiClient(
         if (!bearerToken.isNullOrBlank()) {
             requestBuilder.header("Authorization", "Bearer $bearerToken")
         }
+        headers.forEach { (name, value) -> requestBuilder.header(name, value) }
         if (method == "POST") {
             requestBuilder.post(
                 (body ?: JSONObject()).toString().toRequestBody(JSON_MEDIA_TYPE)
