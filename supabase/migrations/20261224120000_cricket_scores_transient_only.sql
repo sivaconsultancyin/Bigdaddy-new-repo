@@ -181,7 +181,7 @@ BEGIN
   ) VALUES(p_match_id,p_market_type,p_margin_bps,p_fair_odds,p_effective_odds,p_actor_id,NULL);
   RETURN COALESCE(result,'{}'::JSONB)||jsonb_build_object('marginBps',p_margin_bps,
     'effectiveOdds',p_effective_odds,'pricingMode','SCORE_DRIVEN','probabilityA',v_probability);
-END $function$;
+END; $function$;
 
 CREATE OR REPLACE FUNCTION public.exchange_update_fair_odds(
   p_market_id text,p_probability_a numeric,p_fair_odds_a numeric,p_fair_odds_b numeric,
@@ -212,7 +212,7 @@ BEGIN
     jsonb_build_object('probabilityA',p_probability_a,'fairOddsA',p_fair_odds_a,'fairOddsB',p_fair_odds_b,
       'updatedAt',p_updated_at),v_now);
   RETURN to_jsonb(v_market);
-END $function$;
+END; $function$;
 
 REVOKE ALL ON FUNCTION public.cricket_set_score_driven_market_priced(TEXT,TEXT,NUMERIC,NUMERIC,NUMERIC,NUMERIC,BOOLEAN,TEXT,INTEGER,JSONB,JSONB,JSONB)
   FROM PUBLIC,anon,authenticated;
