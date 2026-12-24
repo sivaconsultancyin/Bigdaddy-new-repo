@@ -612,9 +612,10 @@ export async function syncCricketScheduledMatchesNearStart(): Promise<{ due: num
 }
 
 /**
- * Poll final results for provider matches that still have OPEN player bets.
- * This deliberately reads canonical match metadata + bet references only;
- * provider score payloads remain transient and are never fanned out or persisted.
+ * Poll final results for active provider LIVE matches and matches that still have
+ * OPEN player bets. Fresh live snapshots from the main 3-second poller are reused;
+ * the fallback score request runs only after the live snapshot becomes stale.
+ * Provider score payloads remain transient and are never persisted as live scores.
  */
 const openBetProviderMatchCursor = new OpenBetMatchCursor(1000);
 // Keep an explicit final provider result in memory so a completed match is not
@@ -669,6 +670,9 @@ export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches
     `cricket_matches?select=id,external_match_id,source_name,status,team_a,team_b,format,tournament,venue,match_date&id=in.(${idFilter})&source_name=eq.blacff07%2Fcricket-api&limit=40`);
   let checked = 0, completed = 0, failures = 0;
   const pending = [...(matches || [])];
+  const recentSnapshots = await getCricketLiveScoreSnapshot().catch(() => []);
+  const recentSnapshotById = new Map((recentSnapshots || []).map((snapshot:any) =>
+    [String(snapshot.matchId || ''), snapshot]));
   const worker = async () => {
     while (pending.length) {
       const match = pending.shift();
@@ -686,6 +690,15 @@ export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches
             matchId: id, reason: error?.message || String(error),
           });
         }
+        continue;
+      }
+      const recent = recentSnapshotById.get(id) as any;
+      const recentStatus = String(recent?.status || '').toUpperCase();
+      const recentAt = Date.parse(String(recent?.updatedAt || ''));
+      if (['LIVE', 'INNINGS_BREAK'].includes(recentStatus)
+        && Number.isFinite(recentAt) && Date.now() - recentAt >= 0 && Date.now() - recentAt < 90_000) {
+        // The 3-second live poll already fetched this score. Avoid a duplicate
+        // upstream request; retry only if the live feed stops refreshing it.
         continue;
       }
       try {
