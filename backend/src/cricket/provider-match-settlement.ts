@@ -19,20 +19,16 @@ function text(...values: unknown[]): string {
   return '';
 }
 
-function teamKey(value: unknown): string {
+function compact(value: unknown): string {
   return String(value ?? '').toLocaleLowerCase('en').replace(/[^a-z0-9]/g, '');
 }
 
 function matchTeam(value: unknown, teamA: string, teamB: string): 'A' | 'B' | null {
-  const key = teamKey(value);
+  const key = compact(value);
   if (!key) return null;
-  if (key === teamKey(teamA)) return 'A';
-  if (key === teamKey(teamB)) return 'B';
+  if (key === compact(teamA)) return 'A';
+  if (key === compact(teamB)) return 'B';
   return null;
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /**
@@ -45,7 +41,7 @@ export function resolveProviderMatchSettlement(row: Row): ProviderMatchSettlemen
 
   const teamA = text(row?.team_a, row?.teamA);
   const teamB = text(row?.team_b, row?.teamB);
-  if (!teamA || !teamB || teamKey(teamA) === teamKey(teamB)) return null;
+  if (!teamA || !teamB || compact(teamA) === compact(teamB)) return null;
 
   const score = unwrap(row?.raw_payload?.score);
   const fixture = row?.raw_payload?.fixture || {};
@@ -54,6 +50,8 @@ export function resolveProviderMatchSettlement(row: Row): ProviderMatchSettlemen
     score?.result, score?.match_result, score?.result_text, score?.status,
     fixture?.result, fixture?.status,
   );
+  const evidence = [resultText, text(row?.provider_result), text(row?.winner_team)].filter(Boolean).join(' | ');
+  const evidenceKey = compact(evidence);
 
   const explicitWinner = [
     score?.winner, score?.winning_team, score?.winningTeam, score?.winner_team,
@@ -72,20 +70,21 @@ export function resolveProviderMatchSettlement(row: Row): ProviderMatchSettlemen
     };
   }
 
-  const evidence = [resultText, text(row?.provider_result), text(row?.winner_team)].filter(Boolean).join(' | ');
-  if (/\\b(no\\s+result|abandoned|cancelled|canceled|washed\\s+out)\\b/i.test(evidence) || status === 'CANCELLED') {
-    return { kind: 'VOID', reason: /abandon/i.test(evidence) ? 'ABANDONED' : 'NO_RESULT', providerResult: evidence || status };
+  if (evidenceKey.includes('noresult') || evidenceKey.includes('abandoned')
+    || evidenceKey.includes('cancelled') || evidenceKey.includes('canceled')
+    || evidenceKey.includes('washedout') || status === 'CANCELLED') {
+    return { kind: 'VOID', reason: evidenceKey.includes('abandoned') ? 'ABANDONED' : 'NO_RESULT', providerResult: evidence || status };
   }
-  if (/\\b(tied|match\\s+tie|tie)\\b/i.test(evidence)) {
+  if (evidenceKey.includes('tied') || evidenceKey.includes('matchtie') || evidenceKey.includes('matchtied')) {
     return { kind: 'VOID', reason: 'TIED', providerResult: evidence };
   }
-  if (/\\b(drawn|match\\s+draw|draw)\\b/i.test(evidence)) {
+  if (evidenceKey.includes('drawn') || evidenceKey.includes('matchdraw') || evidenceKey.includes('matchdrawn')) {
     return { kind: 'VOID', reason: 'DRAWN', providerResult: evidence };
   }
 
   for (const [team, selection] of [[teamA, 'A'], [teamB, 'B']] as const) {
-    const wonPattern = new RegExp('(?:^|\\b)' + escapeRegExp(team) + '\\s+(?:won|wins|win)\\b', 'i');
-    if (wonPattern.test(evidence)) {
+    const key = compact(team);
+    if (key && (evidenceKey.includes(key + 'won') || evidenceKey.includes(key + 'wins') || evidenceKey.includes(key + 'win'))) {
       return { kind: 'WINNER', selection, winner: team, providerResult: evidence };
     }
   }
