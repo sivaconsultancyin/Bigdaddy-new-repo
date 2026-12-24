@@ -1,11 +1,9 @@
 -- Cricket scores are transient (memory/Redis + live Provider API); only bets and settlement records persist.
 -- Keep match/fixture identity and market metadata for bet references, but remove score payloads.
 
--- Remove legacy archive triggers before clearing canonical match score columns.
 DROP TRIGGER IF EXISTS trg_cricket_archive_live_delivery ON public.cricket_deliveries;
 DROP TRIGGER IF EXISTS trg_cricket_archive_live_match ON public.cricket_matches;
 
--- Clear provider snapshots, manual ball-by-ball records, and historical score archives.
 DELETE FROM public.cricket_provider_live_score_snapshots;
 DELETE FROM public.cricket_provider_live_scores;
 DELETE FROM public.cricket_deliveries;
@@ -13,35 +11,20 @@ DELETE FROM public.cricket_data_score_snapshots;
 DELETE FROM public.cricket_data_deliveries;
 DELETE FROM public.cricket_data_player_match_stats;
 DELETE FROM public.cricket_data_innings;
-UPDATE public.cricket_data_matches
-   SET winner = NULL, result = NULL, raw_payload = NULL;
-UPDATE public.cricket_data_import_records SET raw_payload = NULL;
+UPDATE public.cricket_data_matches SET winner=NULL,result=NULL,raw_payload=NULL;
+UPDATE public.cricket_data_import_records SET raw_payload=NULL;
 
-UPDATE public.cricket_matches SET
-  current_innings = 1,
-  runs = 0,
-  wickets = 0,
-  legal_balls = 0,
-  extras = 0,
-  target = NULL,
-  batting_team = NULL,
-  bowling_team = NULL,
-  innings_scores = '[]'::jsonb,
-  result = NULL,
-  striker = NULL,
-  non_striker = NULL,
-  current_bowler = NULL;
+UPDATE public.cricket_matches SET current_innings=1,runs=0,wickets=0,legal_balls=0,extras=0,
+  target=NULL,batting_team=NULL,bowling_team=NULL,innings_scores='[]'::jsonb,result=NULL,
+  striker=NULL,non_striker=NULL,current_bowler=NULL;
 
-UPDATE public.cricket_market_pricing SET score_snapshot = NULL WHERE score_snapshot IS NOT NULL;
-UPDATE public.cricket_market_pricing_audit SET score_snapshot = NULL WHERE score_snapshot IS NOT NULL;
-UPDATE public.exchange_markets SET score_snapshot = NULL WHERE sport = 'CRICKET' AND score_snapshot IS NOT NULL;
-UPDATE public.exchange_events SET payload = payload - 'scoreSnapshot'
- WHERE payload ? 'scoreSnapshot';
-UPDATE public.exchange_audit_logs SET details = details - 'scoreSnapshot'
- WHERE details ? 'scoreSnapshot';
+UPDATE public.cricket_market_pricing SET score_snapshot=NULL WHERE score_snapshot IS NOT NULL;
+UPDATE public.cricket_market_pricing_audit SET score_snapshot=NULL WHERE score_snapshot IS NOT NULL;
+UPDATE public.exchange_markets SET score_snapshot=NULL WHERE sport='CRICKET' AND score_snapshot IS NOT NULL;
+UPDATE public.exchange_events SET payload=payload-'scoreSnapshot' WHERE payload ? 'scoreSnapshot';
+UPDATE public.exchange_audit_logs SET details=details-'scoreSnapshot' WHERE details ? 'scoreSnapshot';
 
--- Prevent the historical importer from reintroducing stored scorecards and ball-by-ball data.
-CREATE OR REPLACE FUNCTION public.cricket_import_historical_match(p_batch_id UUID, p_payload JSONB)
+CREATE OR REPLACE FUNCTION public.cricket_import_historical_match(p_batch_id UUID,p_payload JSONB)
 RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $fn$
 BEGIN
   RAISE EXCEPTION 'CRICKET_SCORE_PERSISTENCE_DISABLED';
@@ -173,71 +156,32 @@ CREATE OR REPLACE FUNCTION public.cricket_set_score_driven_market_priced(
   p_back_odds_b NUMERIC,p_lay_odds_b NUMERIC,p_betting_open BOOLEAN,p_actor_id TEXT,
   p_margin_bps INTEGER,p_fair_odds JSONB,p_effective_odds JSONB,p_score_snapshot JSONB
 ) RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $function$
-DECLARE
-  result JSONB;
-  v_probability NUMERIC;
+DECLARE result JSONB; v_probability NUMERIC;
 BEGIN
-  IF p_market_type NOT IN ('MATCH_ODDS','BOOKMAKER') THEN
-    RAISE EXCEPTION 'INVALID_SCORE_DRIVEN_MARKET_TYPE';
-  END IF;
-  IF p_margin_bps NOT BETWEEN 0 AND 1000 THEN
-    RAISE EXCEPTION 'INVALID_MARKET_MARGIN_BPS';
-  END IF;
+  IF p_market_type NOT IN ('MATCH_ODDS','BOOKMAKER') THEN RAISE EXCEPTION 'INVALID_SCORE_DRIVEN_MARKET_TYPE'; END IF;
+  IF p_margin_bps NOT BETWEEN 0 AND 1000 THEN RAISE EXCEPTION 'INVALID_MARKET_MARGIN_BPS'; END IF;
   IF p_score_snapshot IS NULL THEN RAISE EXCEPTION 'SCORE_SNAPSHOT_REQUIRED'; END IF;
   v_probability:=NULLIF(p_score_snapshot->>'probabilityA','')::NUMERIC;
   IF v_probability IS NULL OR v_probability<=0 OR v_probability>=1 THEN
     RAISE EXCEPTION 'VALID_SCORE_DRIVEN_PROBABILITY_REQUIRED';
   END IF;
-
-  result:=public.cricket_set_manual_market(
-    p_match_id,p_market_type,p_back_odds_a,p_lay_odds_a,
-    p_back_odds_b,p_lay_odds_b,p_betting_open,p_actor_id
-  );
-
-  UPDATE public.cricket_betting_markets
-     SET odds_source='AUTO_MODEL',
-         probability_a=CASE WHEN p_market_type='MATCH_ODDS' THEN v_probability ELSE probability_a END,
-         updated_at=NOW()
-   WHERE match_id=p_match_id;
-
+  result:=public.cricket_set_manual_market(p_match_id,p_market_type,p_back_odds_a,p_lay_odds_a,
+    p_back_odds_b,p_lay_odds_b,p_betting_open,p_actor_id);
+  UPDATE public.cricket_betting_markets SET odds_source='AUTO_MODEL',
+    probability_a=CASE WHEN p_market_type='MATCH_ODDS' THEN v_probability ELSE probability_a END,
+    updated_at=NOW() WHERE match_id=p_match_id;
   INSERT INTO public.cricket_market_pricing(
     match_id,market_type,margin_bps,fair_odds,effective_odds,updated_by,updated_at,pricing_mode,score_snapshot
-  ) VALUES (
-    p_match_id,p_market_type,p_margin_bps,p_fair_odds,p_effective_odds,p_actor_id,NOW(),'SCORE_DRIVEN',NULL
-  )
-  ON CONFLICT(match_id,market_type) DO UPDATE SET
-    margin_bps=EXCLUDED.margin_bps,fair_odds=EXCLUDED.fair_odds,
-    effective_odds=EXCLUDED.effective_odds,updated_by=EXCLUDED.updated_by,
+  ) VALUES(p_match_id,p_market_type,p_margin_bps,p_fair_odds,p_effective_odds,p_actor_id,NOW(),'SCORE_DRIVEN',NULL)
+  ON CONFLICT(match_id,market_type) DO UPDATE SET margin_bps=EXCLUDED.margin_bps,
+    fair_odds=EXCLUDED.fair_odds,effective_odds=EXCLUDED.effective_odds,updated_by=EXCLUDED.updated_by,
     updated_at=NOW(),pricing_mode='SCORE_DRIVEN',score_snapshot=NULL;
-
   INSERT INTO public.cricket_market_pricing_audit(
     match_id,market_type,margin_bps,fair_odds,effective_odds,actor_id,score_snapshot
-  ) VALUES (
-    p_match_id,p_market_type,p_margin_bps,p_fair_odds,p_effective_odds,p_actor_id,NULL
-  );
-
-  RETURN COALESCE(result,'{}'::JSONB)||jsonb_build_object(
-    'marginBps',p_margin_bps,'effectiveOdds',p_effective_odds,'pricingMode','SCORE_DRIVEN',
-    'probabilityA',v_probability
-  );
+  ) VALUES(p_match_id,p_market_type,p_margin_bps,p_fair_odds,p_effective_odds,p_actor_id,NULL);
+  RETURN COALESCE(result,'{}'::JSONB)||jsonb_build_object('marginBps',p_margin_bps,
+    'effectiveOdds',p_effective_odds,'pricingMode','SCORE_DRIVEN','probabilityA',v_probability);
 END $function$;
-
- RAISE EXCEPTION 'EXCHANGE_MARKET_ALREADY_SETTLED'; END IF;
-  v_status:=upper(COALESCE(p_score_snapshot->>'status',v_market.event_status,'LIVE'));
-  IF v_market.last_score_at IS NOT NULL AND p_updated_at<v_market.last_score_at THEN
-    RETURN to_jsonb(v_market)||jsonb_build_object('staleUpdateIgnored',true);
-  END IF;
-  UPDATE public.exchange_markets SET fair_probability_a=p_probability_a,fair_odds_a=p_fair_odds_a,
-    fair_odds_b=p_fair_odds_b,score_snapshot=NULL,last_score_at=p_updated_at,event_status=v_status,
-    fair_odds_updated_at=v_now,
-    status=CASE WHEN enabled AND v_status='LIVE' AND status IN ('OPEN','SUSPENDED') THEN 'IN_PLAY' ELSE status END,
-    sequence=sequence+1,updated_at=v_now
-   WHERE id=p_market_id RETURNING * INTO v_market;
-  INSERT INTO public.exchange_events(market_id,sequence,event_type,payload,created_at)
-  VALUES(p_market_id,v_market.sequence,'FAIR_ODDS_UPDATED',
-    jsonb_build_object('probabilityA',p_probability_a,'fairOddsA',p_fair_odds_a,'fairOddsB',p_fair_odds_b,'updatedAt',p_updated_at),v_now);
-  RETURN to_jsonb(v_market);
-END $$;
 
 REVOKE ALL ON FUNCTION public.cricket_set_score_driven_market_priced(TEXT,TEXT,NUMERIC,NUMERIC,NUMERIC,NUMERIC,BOOLEAN,TEXT,INTEGER,JSONB,JSONB,JSONB)
   FROM PUBLIC,anon,authenticated;
@@ -275,7 +219,6 @@ BEGIN
       'updatedAt',p_updated_at),v_now);
   RETURN to_jsonb(v_market);
 END $function$;
-
 
 REVOKE ALL ON FUNCTION public.exchange_update_fair_odds(text,numeric,numeric,numeric,jsonb,timestamptz) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.exchange_update_fair_odds(text,numeric,numeric,numeric,jsonb,timestamptz) TO service_role;
