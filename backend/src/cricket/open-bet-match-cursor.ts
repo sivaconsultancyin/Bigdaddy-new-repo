@@ -1,4 +1,4 @@
-export interface OpenBetMatchReference { match_id?: unknown }
+export interface OpenBetMatchReference { match_id?: unknown; has_open_bets?: boolean }
 
 /**
  * Keyset pagination over OPEN bet references. Only match_id is needed because
@@ -40,6 +40,7 @@ export class OpenBetMatchCursor {
       for (const row of rows) {
         const id = String(row.match_id || '');
         if (!/^[A-Za-z0-9_-]{1,80}$/.test(id) || this.cycleSeen.has(id)) continue;
+        if (row.has_open_bets === false) continue;
         this.cycleSeen.add(id);
         this.pending.push(id);
       }
