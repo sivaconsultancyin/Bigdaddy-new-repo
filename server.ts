@@ -18,7 +18,7 @@ import { recordHealthFailure } from './backend/src/services/health-monitor.servi
 import { isExpectedValidationProbe, isLoginPath } from './backend/src/services/request-monitoring';
 import { postgresStore } from './backend/src/db/postgres';
 import { attachRealtimeWebSocketServer } from './backend/src/services/realtime-ws.service';
-import { cricketRouter, syncCricketPlayerWindowFixtures, syncCricketProviderLiveMatches, syncCricketScheduledMatchesNearStart, syncCricketOpenBetProviderResults } from './backend/src/cricket/cricket.routes';
+import { cricketRouter, syncCricketPlayerWindowFixtures, syncCricketProviderLiveMatches, syncCricketOpenBetProviderResults } from './backend/src/cricket/cricket.routes';
 import { exchangeRouter } from './backend/src/exchange/exchange.routes';
 import { footballRouter } from './backend/src/football/football.routes';
 import { blacff07CricketRouter } from './backend/src/cricket/blacff07-cricket.routes';
@@ -126,21 +126,29 @@ async function startServer() {
     void sync();
     let liveScoreSyncRunning = false;
     let scorePollCycle = 0;
+    const webhookPushMode = String(process.env.CRICKET_BLACFF07_WEBHOOK_MODE || '').toLowerCase() === 'true';
+    let liveScoreSyncTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleLiveScoreSync = (delayMs: number) => {
+      if (webhookPushMode) return;
+      if (liveScoreSyncTimer) clearTimeout(liveScoreSyncTimer);
+      liveScoreSyncTimer = setTimeout(() => void liveSync(), delayMs);
+      liveScoreSyncTimer.unref();
+    };
     const liveSync = async () => {
-      // Keep a single provider poll in flight. Slow upstream responses must not
-      // pile up overlapping jobs and make the displayed score even staler.
-      if (liveScoreSyncRunning) {
-        console.warn('[cricket-provider] live score sync skipped: previous poll still running');
-        return;
-      }
+      // One provider cycle at a time. Use a recursive timeout so the cadence
+      // follows the provider's live-match feed rather than polling blindly.
+      if (liveScoreSyncRunning) return;
       liveScoreSyncRunning = true;
       const startedAt = Date.now();
       const endpoint = cricketScoreEndpointForCycle(scorePollCycle);
+      let nextDelayMs = 60_000;
       try {
         const result = await syncBlacff07LiveScores(endpoint);
+        nextDelayMs = result.liveMatches > 0 ? 3_000 : 10 * 60 * 1000;
         console.log('[cricket-provider] live score sync complete', {
           endpoint,
           ...result,
+          nextPollInMs: nextDelayMs,
           durationMs: Date.now() - startedAt,
         });
       } catch (error) {
@@ -148,9 +156,9 @@ async function startServer() {
       } finally {
         scorePollCycle += 1;
         liveScoreSyncRunning = false;
+        scheduleLiveScoreSync(nextDelayMs);
       }
     };
-    const webhookPushMode = String(process.env.CRICKET_BLACFF07_WEBHOOK_MODE || '').toLowerCase() === 'true';
     if (!webhookPushMode) {
       void liveSync();
     } else {
@@ -169,23 +177,10 @@ async function startServer() {
       }
     };
     void publishPlayerMatches();
-    const fixtureSyncTimer = setInterval(() => void sync(), 5 * 60 * 1000);
-    const playerMatchPublishTimer = setInterval(() => void publishPlayerMatches(), 15_000);
-    let scheduledStartPollRunning = false;
-    const pollScheduledStarts = async () => {
-      if (scheduledStartPollRunning) return;
-      scheduledStartPollRunning = true;
-      try {
-        const result = await syncCricketScheduledMatchesNearStart();
-        if (result.due || result.failures) console.log('[cricket-provider] scheduled-start match poll', result);
-      } catch (error) {
-        console.warn('[cricket-provider] scheduled-start polling skipped:', error instanceof Error ? error.message : String(error));
-      } finally {
-        scheduledStartPollRunning = false;
-      }
-    };
-    void pollScheduledStarts();
-    const scheduledStartPollTimer = setInterval(() => void pollScheduledStarts(), 15_000);
+    // Fixture discovery is deliberately hourly; live status is detected by the
+    // adaptive live-feed poller above.
+    const fixtureSyncTimer = setInterval(() => void sync(), 60 * 60 * 1000);
+    const playerMatchPublishTimer = setInterval(() => void publishPlayerMatches(), 3_000);
     let openBetResultPollRunning = false;
     const pollOpenBetResults = async () => {
       if (openBetResultPollRunning) return;
@@ -202,11 +197,9 @@ async function startServer() {
       }
     };
     void pollOpenBetResults();
+    // This is a settlement-only final-result check for matches with OPEN bets;
+    // it does not refresh or broadcast live score snapshots.
     const openBetResultPollTimer = setInterval(() => void pollOpenBetResults(), 60_000);
-    // Alternate /matches/:id/live and /matches/:id/score every 3.5 seconds.
-    // Keep one cycle in flight; a slow provider response skips a tick rather
-    // than overlapping requests or reordering the endpoint sequence.
-    const liveScoreSyncTimer = webhookPushMode ? null : setInterval(() => void liveSync(), 3_500);
     let databaseReconcileRunning = false;
     const reconcileLiveScoreDatabase = async () => {
       if (databaseReconcileRunning) return;
@@ -240,9 +233,7 @@ async function startServer() {
     void reconcileLiveScoreDatabase();
     fixtureSyncTimer.unref();
     playerMatchPublishTimer.unref();
-    scheduledStartPollTimer.unref();
     openBetResultPollTimer.unref();
-    liveScoreSyncTimer?.unref();
     databaseReconcileTimer.unref();
   }
 
