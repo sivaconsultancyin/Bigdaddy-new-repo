@@ -14,12 +14,13 @@ import { getCricketLiveScoreSnapshot } from './cricket-live-score-cache';
 import { hasProviderLiveScoreEvidence, isScheduledFixtureDueForProviderPoll, isScheduledFixtureVisibleDuringStartGrace, scheduledFixtureStartAt } from './scheduled-match-poller';
 import { broadcastExchangeEvent } from '../services/realtime-ws.service';
 import { hasCricketMarketActivity } from './provider-match-reconciliation';
-import { buildPlayerMarketResponse, ensureProviderMarketCreated, persistProviderMatchMarket } from './provider-market-bootstrap';
+import { buildPlayerMarketResponse, persistProviderMatchMarket } from './provider-market-bootstrap';
 import { cricketFormatOversLimit, normalizeCricketFeedFormat } from './cricket-format';
 import { executeProviderWinnerMarketSettlements, resolveProviderMatchSettlement } from './provider-match-settlement';
 import { resolveSettlementActorId } from './settlement-actor';
 import { OpenBetMatchCursor } from './open-bet-match-cursor';
 import { ScoreDrivenOddsRefreshGate } from './score-driven-odds-refresh-gate';
+import { getProviderOrderBookQuotes } from './provider-order-book-cache';
 import { retryCachedProviderFinalResult } from './provider-final-result-cache';
 
 export const cricketRouter = Router();
@@ -288,7 +289,61 @@ function publicMatch(row: any, liveScore?: any) {
  * and Bookmaker without requiring an Admin to enter prices. Main Wallet funds
  * remain individual collateral; they are not synthetic shared order-book liquidity.
  */
-const scoreDrivenOddsRefreshGate = new ScoreDrivenOddsRefreshGate(10_000);
+type ProviderOddsMetadata = {
+  expiresAt: number;
+  exchangeId: string | null;
+  liquidityQuotes?: any[];
+  pricingRows: any[];
+  hasMarket: boolean;
+};
+const providerOddsMetadataCache = new Map<string, ProviderOddsMetadata>();
+const PROVIDER_ODDS_METADATA_TTL_MS = 60_000;
+const MAX_PROVIDER_ODDS_METADATA_CACHE_ENTRIES = 500;
+
+function pruneProviderOddsMetadataCache(now: number): void {
+  for (const [key, value] of providerOddsMetadataCache) {
+    if (value.expiresAt <= now) providerOddsMetadataCache.delete(key);
+  }
+  while (providerOddsMetadataCache.size >= MAX_PROVIDER_ODDS_METADATA_CACHE_ENTRIES) {
+    const oldestKey = providerOddsMetadataCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    providerOddsMetadataCache.delete(oldestKey);
+  }
+}
+
+async function getProviderOddsMetadata(matchId: string): Promise<ProviderOddsMetadata> {
+  const key = String(matchId);
+  const now = Date.now();
+  const cached = providerOddsMetadataCache.get(key);
+  if (cached && cached.expiresAt > now) {
+    // Refresh insertion order so frequently active matches remain resident.
+    providerOddsMetadataCache.delete(key);
+    providerOddsMetadataCache.set(key, cached);
+    return cached;
+  }
+
+  const encodedId = encodeURIComponent(key);
+  const [exchangeRows, pricingRows, marketRows] = await Promise.all([
+    supabaseRequest<any[]>('GET',
+      `exchange_markets?select=id&sport=eq.CRICKET&event_id=eq.${encodedId}&market_type=eq.MATCH_ODDS&limit=1`),
+    supabaseRequest<any[]>('GET',
+      `cricket_market_pricing?select=market_type,margin_bps,fair_odds&match_id=eq.${encodedId}&market_type=in.(MATCH_ODDS,BOOKMAKER)`),
+    supabaseRequest<any[]>('GET',
+      `cricket_betting_markets?select=*&match_id=eq.${encodedId}&limit=1`),
+  ]);
+  const exchangeId = exchangeRows?.[0]?.id ? String(exchangeRows[0].id) : null;
+  const metadata: ProviderOddsMetadata = {
+    expiresAt: now + PROVIDER_ODDS_METADATA_TTL_MS,
+    exchangeId,
+    pricingRows: pricingRows || [],
+    hasMarket: Boolean(marketRows?.length),
+  };
+  pruneProviderOddsMetadataCache(now);
+  providerOddsMetadataCache.set(key, metadata);
+  return metadata;
+}
+
+const scoreDrivenOddsRefreshGate = new ScoreDrivenOddsRefreshGate(60_000);
 
 async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-odds-engine'):Promise<boolean> {
   if(!match)return false;
@@ -339,15 +394,15 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
     });
   }
   const matchId=encodeURIComponent(String(match.id));
-  const liquidityExchangeRows=await supabaseRequest<any[]>('GET',
-    `exchange_markets?select=id&sport=eq.CRICKET&event_id=eq.${matchId}&market_type=eq.MATCH_ODDS&limit=1`);
-  const liquidityExchangeId=liquidityExchangeRows?.[0]?.id;
-  let liquidityProbability:number|null=null;
-  if(liquidityExchangeId){
-    const quotes=await supabaseRequest<any[]>('GET',
-      `exchange_orders?select=selection,odds,remaining_stake&market_id=eq.${encodeURIComponent(String(liquidityExchangeId))}&status=in.(OPEN,PARTIAL)&remaining_stake=gt.0&limit=1000`);
-    liquidityProbability=calculateLiquidityFairProbability(quotes||[],'A','B');
-  }
+  const oddsMetadata = await getProviderOddsMetadata(String(match.id));
+  // Order-book state is live betting data: never retain quotes in the 60s
+  // metadata cache, or newly placed orders could be priced from stale liquidity.
+  const liquidityQuotes = oddsMetadata.exchangeId
+    ? await getProviderOrderBookQuotes(oddsMetadata.exchangeId, () =>
+      supabaseRequest<any[]>('GET',
+        `exchange_orders?select=selection,odds,remaining_stake&market_id=eq.${encodeURIComponent(oddsMetadata.exchangeId!)}&status=in.(OPEN,PARTIAL)&remaining_stake=gt.0&limit=1000`))
+    : [];
+  const liquidityProbability = calculateLiquidityFairProbability(liquidityQuotes || [], 'A', 'B');
   const providerProbability=score?.raw_payload?.predictions?.win_probability??score?.winProbability;
   const providerWinProbability=parseProviderTeamAWinProbability(providerProbability,teamA,teamB);
   const scoreWinProbability=scoreSnapshotValid?calculateScoreDrivenWinProbability(snapshot):null;
@@ -358,16 +413,13 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
   const probabilityA=liquidityProbability??providerWinProbability??scoreWinProbability;
   if(probabilityA===null)return false;
   const generated=scoreDrivenFairOdds(probabilityA);
-  let [pricingRows,marketRows]=await Promise.all([
-    supabaseRequest<any[]>('GET',`cricket_market_pricing?select=market_type,margin_bps,fair_odds&match_id=eq.${matchId}&market_type=in.(MATCH_ODDS,BOOKMAKER)`),
-    supabaseRequest<any[]>('GET',`cricket_betting_markets?select=*&match_id=eq.${matchId}&limit=1`)
-  ]);
-  marketRows=await ensureProviderMarketCreated(
-    marketRows,
-    ()=>applyTwoWayMarketBootstrap(match,probabilityA,generated),
-    ()=>supabaseRequest<any[]>('GET',`cricket_betting_markets?select=*&match_id=eq.${matchId}&limit=1`),
-  );
-  const existingPricing=new Map((pricingRows||[]).map((row:any)=>[String(row.market_type).toUpperCase(),row]));
+  if (!oddsMetadata.hasMarket) {
+    // The bootstrap RPC is idempotent. Do not issue a follow-up SELECT merely
+    // to confirm a market row that the pricing RPC will create/update itself.
+    await applyTwoWayMarketBootstrap(match, probabilityA, generated);
+    oddsMetadata.hasMarket = true;
+  }
+  const existingPricing=new Map((oddsMetadata.pricingRows||[]).map((row:any)=>[String(row.market_type).toUpperCase(),row]));
   let updated=false;
   for(const marketType of ['MATCH_ODDS','BOOKMAKER']){
     const row:any=existingPricing.get(marketType);
@@ -388,16 +440,15 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
     updated=true;
   }
   try{
-    let exchangeRows=await supabaseRequest<any[]>('GET',
-      `exchange_markets?select=id&sport=eq.CRICKET&event_id=eq.${matchId}&market_type=eq.MATCH_ODDS&limit=1`);
-    let exchangeId=exchangeRows?.[0]?.id;
+    let exchangeId=oddsMetadata.exchangeId;
     if(!exchangeId){
       const created=await supabaseRequest<any[]>('POST','exchange_markets?select=*',{
         id:randomUUID(),sport:'CRICKET',event_id:String(match.id),market_type:'MATCH_ODDS',
         selection_a:'A',selection_b:'B',status:'SUSPENDED',enabled:true,event_status:'LIVE',
         max_order_stake:'10000000',max_market_liability:'50000000',updated_at:new Date().toISOString()
       },'return=representation');
-      exchangeId=created?.[0]?.id;
+      exchangeId=created?.[0]?.id ? String(created[0].id) : null;
+      oddsMetadata.exchangeId = exchangeId;
     }
     if(exchangeId){
       // Use the provider score timestamp, not the fixture metadata timestamp,
@@ -414,7 +465,10 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
         scoreSnapshot:snapshot,serverTime:Date.now()
       });
     }
-  }catch(error:any){console.error('Automatic exchange fair-odds update failed:',error?.message||String(error));}
+  }catch(error:any){
+    console.error('Automatic exchange fair-odds update failed; allowing provider-tick retry:',error?.message||String(error));
+    throw error;
+  }
   return updated;
 }
 
@@ -877,7 +931,13 @@ export async function syncCricketProviderLiveMatches(): Promise<void> {
       }
     }
     try { await refreshScoreDrivenMarketOdds({ ...match, status:'LIVE' }); }
-    catch(error:any) { console.warn('[cricket-odds] automatic repricing skipped', { matchId:match.id, reason:error?.message || String(error) }); }
+    catch(error:any) {
+      // The refresh gate records the attempt before pricing starts. If any
+      // metadata/order-book read or pricing write fails, clear that attempt so
+      // the next provider tick can retry immediately instead of waiting 60s.
+      scoreDrivenOddsRefreshGate.clear(String(match.id));
+      console.warn('[cricket-odds] automatic repricing skipped; retry enabled', { matchId:match.id, reason:error?.message || String(error) });
+    }
   }
 }
 
