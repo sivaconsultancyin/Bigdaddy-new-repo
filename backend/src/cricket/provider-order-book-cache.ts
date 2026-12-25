@@ -8,6 +8,7 @@ const TTL_MS = 3_000;
 const MAX_ENTRIES = 500;
 const cache = new Map<string, CacheEntry<any>>();
 const inFlight = new Map<string, Promise<any>>();
+const generations = new Map<string, number>();
 
 export async function getProviderOrderBookQuotes<T>(
   marketId: string,
@@ -24,9 +25,12 @@ export async function getProviderOrderBookQuotes<T>(
   const pending = inFlight.get(key);
   if (pending) return pending as Promise<T>;
 
+  const generation = generations.get(key) || 0;
   const request = load().then((value) => {
-    cache.delete(key);
-    cache.set(key, { value, expiresAt: Date.now() + TTL_MS });
+    if ((generations.get(key) || 0) === generation) {
+      cache.delete(key);
+      cache.set(key, { value, expiresAt: Date.now() + TTL_MS });
+    }
     while (cache.size > MAX_ENTRIES) {
       const oldest = cache.keys().next().value;
       if (oldest === undefined) break;
@@ -43,10 +47,11 @@ export async function getProviderOrderBookQuotes<T>(
 export function invalidateProviderOrderBookQuotes(marketId: string): void {
   const key = String(marketId);
   cache.delete(key);
-  // Do not cancel an in-flight read; its result is bounded by the 3s TTL.
+  generations.set(key, (generations.get(key) || 0) + 1);
 }
 
 export function clearProviderOrderBookQuotesForTests(): void {
   cache.clear();
   inFlight.clear();
+  generations.clear();
 }
