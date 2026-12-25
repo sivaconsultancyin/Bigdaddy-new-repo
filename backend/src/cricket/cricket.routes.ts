@@ -291,7 +291,7 @@ function publicMatch(row: any, liveScore?: any) {
 type ProviderOddsMetadata = {
   expiresAt: number;
   exchangeId: string | null;
-  liquidityQuotes: any[];
+  liquidityQuotes?: any[];
   pricingRows: any[];
   hasMarket: boolean;
 };
@@ -314,14 +314,9 @@ async function getProviderOddsMetadata(matchId: string): Promise<ProviderOddsMet
       `cricket_betting_markets?select=*&match_id=eq.${encodedId}&limit=1`),
   ]);
   const exchangeId = exchangeRows?.[0]?.id ? String(exchangeRows[0].id) : null;
-  const liquidityQuotes = exchangeId
-    ? await supabaseRequest<any[]>('GET',
-      `exchange_orders?select=selection,odds,remaining_stake&market_id=eq.${encodeURIComponent(exchangeId)}&status=in.(OPEN,PARTIAL)&remaining_stake=gt.0&limit=1000`)
-    : [];
   const metadata: ProviderOddsMetadata = {
     expiresAt: now + PROVIDER_ODDS_METADATA_TTL_MS,
     exchangeId,
-    liquidityQuotes: liquidityQuotes || [],
     pricingRows: pricingRows || [],
     hasMarket: Boolean(marketRows?.length),
   };
@@ -381,7 +376,13 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
   }
   const matchId=encodeURIComponent(String(match.id));
   const oddsMetadata = await getProviderOddsMetadata(String(match.id));
-  const liquidityProbability = calculateLiquidityFairProbability(oddsMetadata.liquidityQuotes || [], 'A', 'B');
+  // Order-book state is live betting data: never retain quotes in the 60s
+  // metadata cache, or newly placed orders could be priced from stale liquidity.
+  const liquidityQuotes = oddsMetadata.exchangeId
+    ? await supabaseRequest<any[]>('GET',
+      `exchange_orders?select=selection,odds,remaining_stake&market_id=eq.${encodeURIComponent(oddsMetadata.exchangeId)}&status=in.(OPEN,PARTIAL)&remaining_stake=gt.0&limit=1000`)
+    : [];
+  const liquidityProbability = calculateLiquidityFairProbability(liquidityQuotes || [], 'A', 'B');
   const providerProbability=score?.raw_payload?.predictions?.win_probability??score?.winProbability;
   const providerWinProbability=parseProviderTeamAWinProbability(providerProbability,teamA,teamB);
   const scoreWinProbability=scoreSnapshotValid?calculateScoreDrivenWinProbability(snapshot):null;
