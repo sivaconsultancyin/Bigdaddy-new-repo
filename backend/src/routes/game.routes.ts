@@ -87,6 +87,13 @@ gameRouter.get(
     const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 200) : 100;
     try {
       const entries = await postgresStore.fetchPlayerGameHistory(req.user!.id, game.id, gameCode, limit);
+      if (gameCode === 'aviator' && entries.length === 0) {
+        console.warn('[game-history] Empty Aviator history response', {
+          username: req.user!.username,
+          userIdSuffix: req.user!.id.slice(-8),
+          transport: postgresStore.getTransportMode(),
+        });
+      }
       return res.json({ gameCode, entries });
     } catch (err: any) {
       console.error('[game-history] Failed to load player history:', err);
