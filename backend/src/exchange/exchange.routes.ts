@@ -4,6 +4,7 @@ import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middlewar
 import { UserRole } from '../../../shared/src/types';
 import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 import { broadcastExchangeEvent } from '../services/realtime-ws.service';
+import { invalidateProviderOrderBookQuotes } from '../cricket/provider-order-book-cache';
 
 export const exchangeRouter = Router();
 
@@ -253,6 +254,7 @@ exchangeRouter.post('/markets/:marketId/orders', authenticateJWT, requireRole(Us
       return res.status(409).json({error:result.error});
     }
     if (!result?.order?.id) return res.status(502).json({ error: 'EXCHANGE_ORDER_PERSISTENCE_FAILED' });
+    if (!result.duplicate) invalidateProviderOrderBookQuotes(String(req.params.marketId));
     if (!result.duplicate) broadcastExchangeEvent(String(req.params.marketId), {
       type: 'exchange:update', event: 'ORDER_UPDATED', sequence: result.marketSequence,
       order: { id: result.order.id, selection, side, odds, remainingStake: result.order.remaining_stake },
@@ -274,6 +276,7 @@ exchangeRouter.delete('/orders/:orderId', authenticateJWT, requireRole(UserRole.
     const result = await supabaseRequest<any>('POST', 'rpc/exchange_cancel_order', {
       p_order_id: String(req.params.orderId), p_actor_user_id: req.user!.id, p_idempotency_key: idempotencyKey,
     });
+    if (!result?.duplicate) invalidateProviderOrderBookQuotes(String(result.order.market_id));
     if (!result?.duplicate) broadcastExchangeEvent(String(result.order.market_id), {
       type: 'exchange:update', event: 'ORDER_CANCELLED', sequence: result.marketSequence,
       orderId: result.order.id, serverTime: Date.now(),
