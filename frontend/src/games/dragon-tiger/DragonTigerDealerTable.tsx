@@ -512,6 +512,15 @@ export const DragonTigerDealerTable: React.FC<DragonTigerDealerTableProps> = ({
             }}
           />
 
+          {/* Premium transparent PNG artwork: Dragon and Tiger watermark */}
+          <img
+            src="/images/dragon-tiger-table.png"
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            className="pointer-events-none absolute inset-0 z-0 h-full w-full object-fill opacity-[0.34]"
+          />
+
           {/* Inlaid Gold Casino Table Trim */}
           <div className="absolute inset-2.5 rounded-t-[70px] rounded-b-[16px] border border-amber-300/25 pointer-events-none" />
 
