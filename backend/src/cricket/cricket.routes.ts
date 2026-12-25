@@ -297,12 +297,29 @@ type ProviderOddsMetadata = {
 };
 const providerOddsMetadataCache = new Map<string, ProviderOddsMetadata>();
 const PROVIDER_ODDS_METADATA_TTL_MS = 60_000;
+const MAX_PROVIDER_ODDS_METADATA_CACHE_ENTRIES = 500;
+
+function pruneProviderOddsMetadataCache(now: number): void {
+  for (const [key, value] of providerOddsMetadataCache) {
+    if (value.expiresAt <= now) providerOddsMetadataCache.delete(key);
+  }
+  while (providerOddsMetadataCache.size >= MAX_PROVIDER_ODDS_METADATA_CACHE_ENTRIES) {
+    const oldestKey = providerOddsMetadataCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    providerOddsMetadataCache.delete(oldestKey);
+  }
+}
 
 async function getProviderOddsMetadata(matchId: string): Promise<ProviderOddsMetadata> {
   const key = String(matchId);
   const now = Date.now();
   const cached = providerOddsMetadataCache.get(key);
-  if (cached && cached.expiresAt > now) return cached;
+  if (cached && cached.expiresAt > now) {
+    // Refresh insertion order so frequently active matches remain resident.
+    providerOddsMetadataCache.delete(key);
+    providerOddsMetadataCache.set(key, cached);
+    return cached;
+  }
 
   const encodedId = encodeURIComponent(key);
   const [exchangeRows, pricingRows, marketRows] = await Promise.all([
@@ -320,6 +337,7 @@ async function getProviderOddsMetadata(matchId: string): Promise<ProviderOddsMet
     pricingRows: pricingRows || [],
     hasMarket: Boolean(marketRows?.length),
   };
+  pruneProviderOddsMetadataCache(now);
   providerOddsMetadataCache.set(key, metadata);
   return metadata;
 }
