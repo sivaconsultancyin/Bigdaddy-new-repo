@@ -17,7 +17,7 @@ export function getBlacff07Config(env: NodeJS.ProcessEnv = process.env): Blacff0
   if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(parsed.hostname))) {
     return { enabled: false, baseUrl: '' };
   }
-  return { enabled, baseUrl: parsed.toString().replace(/\/+$/, '') };
+  return { enabled, baseUrl: parsed.toString().replace(/\\/+$/, '') };
 }
 
 export async function requestBlacff07(
@@ -32,7 +32,8 @@ export async function requestBlacff07(
   }
   const path = endpoint === 'live-matches' ? '/live-matches' : endpoint === 'upcoming-matches' ? '/upcoming-matches' : endpoint === 'match/live' ? `/matches/${encodeURIComponent(matchId!)}/live` : endpoint === 'match/score' ? `/matches/${encodeURIComponent(matchId!)}/score` : endpoint === 'match/result' ? `/matches/${encodeURIComponent(matchId!)}/result` : endpoint === 'score' ? '/score' : '/score/live';
   const url = new URL(path, config.baseUrl);
-  if (matchId && !['match/live', 'match/score'].includes(endpoint)) url.searchParams.set('id', matchId);
+  // These per-match endpoints encode the match ID in the path, not the query string.
+  if (matchId && !['match/live', 'match/score', 'match/result'].includes(endpoint)) url.searchParams.set('id', matchId);
   for (const [key, value] of Object.entries(options.query || {})) url.searchParams.set(key, value);
   const fetchImpl = options.fetchImpl || fetch;
   // Render free instances and the scraper's single-flight cache can briefly return
