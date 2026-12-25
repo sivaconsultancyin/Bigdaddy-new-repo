@@ -908,7 +908,13 @@ export async function syncCricketProviderLiveMatches(): Promise<void> {
       }
     }
     try { await refreshScoreDrivenMarketOdds({ ...match, status:'LIVE' }); }
-    catch(error:any) { console.warn('[cricket-odds] automatic repricing skipped', { matchId:match.id, reason:error?.message || String(error) }); }
+    catch(error:any) {
+      // The refresh gate records the attempt before pricing starts. If any
+      // metadata/order-book read or pricing write fails, clear that attempt so
+      // the next provider tick can retry immediately instead of waiting 60s.
+      scoreDrivenOddsRefreshGate.clear(String(match.id));
+      console.warn('[cricket-odds] automatic repricing skipped; retry enabled', { matchId:match.id, reason:error?.message || String(error) });
+    }
   }
 }
 
