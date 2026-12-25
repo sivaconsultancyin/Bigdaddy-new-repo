@@ -445,7 +445,10 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
         scoreSnapshot:snapshot,serverTime:Date.now()
       });
     }
-  }catch(error:any){console.error('Automatic exchange fair-odds update failed:',error?.message||String(error));}
+  }catch(error:any){
+    console.error('Automatic exchange fair-odds update failed; allowing provider-tick retry:',error?.message||String(error));
+    throw error;
+  }
   return updated;
 }
 
