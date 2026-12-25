@@ -150,3 +150,18 @@ test('retries transient fixture-page 503 responses long enough for a concurrent 
   assert.equal(calls, 5);
   assert.deepEqual(data, { success: true, data: { matches: [] } });
 });
+
+test('requests final-result lookup independently of live scorecard access', async () => {
+  let requested = '';
+  const fakeFetch: typeof fetch = async (input) => {
+    requested = String(input);
+    return new Response(JSON.stringify({ success: true, data: { status: 'India won by 30 runs' } }), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    });
+  };
+  const data = await requestBlacff07('match/result', '151657', {
+    config: { enabled: true, baseUrl: 'https://example.test' }, fetchImpl: fakeFetch,
+  });
+  assert.equal(requested, 'https://example.test/matches/151657/result');
+  assert.deepEqual(data, { success: true, data: { status: 'India won by 30 runs' } });
+});

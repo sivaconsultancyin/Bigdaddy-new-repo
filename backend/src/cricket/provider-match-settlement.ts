@@ -48,9 +48,11 @@ export function resolveProviderMatchSettlement(row: Row): ProviderMatchSettlemen
   const nestedResult = score?.result && typeof score.result === 'object' ? score.result : {};
   const resultText = text(
     score?.result, score?.match_result, score?.result_text, score?.status,
-    fixture?.result, fixture?.status,
+    fixture?.result, fixture?.status, row?.provider_result, row?.status,
   );
-  const evidence = [resultText, text(row?.provider_result), text(row?.winner_team)].filter(Boolean).join(' | ');
+  // Some provider adapters promote the Cricbuzz result sentence directly to
+  // the normalized top-level status and omit raw_payload.score.status.
+  const evidence = [resultText, text(row?.winner_team)].filter(Boolean).join(' | ');
   const evidenceKey = compact(evidence);
 
   // Cancellation/tie/no-result states take precedence over any stale winner field.

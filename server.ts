@@ -197,8 +197,8 @@ async function startServer() {
       }
     };
     void pollOpenBetResults();
-    // This is a settlement-only final-result check for matches with OPEN bets;
-    // it does not refresh or broadcast live score snapshots.
+    // Check final results for active LIVE matches and matches with OPEN bets;
+    // this is not a score feed and does not refresh/broadcast live snapshots.
     const openBetResultPollTimer = setInterval(() => void pollOpenBetResults(), 60_000);
     let databaseReconcileRunning = false;
     const reconcileLiveScoreDatabase = async () => {

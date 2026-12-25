@@ -1,9 +1,9 @@
-export interface OpenBetMatchReference { match_id?: unknown; has_open_bets?: boolean }
+export interface OpenBetMatchReference { match_id?: unknown; has_open_bets?: boolean; is_live?: boolean }
 
 /**
- * Keyset pagination over OPEN bet references. Only match_id is needed because
- * each match is polled once; advancing past duplicate bet rows for that match
- * is safe. Unlike OFFSET, status changes cannot shift later rows backwards.
+ * Keyset pagination over active provider matches and OPEN-bet references.
+ * Only match_id is needed because each match is polled once; advancing past
+ * duplicate bet rows is safe. Unlike OFFSET, status changes cannot shift rows.
  */
 export class OpenBetMatchCursor {
   private afterMatchId: string | null = null;
@@ -40,7 +40,7 @@ export class OpenBetMatchCursor {
       for (const row of rows) {
         const id = String(row.match_id || '');
         if (!/^[A-Za-z0-9_-]{1,80}$/.test(id) || this.cycleSeen.has(id)) continue;
-        if (row.has_open_bets === false) continue;
+        if (row.has_open_bets === false && row.is_live !== true) continue;
         this.cycleSeen.add(id);
         this.pending.push(id);
       }

@@ -10,13 +10,15 @@ export type ProviderScoreStatusRow = {
 
 export type ProviderMatchStatus = 'LIVE' | 'COMPLETED' | 'CANCELLED' | 'SCHEDULED' | 'UNKNOWN';
 
-const ACTIVE_STATUSES = new Set(['LIVE', 'IN_PROGRESS', 'INNINGS_BREAK']);
+const ACTIVE_STATUSES = new Set(['LIVE', 'IN_PROGRESS', 'INNINGS_BREAK', 'TOSS', 'TOSS_DONE', 'TOSS_RESULT']);
 const TERMINAL_STATUSES = new Set(['COMPLETED', 'COMPLETE', 'FINISHED', 'RESULT', 'RESULTS', 'CANCELLED', 'CANCELED', 'ABANDONED', 'NO_RESULT', 'WASHED_OUT']);
 const SCHEDULED_STATUSES = new Set(['UPCOMING', 'UPCOMING_MATCH', 'PREVIEW', 'SCHEDULED', 'NOT_STARTED', 'FIXTURE', 'TO_BE_PLAYED', 'YET_TO_START']);
 
 export function normalizeProviderMatchStatus(value: unknown): ProviderMatchStatus {
   const status = String(value || '').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '');
   if (!status) return 'UNKNOWN';
+  // Toss-result labels describe the toss, not the match winner or match completion.
+  if (['TOSS', 'TOSS_DONE', 'TOSS_RESULT'].includes(status)) return 'LIVE';
   // Cricbuzz-style result strings are often returned in the status field,
   // e.g. "Karnataka won by 6 wkts" rather than the literal "Complete".
   if (/(?:^|_)WON_BY(?:_|$)/.test(status) || /(?:^|_)MATCH_(?:TIED|DRAWN)(?:_|$)/.test(status)) return 'COMPLETED';
@@ -24,7 +26,7 @@ export function normalizeProviderMatchStatus(value: unknown): ProviderMatchStatu
     return /CANCEL|ABANDON|NO_RESULT|WASHED_OUT/.test(status) ? 'CANCELLED'
       : /COMPLETED|COMPLETE|FINISHED|RESULT/.test(status) ? 'COMPLETED' : 'UNKNOWN';
   }
-  if (ACTIVE_STATUSES.has(status) || /(?:^|_)(?:LIVE|IN_PROGRESS|INNINGS_BREAK|STUMPS|TEA|LUNCH)(?:_|$)/.test(status)) return 'LIVE';
+  if (ACTIVE_STATUSES.has(status) || /(?:^|_)(?:LIVE|IN_PROGRESS|INNINGS_BREAK|STUMPS|TEA|LUNCH|TOSS|TOSS_DONE|TOSS_RESULT)(?:_|$)/.test(status)) return 'LIVE';
   if (SCHEDULED_STATUSES.has(status) || /(?:^|_)(?:UPCOMING|PREVIEW|SCHEDULED|NOT_STARTED|FIXTURE|YET_TO_START|TO_BE_PLAYED)(?:_|$)/.test(status)) return 'SCHEDULED';
   return 'UNKNOWN';
 }

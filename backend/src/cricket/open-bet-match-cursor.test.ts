@@ -63,3 +63,14 @@ test('advances across provider matches without OPEN bets without spending the po
   assert.deepEqual(await cursor.take(fetchPage, 2), ['match-c', 'match-e']);
   assert.deepEqual(await cursor.take(fetchPage, 2), ['match-c', 'match-e']);
 });
+
+
+test('includes active live matches without OPEN bets for terminal result capture', async () => {
+  const rows = [
+    { match_id: 'scheduled-no-bets', has_open_bets: false, is_live: false },
+    { match_id: 'live-no-bets', has_open_bets: false, is_live: true },
+    { match_id: 'open-scheduled', has_open_bets: true, is_live: false },
+  ];
+  const cursor = new OpenBetMatchCursor(5);
+  assert.deepEqual(await cursor.take(async () => rows, 5), ['live-no-bets', 'open-scheduled']);
+});

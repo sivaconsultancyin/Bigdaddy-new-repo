@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cricketScoreEndpointForCycle, fanOutCricketLiveScores, hasProviderScoreEvidence, isProviderScorePersistenceStatus, isSuccessfulProviderScorePayload, mergeProviderScorecardDetails, normalizeBlacff07LiveScore, normalizePlayerMatchInnings, providerCanonicalMatchMetadata, shouldRequestProviderSync } from './blacff07-live-score-sync';
+import { resolveProviderMatchSettlement } from './provider-match-settlement';
 
 test('normalizes an available live score without changing team identity', () => {
   const result = normalizeBlacff07LiveScore({
@@ -460,4 +461,30 @@ test('canonical metadata resolves known domestic competition formats', () => {
   assert.deepEqual(providerCanonicalMatchMetadata({
     team_a: 'Haryana', team_b: 'Punjab', format: 'League-Domestic', tournament: 'Vijay Hazare Trophy',
   }), { team_a: 'Haryana', team_b: 'Punjab', format: 'ODI', overs_limit: 50 });
+});
+
+test('normalizes the dedicated post-live final-result API response for durable final-result persistence', () => {
+  const row = normalizeBlacff07LiveScore({
+    id: '151657', status: 'LIVE', teams: ['India', 'Sri Lanka'], match_format: 'T20I',
+  }, { success: true, code: 200, data: {
+    match_id: 151657,
+    title: 'India vs Sri Lanka',
+    teams: ['India', 'Sri Lanka'],
+    status: 'India won by 30 runs',
+    result: 'India won by 30 runs',
+    current_innings: 2,
+    innings: [
+      { innings_number: 1, batting_team: 'India', runs: 191, wickets: 8, overs: '20.0', extras: 7 },
+      { innings_number: 2, batting_team: 'Sri Lanka', runs: 161, wickets: 7, overs: '20.0', extras: 5 },
+    ],
+    final_result_only: true,
+  } });
+  assert.ok(row);
+  assert.equal(row.status, 'COMPLETED');
+  assert.equal(row.innings_scores.length, 2);
+  assert.equal(row.innings_scores[0].runs, 191);
+  assert.equal(row.innings_scores[1].runs, 161);
+  assert.deepEqual(resolveProviderMatchSettlement(row), {
+    kind: 'WINNER', selection: 'A', winner: 'India', providerResult: 'India won by 30 runs',
+  });
 });
