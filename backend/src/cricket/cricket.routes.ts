@@ -20,6 +20,7 @@ import { executeProviderWinnerMarketSettlements, resolveProviderMatchSettlement 
 import { resolveSettlementActorId } from './settlement-actor';
 import { OpenBetMatchCursor } from './open-bet-match-cursor';
 import { ScoreDrivenOddsRefreshGate } from './score-driven-odds-refresh-gate';
+import { getProviderOrderBookQuotes } from './provider-order-book-cache';
 import { retryCachedProviderFinalResult } from './provider-final-result-cache';
 
 export const cricketRouter = Router();
@@ -397,8 +398,9 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
   // Order-book state is live betting data: never retain quotes in the 60s
   // metadata cache, or newly placed orders could be priced from stale liquidity.
   const liquidityQuotes = oddsMetadata.exchangeId
-    ? await supabaseRequest<any[]>('GET',
-      `exchange_orders?select=selection,odds,remaining_stake&market_id=eq.${encodeURIComponent(oddsMetadata.exchangeId)}&status=in.(OPEN,PARTIAL)&remaining_stake=gt.0&limit=1000`)
+    ? await getProviderOrderBookQuotes(oddsMetadata.exchangeId, () =>
+      supabaseRequest<any[]>('GET',
+        `exchange_orders?select=selection,odds,remaining_stake&market_id=eq.${encodeURIComponent(oddsMetadata.exchangeId!)}&status=in.(OPEN,PARTIAL)&remaining_stake=gt.0&limit=1000`))
     : [];
   const liquidityProbability = calculateLiquidityFairProbability(liquidityQuotes || [], 'A', 'B');
   const providerProbability=score?.raw_payload?.predictions?.win_probability??score?.winProbability;
