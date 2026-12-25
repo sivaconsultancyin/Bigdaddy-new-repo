@@ -17,7 +17,7 @@ export function getBlacff07Config(env: NodeJS.ProcessEnv = process.env): Blacff0
   if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(parsed.hostname))) {
     return { enabled: false, baseUrl: '' };
   }
-  return { enabled, baseUrl: parsed.toString().replace(/\\/+$/, '') };
+  return { enabled, baseUrl: parsed.toString().replace(/\/+$/, '') };
 }
 
 export async function requestBlacff07(
