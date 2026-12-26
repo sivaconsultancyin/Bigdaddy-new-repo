@@ -5,6 +5,7 @@ import { UserRole } from '../../../shared/src/types';
 import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 import { broadcastExchangeEvent } from '../services/realtime-ws.service';
 import { invalidateProviderOrderBookQuotes } from '../cricket/provider-order-book-cache';
+import { getProviderMarketOdds } from '../cricket/provider-market-odds-cache';
 
 export const exchangeRouter = Router();
 
@@ -99,10 +100,22 @@ exchangeRouter.get('/markets', authenticateJWT, async (req, res) => {
     }
     if (eventId) filters.push('event_id=eq.' + encodeURIComponent(eventId));
     const markets = await supabaseRequest<any[]>('GET', 'exchange_markets?' + filters.join('&'));
-    return res.json({ markets: (markets || []).map((m:any)=>({...m,
-      max_order_stake:fromPaise(toPaise(String(m.max_order_stake))),
-      max_market_liability:fromPaise(toPaise(String(m.max_market_liability))),
-    })) });
+    return res.json({ markets: (markets || []).map((m:any)=>{
+      const providerOdds=m.sport==='CRICKET'
+        ?getProviderMarketOdds(String(m.event_id),'MATCH_ODDS'):null;
+      return {...m,
+        max_order_stake:fromPaise(toPaise(String(m.max_order_stake))),
+        max_market_liability:fromPaise(toPaise(String(m.max_market_liability))),
+        ...(providerOdds?{
+          fair_probability_a:providerOdds.probabilityA,
+          fair_odds_a:providerOdds.effectiveOdds.backA,
+          fair_odds_b:providerOdds.effectiveOdds.backB,
+          fair_odds_updated_at:providerOdds.updatedAt,
+          pricing_source:providerOdds.source,
+          effective_odds:providerOdds.effectiveOdds,
+        }:{})
+      };
+    }) });
   } catch (error: any) {
     const mapped = publicError(error, 'EXCHANGE_MARKETS_UNAVAILABLE');
     return res.status(mapped.status).json(mapped.body);
@@ -157,6 +170,17 @@ exchangeRouter.get('/markets/:marketId/book', authenticateJWT, async (req, res) 
     ]);
     const market = marketRows?.[0];
     if (!market) return res.status(404).json({ error: 'EXCHANGE_MARKET_NOT_FOUND' });
+    const providerOdds=market.sport==='CRICKET'
+      ?getProviderMarketOdds(String(market.event_id),'MATCH_ODDS'):null;
+    const responseMarket=providerOdds?{
+      ...market,
+      fair_probability_a:providerOdds.probabilityA,
+      fair_odds_a:providerOdds.effectiveOdds.backA,
+      fair_odds_b:providerOdds.effectiveOdds.backB,
+      fair_odds_updated_at:providerOdds.updatedAt,
+      pricing_source:providerOdds.source,
+      effective_odds:providerOdds.effectiveOdds,
+    }:market;
     const selections = [market.selection_a, market.selection_b];
     const books = selections.map(selection => {
       const grouped = new Map<string, { odds: string; side: string; stakePaise: bigint; count: number }>();
@@ -178,7 +202,7 @@ exchangeRouter.get('/markets/:marketId/book', authenticateJWT, async (req, res) 
       return { selection, bestBack: lay[0] || null, bestLay: back[0] || null, back, lay };
     });
     const matchedVolume = (matches || []).reduce((sum: bigint, row: any) => sum + toPaise(String(row.stake)), 0n);
-    return res.json({ market, books, matchedVolume: fromPaise(matchedVolume), serverTime: new Date().toISOString() });
+    return res.json({ market:responseMarket, books, matchedVolume: fromPaise(matchedVolume), serverTime: new Date().toISOString() });
   } catch (error: any) {
     const mapped = publicError(error, 'EXCHANGE_ORDER_BOOK_UNAVAILABLE');
     return res.status(mapped.status).json(mapped.body);
