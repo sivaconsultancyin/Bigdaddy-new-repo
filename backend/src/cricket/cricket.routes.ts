@@ -537,6 +537,9 @@ cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, Us
       return startsAt === null || startsAt >= now - 6 * 60 * 60 * 1000;
     });
     visibleRows.sort((a:any,b:any) => {
+      const terminal = (row:any) => terminalStatuses.includes(effectivePlayerMatchStatus(
+        row, scoreByMatchId.get(String(row.id))));
+      if (terminal(a) !== terminal(b)) return terminal(a) ? 1 : -1;
       const left = new Date(`${a.match_date || '9999-12-31'}T${a.start_time || '23:59:59'}+05:30`).getTime();
       const right = new Date(`${b.match_date || '9999-12-31'}T${b.start_time || '23:59:59'}+05:30`).getTime();
       return left - right;
