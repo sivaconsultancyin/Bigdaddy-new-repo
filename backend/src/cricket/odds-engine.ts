@@ -142,6 +142,18 @@ export function calculateLiquidityFairProbability(
   return Number.isFinite(probability)&&probability>0&&probability<1?probability:null;
 }
 
+/** Keep both outcomes inside the exchange's supported odds range after margin. */
+export function normalizeWinProbabilityForOdds(probabilityA:number, marginBps=DEFAULT_MARKET_MARGIN_BPS):number {
+  validateMargin(marginBps);
+  if(!Number.isFinite(probabilityA)||probabilityA<=0||probabilityA>=1)throw new Error('INVALID_WIN_PROBABILITY');
+  const overround=1+marginBps/10_000;
+  // Leave a one-basis-point safety buffer so two-decimal rounding cannot
+  // push a heavily-favoured outcome below the minimum executable odds.
+  const maxProbability=1/(MIN_ODDS*overround)-0.0001;
+  const minProbability=1-maxProbability;
+  return Math.max(minProbability,Math.min(maxProbability,probabilityA));
+}
+
 export function scoreDrivenFairOdds(probabilityA:number):{backA:number;backB:number} {
   if(!Number.isFinite(probabilityA)||probabilityA<=0||probabilityA>=1)throw new Error('INVALID_WIN_PROBABILITY');
   return {

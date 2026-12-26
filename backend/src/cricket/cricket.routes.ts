@@ -6,7 +6,7 @@ import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 import { UserRole } from '../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../shared/src/constants';
 import { backendWalletService } from '../services/wallet.service';
-import { DEFAULT_MARKET_MARGIN_BPS, calculateLiquidityFairProbability, calculateScoreDrivenWinProbability, deriveCricketChaseTarget, normalizeCricketTeamName, parseProviderTeamAWinProbability, priceFancyMarket, priceStandardMarket, scoreDrivenFairOdds, validateCricketScoreSnapshot } from './odds-engine';
+import { DEFAULT_MARKET_MARGIN_BPS, calculateLiquidityFairProbability, calculateScoreDrivenWinProbability, deriveCricketChaseTarget, normalizeCricketTeamName, normalizeWinProbabilityForOdds, parseProviderTeamAWinProbability, priceFancyMarket, priceStandardMarket, scoreDrivenFairOdds, validateCricketScoreSnapshot } from './odds-engine';
 import { effectivePlayerCricketStatus, isCompletedByProviderInnings, resolveCricketExchangeMarketConfig } from './provider-live-status';
 import { requestBlacff07 } from './blacff07-cricket-provider';
 import { fanOutCricketLiveScores, mergeProviderScorecardDetails, normalizeBlacff07LiveScore } from './blacff07-live-score-sync';
@@ -402,19 +402,23 @@ async function refreshScoreDrivenMarketOdds(match:any):Promise<boolean> {
   const scoreWinProbability=scoreSnapshotValid?calculateScoreDrivenWinProbability(snapshot):null;
   const pricingSource=liquidityProbability!==null?'LIQUIDITY'
     :providerWinProbability!==null?'PROVIDER_PROBABILITY':'SCORE_MODEL';
-  const probabilityA=liquidityProbability??providerWinProbability??scoreWinProbability;
-  if(probabilityA===null)return false;
-  const generated=scoreDrivenFairOdds(probabilityA);
+  const rawProbabilityA=liquidityProbability??providerWinProbability??scoreWinProbability;
+  if(rawProbabilityA===null)return false;
+  // Provider probabilities can be arbitrarily close to 0/1. The exchange
+  // rejects prices below 1.01, so normalize to the executable range before
+  // generating either market rather than dropping the entire repricing cycle.
   const updatedAt=new Date(scoreSyncedAt).toISOString();
   let updated=false;
   for(const marketType of ['MATCH_ODDS','BOOKMAKER'] as const){
     const previous=getProviderMarketOdds(String(match.id),marketType);
     const previousFair=previous?.fairOdds;
+    const marginBps=previous?.marginBps??DEFAULT_MARKET_MARGIN_BPS;
+    const probabilityA=normalizeWinProbabilityForOdds(rawProbabilityA,marginBps);
+    const generated=scoreDrivenFairOdds(probabilityA);
     const spreadA=Math.max(0,Number(previousFair?.layA??generated.backA+0.02)-Number(previousFair?.backA??generated.backA));
     const spreadB=Math.max(0,Number(previousFair?.layB??generated.backB+0.02)-Number(previousFair?.backB??generated.backB));
     const fairOdds={backA:generated.backA,layA:Math.min(1000,Math.round((generated.backA+spreadA)*100)/100),
       backB:generated.backB,layB:Math.min(1000,Math.round((generated.backB+spreadB)*100)/100)};
-    const marginBps=previous?.marginBps??DEFAULT_MARKET_MARGIN_BPS;
     const effective=priceStandardMarket(fairOdds,marginBps);
     setProviderMarketOdds({
       matchId:String(match.id),marketType,probabilityA,fairOdds,effectiveOdds:effective,
@@ -464,7 +468,7 @@ async function refreshScoreDrivenMarketOdds(match:any):Promise<boolean> {
     throw error;
   }
   console.info('[cricket-odds] backend odds cache refreshed', {
-    matchId:String(match.id),probabilityA,source:pricingSource,marketTypes:['MATCH_ODDS','BOOKMAKER'],
+    matchId:String(match.id),probabilityA:rawProbabilityA,source:pricingSource,marketTypes:['MATCH_ODDS','BOOKMAKER'],
     updatedAt
   });
   return updated;
