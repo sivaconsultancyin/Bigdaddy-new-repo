@@ -6,7 +6,7 @@ import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 import { UserRole } from '../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../shared/src/constants';
 import { backendWalletService } from '../services/wallet.service';
-import { DEFAULT_MARKET_MARGIN_BPS, calculateLiquidityFairProbability, calculateScoreDrivenWinProbability, deriveCricketChaseTarget, normalizeCricketTeamName, parseProviderTeamAWinProbability, priceFancyMarket, priceStandardMarket, scoreDrivenFairOdds, validateCricketScoreSnapshot } from './odds-engine';
+import { DEFAULT_MARKET_MARGIN_BPS, calculateLiquidityFairProbability, calculateScoreDrivenWinProbability, deriveCricketChaseTarget, normalizeCricketTeamName, normalizeWinProbabilityForOdds, parseProviderTeamAWinProbability, priceFancyMarket, priceStandardMarket, scoreDrivenFairOdds, validateCricketScoreSnapshot } from './odds-engine';
 import { effectivePlayerCricketStatus, isCompletedByProviderInnings, resolveCricketExchangeMarketConfig } from './provider-live-status';
 import { requestBlacff07 } from './blacff07-cricket-provider';
 import { fanOutCricketLiveScores, mergeProviderScorecardDetails, normalizeBlacff07LiveScore } from './blacff07-live-score-sync';
@@ -402,8 +402,13 @@ async function refreshScoreDrivenMarketOdds(match:any):Promise<boolean> {
   const scoreWinProbability=scoreSnapshotValid?calculateScoreDrivenWinProbability(snapshot):null;
   const pricingSource=liquidityProbability!==null?'LIQUIDITY'
     :providerWinProbability!==null?'PROVIDER_PROBABILITY':'SCORE_MODEL';
-  const probabilityA=liquidityProbability??providerWinProbability??scoreWinProbability;
-  if(probabilityA===null)return false;
+  const rawProbabilityA=liquidityProbability??providerWinProbability??scoreWinProbability;
+  if(rawProbabilityA===null)return false;
+  // Provider probabilities can be arbitrarily close to 0/1. The exchange
+  // rejects prices below 1.01, so normalize to the executable range before
+  // generating either market rather than dropping the entire repricing cycle.
+  const marginBpsForBounds=DEFAULT_MARKET_MARGIN_BPS;
+  const probabilityA=normalizeWinProbabilityForOdds(rawProbabilityA,marginBpsForBounds);
   const generated=scoreDrivenFairOdds(probabilityA);
   const updatedAt=new Date(scoreSyncedAt).toISOString();
   let updated=false;
