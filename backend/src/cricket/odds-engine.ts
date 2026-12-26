@@ -154,6 +154,31 @@ export function normalizeWinProbabilityForOdds(probabilityA:number, marginBps=DE
   return Math.max(minProbability,Math.min(maxProbability,probabilityA));
 }
 
+
+
+export type CricketOddsProbabilitySource = 'LIQUIDITY' | 'PROVIDER_PROBABILITY' | 'SCORE_MODEL' | 'OPENING_MARKET';
+
+/** Select only evidence-backed probabilities; seed a neutral opening price once when a live match has no prior quote. */
+export function selectCricketOddsProbability(input: {
+  liquidityProbability: number | null;
+  providerProbability: number | null;
+  scoreProbability: number | null;
+  hasExistingOdds: boolean;
+}): { probabilityA: number | null; source: CricketOddsProbabilitySource | null } {
+  const candidates: Array<[number | null, CricketOddsProbabilitySource]> = [
+    [input.liquidityProbability, 'LIQUIDITY'],
+    [input.providerProbability, 'PROVIDER_PROBABILITY'],
+    [input.scoreProbability, 'SCORE_MODEL'],
+  ];
+  for (const [probabilityA, source] of candidates) {
+    if (probabilityA !== null && Number.isFinite(probabilityA) && probabilityA > 0 && probabilityA < 1) {
+      return { probabilityA, source };
+    }
+  }
+  if (!input.hasExistingOdds) return { probabilityA: 0.5, source: 'OPENING_MARKET' };
+  return { probabilityA: null, source: null };
+}
+
 export function scoreDrivenFairOdds(probabilityA:number):{backA:number;backB:number} {
   if(!Number.isFinite(probabilityA)||probabilityA<=0||probabilityA>=1)throw new Error('INVALID_WIN_PROBABILITY');
   return {
