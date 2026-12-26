@@ -112,3 +112,33 @@ export function isCompletedByProviderInnings(
   const current = Number(currentInnings);
   return !Number.isFinite(current) || current <= inningsScores.length;
 }
+
+
+export type CricketExchangeMarketConfig = {
+  enabled: boolean;
+  status: 'SUSPENDED' | 'OPEN' | 'IN_PLAY';
+  liveScoreFresh: boolean;
+};
+
+/** Keep in-play exchange markets enabled only while the backend score cache is fresh. */
+export function resolveCricketExchangeMarketConfig(
+  bettingOpen: boolean,
+  matchStatus: unknown,
+  scoreUpdatedAt: unknown,
+  now = Date.now(),
+  freshnessMs = 20_000,
+): CricketExchangeMarketConfig {
+  const status = String(matchStatus || 'SCHEDULED').toUpperCase();
+  const isLive = status === 'LIVE' || status === 'INNINGS_BREAK';
+  const scoreAt = Date.parse(String(scoreUpdatedAt || ''));
+  const age = now - scoreAt;
+  const liveScoreFresh = Number.isFinite(scoreAt) && age >= -2 * 60 * 1000 && age <= freshnessMs;
+  const enabled = bettingOpen
+    && ['SCHEDULED', 'LIVE', 'INNINGS_BREAK'].includes(status)
+    && (!isLive || liveScoreFresh);
+  return {
+    enabled,
+    status: !enabled ? 'SUSPENDED' : isLive ? 'IN_PLAY' : 'OPEN',
+    liveScoreFresh,
+  };
+}
