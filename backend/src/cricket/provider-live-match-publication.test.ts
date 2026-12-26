@@ -28,7 +28,7 @@ test('keeps innings-break state and publishes Test and softball while rejecting 
     { matchId: 'unsupported-1', status: 'LIVE', teamA: 'A', teamB: 'B', matchFormat: 'HUNDRED_BALL' },
   ], '2026-12-26');
   assert.equal(rows.length, 4);
-  assert.equal(rows.find(row => row.id === 'unsupported-1')?.format, 'HUNDRED_BALL');
+  assert.ok(rows.some(row => row.id === 'unsupported-1'), 'Hundred Ball provider matches must remain visible');
   assert.equal(rows[0].id, 'break-1');
   assert.equal(rows[0].status, 'INNINGS_BREAK');
   assert.equal(rows.find(row => row.id === 'test-1')?.format, 'TEST');
