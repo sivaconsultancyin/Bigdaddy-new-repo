@@ -47,8 +47,9 @@ export function buildProviderLiveMatchMetadataRows(
     if (!teamA || !teamB || teamA.toLowerCase() === teamB.toLowerCase()) continue;
     const tournament = String(score?.tournament || 'Cricket').trim().slice(0, 120) || 'Cricket';
     const rawFormat = String(score?.matchFormat || score?.format || '').trim();
-    const format = normalizeCricketFeedFormat(rawFormat, tournament);
-    if (!format || !['T20', 'ODI', 'LEAGUE', 'TEST', 'SOFTBALL'].includes(format)) continue;
+    const format = normalizeCricketFeedFormat(rawFormat, tournament) || 'UNKNOWN';
+    // Publish every valid provider fixture, even when its format is new or absent.
+    // Unknown formats remain visible; format-specific scoring can stay disabled.
     const suppliedDate = String(score?.matchDate || score?.match_date || '');
     const matchDate = /^\d{4}-\d{2}-\d{2}$/.test(suppliedDate) ? suppliedDate : today;
     const suppliedTime = String(score?.startTime || score?.start_time || '');
