@@ -585,8 +585,7 @@ cricketRouter.post('/matches/from-feed', authenticateJWT, requireRole(UserRole.O
     const teamB = String(fixture?.team_b || live?.teamB || '').trim();
     if (!teamA || !teamB || teamA.toLowerCase()===teamB.toLowerCase()) return res.status(400).json({error:'CRICKET_FEED_TEAMS_INVALID'});
     const tournament = String(fixture?.tournament || live?.tournament || 'Cricket').slice(0,120);
-    const format = cricketFeedFormat(fixture?.format || live?.matchFormat, tournament);
-    if (!format || !['T20','ODI','LEAGUE','TEST','SOFTBALL'].includes(format)) return res.status(400).json({error:'CRICKET_FORMAT_NOT_SUPPORTED_FOR_PLAYER_SCORING'});
+    const format = cricketFeedFormat(fixture?.format || live?.matchFormat, tournament) || 'UNKNOWN';
     const row = {
       id, source_name:'blacff07/cricket-api', external_match_id:id, tournament, format,
       match_category:['DOMESTIC','LEAGUE'].includes(String(fixture?.category || '').toUpperCase())?'DOMESTIC':'INTERNATIONAL',
