@@ -124,7 +124,7 @@ test('liquidity fallback waits until both outcomes have valid available volume',
  ]),null);
 });
 
-import {normalizeWinProbabilityForOdds} from './odds-engine';
+import {normalizeWinProbabilityForOdds,selectCricketOddsProbability} from './odds-engine';
 
 test('extreme provider probabilities are bounded to executable odds for supported margins',()=>{
  for(const marginBps of [0,250,1000]){
@@ -142,4 +142,16 @@ test('extreme provider probabilities are bounded to executable odds for supporte
 test('probability normalization rejects invalid input and invalid margin',()=>{
  assert.throws(()=>normalizeWinProbabilityForOdds(1),/INVALID_WIN_PROBABILITY/);
  assert.throws(()=>normalizeWinProbabilityForOdds(0.5,1001),/INVALID_MARKET_MARGIN_BPS/);
+});
+
+
+test('seeds a neutral opening price only when a live market has no existing generated odds',()=>{
+ assert.deepEqual(selectCricketOddsProbability({liquidityProbability:null,providerProbability:null,scoreProbability:null,hasExistingOdds:false}),{probabilityA:0.5,source:'OPENING_MARKET'});
+ assert.deepEqual(selectCricketOddsProbability({liquidityProbability:null,providerProbability:null,scoreProbability:null,hasExistingOdds:true}),{probabilityA:null,source:null});
+});
+
+test('prefers live liquidity, then provider probability, then validated score model',()=>{
+ assert.deepEqual(selectCricketOddsProbability({liquidityProbability:0.61,providerProbability:0.58,scoreProbability:0.55,hasExistingOdds:false}),{probabilityA:0.61,source:'LIQUIDITY'});
+ assert.deepEqual(selectCricketOddsProbability({liquidityProbability:null,providerProbability:0.58,scoreProbability:0.55,hasExistingOdds:false}),{probabilityA:0.58,source:'PROVIDER_PROBABILITY'});
+ assert.deepEqual(selectCricketOddsProbability({liquidityProbability:null,providerProbability:null,scoreProbability:0.55,hasExistingOdds:false}),{probabilityA:0.55,source:'SCORE_MODEL'});
 });
