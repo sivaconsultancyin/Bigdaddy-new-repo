@@ -18,13 +18,10 @@ import { recordHealthFailure } from './backend/src/services/health-monitor.servi
 import { isExpectedValidationProbe, isLoginPath } from './backend/src/services/request-monitoring';
 import { postgresStore } from './backend/src/db/postgres';
 import { attachRealtimeWebSocketServer } from './backend/src/services/realtime-ws.service';
-import { cricketRouter, syncCricketPlayerWindowFixtures, syncCricketProviderLiveMatches, syncCricketOpenBetProviderResults } from './backend/src/cricket/cricket.routes';
+import { cricketRouter } from './backend/src/cricket/cricket.routes';
 import { exchangeRouter } from './backend/src/exchange/exchange.routes';
 import { footballRouter } from './backend/src/football/football.routes';
 import { blacff07CricketRouter } from './backend/src/cricket/blacff07-cricket.routes';
-import { getBlacff07Config } from './backend/src/cricket/blacff07-cricket-provider';
-import { syncBlacff07Fixtures } from './backend/src/cricket/blacff07-fixture-sync';
-import { cricketScoreEndpointForCycle, inspectCricketLiveScoreDatabaseSync, syncBlacff07LiveScores } from './backend/src/cricket/blacff07-live-score-sync';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -116,126 +113,8 @@ async function startServer() {
   assertValidConfiguration();
   await db.init();
   await initializeBackendGameEngines();
-  if (getBlacff07Config().enabled) {
-    const sync = () => syncBlacff07Fixtures().then(async (result) => {
-      console.log('[cricket-provider] fixture sync complete', result);
-      await syncCricketPlayerWindowFixtures();
-    }).catch((error) => {
-      console.warn('[cricket-provider] fixture/player-window sync skipped:', error instanceof Error ? error.message : String(error));
-    });
-    void sync();
-    let liveScoreSyncRunning = false;
-    let scorePollCycle = 0;
-    const webhookPushMode = String(process.env.CRICKET_BLACFF07_WEBHOOK_MODE || '').toLowerCase() === 'true';
-    let liveScoreSyncTimer: ReturnType<typeof setTimeout> | null = null;
-    const scheduleLiveScoreSync = (delayMs: number) => {
-      if (webhookPushMode) return;
-      if (liveScoreSyncTimer) clearTimeout(liveScoreSyncTimer);
-      liveScoreSyncTimer = setTimeout(() => void liveSync(), delayMs);
-      liveScoreSyncTimer.unref();
-    };
-    const liveSync = async () => {
-      // One provider cycle at a time. Use a recursive timeout so the cadence
-      // follows the provider's live-match feed rather than polling blindly.
-      if (liveScoreSyncRunning) return;
-      liveScoreSyncRunning = true;
-      const startedAt = Date.now();
-      const endpoint = cricketScoreEndpointForCycle(scorePollCycle);
-      let nextDelayMs = 60_000;
-      try {
-        const result = await syncBlacff07LiveScores(endpoint);
-        nextDelayMs = result.liveMatches > 0 ? 3_000 : 10 * 60 * 1000;
-        console.log('[cricket-provider] live score sync complete', {
-          endpoint,
-          ...result,
-          nextPollInMs: nextDelayMs,
-          durationMs: Date.now() - startedAt,
-        });
-      } catch (error) {
-        console.warn('[cricket-provider] live score sync skipped:', error instanceof Error ? error.message : String(error));
-      } finally {
-        scorePollCycle += 1;
-        liveScoreSyncRunning = false;
-        scheduleLiveScoreSync(nextDelayMs);
-      }
-    };
-    if (!webhookPushMode) {
-      void liveSync();
-    } else {
-      console.log('[cricket-provider] signed webhook mode enabled; backend score polling disabled');
-    }
-    let playerMatchPublishRunning = false;
-    const publishPlayerMatches = async () => {
-      if (playerMatchPublishRunning) return;
-      playerMatchPublishRunning = true;
-      try {
-        await syncCricketProviderLiveMatches();
-      } catch (error) {
-        console.warn('[cricket-provider] player match publication skipped:', error instanceof Error ? error.message : String(error));
-      } finally {
-        playerMatchPublishRunning = false;
-      }
-    };
-    void publishPlayerMatches();
-    // Fixture discovery is deliberately hourly; live status is detected by the
-    // adaptive live-feed poller above.
-    const fixtureSyncTimer = setInterval(() => void sync(), 60 * 60 * 1000);
-    const playerMatchPublishTimer = setInterval(() => void publishPlayerMatches(), 3_000);
-    let openBetResultPollRunning = false;
-    const pollOpenBetResults = async () => {
-      if (openBetResultPollRunning) return;
-      openBetResultPollRunning = true;
-      try {
-        const result = await syncCricketOpenBetProviderResults();
-        if (result.openMatches || result.failures) {
-          console.log('[cricket-provider] open-bet result poll', result);
-        }
-      } catch (error) {
-        console.warn('[cricket-provider] open-bet result polling skipped:', error instanceof Error ? error.message : String(error));
-      } finally {
-        openBetResultPollRunning = false;
-      }
-    };
-    void pollOpenBetResults();
-    // Check final results for active LIVE matches and matches with OPEN bets;
-    // this is not a score feed and does not refresh/broadcast live snapshots.
-    const openBetResultPollTimer = setInterval(() => void pollOpenBetResults(), 60_000);
-    let databaseReconcileRunning = false;
-    const reconcileLiveScoreDatabase = async () => {
-      if (databaseReconcileRunning) return;
-      databaseReconcileRunning = true;
-      try {
-        const result = await inspectCricketLiveScoreDatabaseSync();
-        console.log('[cricket-provider] five-minute DB reconciliation check', result);
-        if (result.stale > 0) {
-          console.info('[cricket-provider] stale provider score snapshots detected; waiting for the regular live-score poll', {
-            stale: result.stale,
-            mismatched: result.mismatched,
-            missing: result.missing,
-            databaseOnly: result.databaseOnly,
-          });
-        }
-        if (result.needsSync) {
-          console.warn('[cricket-provider] actionable provider/DB reconciliation drift detected; requesting fresh provider sync', {
-            missing: result.missing,
-            mismatched: result.mismatched,
-            databaseOnly: result.databaseOnly,
-          });
-          await liveSync();
-        }
-      } catch (error) {
-        console.warn('[cricket-provider] five-minute DB reconciliation failed:', error instanceof Error ? error.message : String(error));
-      } finally {
-        databaseReconcileRunning = false;
-      }
-    };
-    const databaseReconcileTimer = setInterval(() => void reconcileLiveScoreDatabase(), 5 * 60 * 1000);
-    void reconcileLiveScoreDatabase();
-    fixtureSyncTimer.unref();
-    playerMatchPublishTimer.unref();
-    openBetResultPollTimer.unref();
-    databaseReconcileTimer.unref();
-  }
+  // Cricket provider ingestion is push-only. This server never polls the Cricket API.
+
 
   const routers = [
     authRouter,
