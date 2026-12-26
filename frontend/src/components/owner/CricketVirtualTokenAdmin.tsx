@@ -9,16 +9,16 @@ const fancyBlank=():Fancy=>({scoreLine:'0',yesOdds:'2.00',noOdds:'2.00',open:fal
 const fancyKeys:MarketKey[]=['FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS'];
 const isFancyMarket=(key:MarketKey):key is 'FANCY_6_OVERS'|'FANCY_10_OVERS'|'FANCY_15_OVERS'|'FANCY_20_OVERS'=>fancyKeys.includes(key);
 const fancyLabels:Record<string,string>={FANCY_6_OVERS:'6 Overs',FANCY_10_OVERS:'10 Overs',FANCY_15_OVERS:'15 Overs',FANCY_20_OVERS:'20 Overs'};
-export const CricketVirtualTokenAdmin:React.FC=()=>{
- const [matches,setMatches]=useState<any[]>([]),[matchId,setMatchId]=useState('');
+export const CricketVirtualTokenAdmin:React.FC<{initialMatchId?:string;onBack?:()=>void}>=({initialMatchId,onBack})=>{
+ const [matches,setMatches]=useState<any[]>([]),[matchId,setMatchId]=useState(initialMatchId||'');
  const [marketType,setMarketType]=useState<MarketKey>('MATCH_ODDS');
  const [values,setValues]=useState<Record<'MATCH_ODDS'|'BOOKMAKER'|'TOSS',Odds>>({MATCH_ODDS:blank(),BOOKMAKER:blank(),TOSS:blank()});
  const [fancyInnings,setFancyInnings]=useState<1|2>(1);
  const [fancy,setFancy]=useState<Record<string,Fancy>>({FANCY_6_OVERS:fancyBlank(),FANCY_10_OVERS:fancyBlank(),FANCY_15_OVERS:fancyBlank(),FANCY_20_OVERS:fancyBlank()});
  const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const [marginPercent,setMarginPercent]=useState<Record<MarketKey,string>>({MATCH_ODDS:'2.5',BOOKMAKER:'2.5',TOSS:'2.5',FANCY_6_OVERS:'2.5',FANCY_10_OVERS:'2.5',FANCY_15_OVERS:'2.5',FANCY_20_OVERS:'2.5'});
- const load=async()=>{try{const m=await ApiClient.getCricketMatches();setMatches(m.matches||[]);}catch(e:any){setMessage(e.message||'Unable to load cricket admin');}};
- useEffect(()=>{void load();},[]);
+ const load=async()=>{try{const m=await ApiClient.getCricketMatches();const rows=m.matches||[];setMatches(rows);if(initialMatchId&&rows.some((row:any)=>String(row.id)===String(initialMatchId)))setMatchId(String(initialMatchId));}catch(e:any){setMessage(e.message||'Unable to load cricket admin');}};
+ useEffect(()=>{void load();},[initialMatchId]);
  useEffect(()=>{if(!matchId)return;void ApiClient.request('/cricket/matches/'+encodeURIComponent(matchId)+'/market').then((r:any)=>{
   const m=r.market||{};
   const pricingByMarket=Object.fromEntries((r.pricing||[]).map((p:any)=>[p.market_type,p]));
@@ -69,9 +69,9 @@ export const CricketVirtualTokenAdmin:React.FC=()=>{
  const input='w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs text-white';
  const field=(label:string,key:keyof Odds)=><label className="text-[10px] text-zinc-400">{label}<input className={input} inputMode="decimal" value={String(values[marketType as 'MATCH_ODDS'|'BOOKMAKER'|'TOSS'][key])} onChange={e=>set(key,e.target.value)}/></label>;
  return <section className="space-y-3 rounded-xl border border-sky-500/25 bg-zinc-900/70 p-3">
-  <div className="flex items-center gap-2"><Settings2 className="h-4 w-4 text-sky-300"/><b className="text-xs text-sky-200">Cricket Odds & Settlement</b></div>
+  <div className="flex items-center gap-2">{onBack&&<button type="button" onClick={onBack} className="rounded-lg border border-zinc-700 px-2 py-1 text-[10px] text-zinc-200">← Matches</button>}<Settings2 className="h-4 w-4 text-sky-300"/><b className="text-xs text-sky-200">Cricket Odds & Settlement</b></div>
   <p className="text-[10px] text-zinc-400">Fair odds ఇవ్వండి. LIVE score save అయిన ప్రతిసారి Match Odds, Bookmaker ఆటోమేటిక్‌గా మారతాయి; Toss, Fancy manual. Player Main Wallet virtual tokens మాత్రమే ఉపయోగిస్తారు.</p>
-  <select className={input} value={matchId} onChange={e=>setMatchId(e.target.value)}><option value="">Select match</option>{matches.map(m=><option key={m.id} value={m.id}>{m.teamA} vs {m.teamB} · {m.status}</option>)}</select>
+  <select className={input} value={matchId} onChange={e=>setMatchId(e.target.value)}><option value="">Select match</option>{matches.map(m=><option key={m.id} value={m.id}>{m.teamA} vs {m.teamB} · {m.status}</option>)}</select>{initialMatchId&&selected&&<p className="text-[10px] font-bold text-emerald-300">{selected.teamA} vs {selected.teamB} · {selected.status} — odds configure చేయండి</p>}
   {selected&&<>
    <div className="grid grid-cols-2 gap-1">{(['MATCH_ODDS','BOOKMAKER','TOSS',...fancyKeys] as MarketKey[]).map(k=><button key={k} type="button" onClick={()=>setMarketType(k)} className={'rounded-lg px-1 py-2 text-[10px] font-bold '+(marketType===k?'bg-sky-500 text-black':'bg-zinc-800 text-zinc-300')}>{fancyLabels[k]|| (k==='MATCH_ODDS'?'Match Odds':k==='BOOKMAKER'?'Bookmaker':'Toss')}</button>)}</div>
    <div className="rounded-lg border border-zinc-800 p-3"><b className="text-xs">{fancyLabels[marketType]?'Fancy · '+fancyLabels[marketType]:marketType==='MATCH_ODDS'?'Match Odds':marketType==='BOOKMAKER'?'Bookmaker 0 Commission':'To Win The Toss'}</b>
