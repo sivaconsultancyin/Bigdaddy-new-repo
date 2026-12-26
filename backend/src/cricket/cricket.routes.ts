@@ -22,7 +22,7 @@ import { OpenBetMatchCursor } from './open-bet-match-cursor';
 import { ScoreDrivenOddsRefreshGate } from './score-driven-odds-refresh-gate';
 import { getProviderOrderBookQuotes } from './provider-order-book-cache';
 import { retryCachedProviderFinalResult } from './provider-final-result-cache';
-import { buildProviderLiveMatchMetadataRows } from './provider-live-match-publication';
+import { buildProviderLiveMatchLookupPath, buildProviderLiveMatchMetadataRows } from './provider-live-match-publication';
 
 export const cricketRouter = Router();
 
@@ -897,9 +897,8 @@ export async function syncCricketProviderLiveMatches(): Promise<void> {
     return !entry || entry.expiresAt <= now;
   });
   if (missingIds.length) {
-    const ids = missingIds.map(encodeURIComponent);
     const matches = await supabaseRequest<any[]>('GET',
-      `cricket_matches?select=id,status,tournament,format,overs_limit,team_a,team_b,match_date,updated_at&id=in.(${ids.join(',')})&limit=200`);
+      buildProviderLiveMatchLookupPath(missingIds));
     for (const match of matches || []) {
       providerLiveMatchMetadataCache.set(String(match.id), {
         row: match, expiresAt: now + PROVIDER_LIVE_MATCH_METADATA_TTL_MS,
