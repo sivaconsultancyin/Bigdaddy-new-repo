@@ -133,6 +133,21 @@ test('recovers full women team names from compact provider live title without a 
   assert.equal(result.wickets, 1);
 });
 
+test('recovers both teams when compact live title repeats team codes before the score', () => {
+  const result = normalizeBlacff07LiveScore({
+    id: '148041',
+    status: 'Live',
+    teams: [],
+    title: 'RSA RSA 247 ENG ENG 8-0 Day 1: Stumps - England trail by 239 runs',
+  }, { data: { status: 'Live', current_score: null, scorecard_available: false } });
+  assert.ok(result);
+  assert.equal(result.team_a, 'South Africa');
+  assert.equal(result.team_b, 'England');
+  assert.equal(result.status, 'LIVE');
+  assert.equal(result.runs, null);
+  assert.equal(result.wickets, null);
+});
+
 test('recovers missing team array from a clear fixture title', () => {
   const result = normalizeBlacff07LiveScore({
     id: 165821, status: 'Live', teams: [], title: 'Himachal Pradesh vs Chhattisgarh, Elite Group',
