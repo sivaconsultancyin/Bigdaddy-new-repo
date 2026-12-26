@@ -516,53 +516,51 @@ cricketRouter.get('/provider-live-scores', authenticateJWT, requireRole(UserRole
 // Cricket Admin-only feed: provider fixtures/scores are not exposed in the player match list.
 cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (_req, res) => {
   try {
+    // Admin and Player must consume the exact same canonical match catalog and
+    // visibility rules. Provider fixture tables are ingestion-only, not a second
+    // independently filtered match list.
     const today = indiaDateKey();
-    const [fixtures, existingRows, cachedScores] = await Promise.all([
-      supabaseRequest<any[]>('GET', `cricket_fixtures?select=fixture_key,tournament,category,format,team_a,team_b,match_date,start_time,venue,status&source_name=eq.blacff07%2Fcricket-api&match_date=gte.${today}&status=eq.SCHEDULED&order=match_date.asc,start_time.asc&limit=1000`),
-      supabaseRequest<any[]>('GET', 'cricket_matches?select=id&limit=1000'),
+    const [rows, cachedScores] = await Promise.all([
+      supabaseRequest<any[]>('GET',
+        'cricket_matches?select=*&order=match_date.asc,start_time.asc&limit=2000'),
       getCricketLiveScoreSnapshot(),
     ]);
-    const createdIds = new Set((existingRows || []).map((row:any) => String(row.id)));
-    const activeLiveRows = (cachedScores || []).filter((row:any) => {
-      const status = String(row.status || '').toUpperCase();
-      const active = ['LIVE','IN_PROGRESS','INNINGS_BREAK'].includes(status) ||
-        (status === 'UNKNOWN' && hasProviderLiveScoreEvidence(row));
-      return active;
+    const now = Date.now();
+    const scoreByMatchId = new Map((cachedScores || []).map((score:any) => [String(score.matchId), score]));
+    const terminalStatuses = ['COMPLETED','FINISHED','RESULT','ABANDONED','CANCELLED','NO_RESULT'];
+    const visibleRows = (Array.isArray(rows) ? rows : []).filter((row:any) => {
+      const score = scoreByMatchId.get(String(row.id));
+      const status = effectivePlayerMatchStatus(row, score);
+      if (terminalStatuses.includes(status) || ['LIVE','INNINGS_BREAK'].includes(status)) return true;
+      if (status !== 'SCHEDULED' || !row.match_date || String(row.match_date) < today) return false;
+      const startsAt = scheduledFixtureStartAt(row);
+      return startsAt === null || startsAt >= now - 6 * 60 * 60 * 1000;
     });
-    const completedRows = (cachedScores || []).filter((row:any) =>
-      ['COMPLETED','FINISHED','RESULT','NO_RESULT'].includes(String(row.status).toUpperCase()));
-    const liveByKey = new Map<string, any>(activeLiveRows.map((row:any) => [`blacff07-${row.matchId}`, row] as const));
-    const output = new Map<string, any>();
-    for (const fixture of fixtures || []) {
-      const key = String(fixture.fixture_key || '');
-      const live:any = liveByKey.get(key);
-      const format = cricketFeedFormat(fixture.format, fixture.tournament) || 'UNKNOWN';
-      if (!key) continue;
-      const id = key.slice('blacff07-'.length);
-      output.set(key, { fixtureKey:key, tournament:fixture.tournament, format,
-        matchCategory:['DOMESTIC','LEAGUE'].includes(String(fixture.category || '').toUpperCase())?'DOMESTIC':'INTERNATIONAL',
-        teamA:fixture.team_a, teamB:fixture.team_b, venue:fixture.venue, matchDate:fixture.match_date,
-        startTime:fixture.start_time, status:live?'LIVE':'UPCOMING', scoreText:live?.scoreText || null,
-        overs:live?.overs || null, battingTeam:live?.battingTeam || null, updatedAt:live?.updatedAt || null,
-        created:createdIds.has(id), matchId:createdIds.has(id)?id:null,
-        oversLimit:cricketFormatOversLimit(format, fixture.tournament) || null });
-    }
-    for (const live of [...activeLiveRows, ...completedRows]) {
-      const key = `blacff07-${live.matchId}`;
-      if (output.has(key)) continue;
-      const format = cricketFeedFormat(live.matchFormat, live.tournament) || 'UNKNOWN';
-      const id = String(live.matchId);
-      output.set(key, { fixtureKey:key, tournament:live.tournament || 'Cricket', format,
-        matchCategory:'INTERNATIONAL', teamA:live.teamA, teamB:live.teamB,
-        venue:live.venue || 'To be confirmed', matchDate:live.matchDate || '', startTime:null,
-        updatedAt:live.updatedAt || null,
-        status:['ABANDONED','CANCELLED','CANCELED'].includes(String(live.status).toUpperCase())?'ABANDONED':
-          ['COMPLETED','COMPLETE','FINISHED','RESULT','NO_RESULT'].includes(String(live.status).toUpperCase())?'COMPLETED':'LIVE',
-        scoreText:live.scoreText || null, overs:live.overs || null, battingTeam:live.battingTeam || null,
-        created:createdIds.has(id), matchId:createdIds.has(id)?id:null,
-        oversLimit:cricketFormatOversLimit(format, live.tournament) || null });
-    }
-    return res.json({ matches:[...output.values()] });
+    visibleRows.sort((a:any,b:any) => {
+      const left = new Date(`${a.match_date || '9999-12-31'}T${a.start_time || '23:59:59'}+05:30`).getTime();
+      const right = new Date(`${b.match_date || '9999-12-31'}T${b.start_time || '23:59:59'}+05:30`).getTime();
+      return left - right;
+    });
+    const matches = visibleRows.map((row:any) => {
+      const id = String(row.id);
+      const score:any = scoreByMatchId.get(id);
+      const match = publicMatch(row, score);
+      return {
+        fixtureKey: String(row.source_name || '') === 'blacff07/cricket-api' ? `blacff07-${id}` : `canonical-${id}`,
+        tournament: row.tournament || 'Cricket',
+        format: row.format || 'UNKNOWN',
+        matchCategory: row.match_category || 'INTERNATIONAL',
+        teamA: row.team_a, teamB: row.team_b, venue: row.venue,
+        matchDate: row.match_date || '', startTime: row.start_time || null,
+        status: match.status || 'UNKNOWN',
+        scoreText: score?.scoreText || score?.score_text || null,
+        overs: score?.overs || null, battingTeam: match.battingTeam || null,
+        updatedAt: score?.updatedAt || match.updatedAt || null,
+        created: true, matchId: id,
+        oversLimit: Number(row.overs_limit) || null,
+      };
+    });
+    return res.json({ matches, source: 'supabase.cricket_matches' });
   } catch (error:any) { return res.status(503).json({ error:error.message || 'CRICKET_ADMIN_FEED_UNAVAILABLE' }); }
 });
 
