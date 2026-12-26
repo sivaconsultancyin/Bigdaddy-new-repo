@@ -863,7 +863,15 @@ export async function syncCricketProviderLiveMatches(): Promise<void> {
   // Scores, scorecards, probabilities and generated odds remain transient in
   // the backend cache; this metadata row lets the player use the same match ID
   // for the existing market and atomic bet endpoints.
-  const playerMetadataRows = buildProviderLiveMatchMetadataRows(actionable, indiaDateKey());
+  const now = Date.now();
+  // Do not issue a metadata INSERT on every 3-second score tick. The five-minute
+  // metadata cache suppresses duplicate publication after the first successful
+  // lookup; failed/missing rows remain eligible for retry.
+  const playerMetadataRows = buildProviderLiveMatchMetadataRows(actionable, indiaDateKey())
+    .filter((row) => {
+      const cached = providerLiveMatchMetadataCache.get(row.id);
+      return !cached || cached.expiresAt <= now;
+    });
   if (playerMetadataRows.length) {
     try {
       await supabaseRequest<any[]>('POST', 'cricket_matches?on_conflict=id', playerMetadataRows,
@@ -877,7 +885,6 @@ export async function syncCricketProviderLiveMatches(): Promise<void> {
       });
     }
   }
-  const now = Date.now();
   for (const [id, entry] of providerLiveMatchMetadataCache) {
     if (entry.expiresAt <= now && !matchIds.includes(id)) providerLiveMatchMetadataCache.delete(id);
   }
