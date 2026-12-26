@@ -8,20 +8,15 @@ import { SYSTEM_WALLETS } from '../../../shared/src/constants';
 import { backendWalletService } from '../services/wallet.service';
 import { DEFAULT_MARKET_MARGIN_BPS, calculateLiquidityFairProbability, calculateScoreDrivenWinProbability, deriveCricketChaseTarget, normalizeCricketTeamName, parseProviderTeamAWinProbability, priceFancyMarket, priceStandardMarket, scoreDrivenFairOdds, validateCricketScoreSnapshot } from './odds-engine';
 import { effectivePlayerCricketStatus, isCompletedByProviderInnings } from './provider-live-status';
-import { requestBlacff07 } from './blacff07-cricket-provider';
-import { fanOutCricketLiveScores, mergeProviderScorecardDetails, normalizeBlacff07LiveScore } from './blacff07-live-score-sync';
 import { getCricketLiveScoreSnapshot } from './cricket-live-score-cache';
-import { hasProviderLiveScoreEvidence, isScheduledFixtureDueForProviderPoll, isScheduledFixtureVisibleDuringStartGrace, scheduledFixtureStartAt } from './scheduled-match-poller';
+import { isScheduledFixtureVisibleDuringStartGrace, scheduledFixtureStartAt } from './scheduled-match-poller';
 import { broadcastExchangeEvent } from '../services/realtime-ws.service';
-import { hasCricketMarketActivity } from './provider-match-reconciliation';
 import { buildPlayerMarketResponse, persistProviderMatchMarket } from './provider-market-bootstrap';
 import { cricketFormatOversLimit, normalizeCricketFeedFormat } from './cricket-format';
 import { executeProviderWinnerMarketSettlements, resolveProviderMatchSettlement } from './provider-match-settlement';
 import { resolveSettlementActorId } from './settlement-actor';
-import { OpenBetMatchCursor } from './open-bet-match-cursor';
 import { ScoreDrivenOddsRefreshGate } from './score-driven-odds-refresh-gate';
 import { getProviderOrderBookQuotes } from './provider-order-book-cache';
-import { retryCachedProviderFinalResult } from './provider-final-result-cache';
 
 export const cricketRouter = Router();
 
@@ -617,239 +612,14 @@ cricketRouter.post('/matches/from-feed', authenticateJWT, requireRole(UserRole.O
   }
 });
 
-/**
- * Poll upcoming fixtures directly by Provider match ID near scheduled start.
- * Countdown never changes status: only Provider status or real score progress does.
- */
+/** Provider score polling is intentionally disabled; signed webhook events drive match state. */
 export async function syncCricketScheduledMatchesNearStart(): Promise<{ due: number; polled: number; live: number; failures: number }> {
-  const yesterday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() - 24 * 60 * 60 * 1000));
-  const tomorrow = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + 24 * 60 * 60 * 1000));
-  const fixtures = await supabaseRequest<any[]>('GET',
-    `cricket_fixtures?select=fixture_key,tournament,format,team_a,team_b,match_date,start_time,time_zone,venue,status&source_name=eq.blacff07%2Fcricket-api&status=in.(SCHEDULED,LIVE,UNKNOWN)&match_date=gte.${yesterday}&match_date=lte.${tomorrow}&order=match_date.asc,start_time.asc&limit=1000`);
-  const dueFixtures = (fixtures || []).filter((fixture: any) => isScheduledFixtureDueForProviderPoll(fixture));
-  // Keep the provider request budget bounded while rotating through the entire due set.
-  // A fixed first-40 slice starves later fixtures whenever more than 40 are due.
-  const batchSize = 40;
-  const rotation = dueFixtures.length > batchSize
-    ? (Math.floor(Date.now() / (15 * 1000)) * batchSize) % dueFixtures.length
-    : 0;
-  const due = dueFixtures.length > batchSize
-    ? [...dueFixtures.slice(rotation), ...dueFixtures.slice(0, rotation)].slice(0, batchSize)
-    : dueFixtures;
-  if (!due.length) return { due: 0, polled: 0, live: 0, failures: 0 };
-  const previousSnapshots = await getCricketLiveScoreSnapshot().catch(() => []);
-  const previousById = new Map<string, any>(previousSnapshots.map((snapshot: any) => [String(snapshot.matchId ?? snapshot.external_match_id ?? ''), snapshot]));
-  let polled = 0, live = 0, failures = 0;
-  for (let offset = 0; offset < due.length; offset += 5) {
-    await Promise.all(due.slice(offset, offset + 5).map(async (fixture: any) => {
-      const key = String(fixture.fixture_key || '');
-      const id = key.startsWith('blacff07-') ? key.slice('blacff07-'.length) : '';
-      if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) return;
-      polled += 1;
-      try {
-        const providerFixture = {
-          id, match_id: id, title: String(fixture.team_a || '') + ' vs ' + String(fixture.team_b || ''),
-          teams: [fixture.team_a, fixture.team_b], match_format: fixture.format, format: fixture.format,
-          tournament: fixture.tournament, match_date: fixture.match_date, venue: fixture.venue, status: 'SCHEDULED',
-        };
-        const payload = await requestBlacff07('match/live', id);
-        let row = normalizeBlacff07LiveScore(providerFixture, payload);
-        if (!row || !hasProviderLiveScoreEvidence(row)) return;
-        if (['UNKNOWN', 'SCHEDULED'].includes(String(row.status).toUpperCase())) row.status = 'LIVE';
-        row = mergeProviderScorecardDetails(row, previousById.get(id));
-        const result = await fanOutCricketLiveScores([row]);
-        if (result.failures.length) {
-          failures += result.failures.length;
-          console.warn('[cricket-provider] scheduled-start score persistence failed', { matchId: id, failures: result.failures });
-          return;
-        }
-        if (['COMPLETED', 'CANCELLED'].includes(String(row.status).toUpperCase())) {
-          try {
-            await autoSettleProviderMatch(row);
-          } catch (settlementError: any) {
-            console.error('[cricket-auto-settlement] provider result settlement failed', {
-              matchId: id, reason: settlementError?.message || String(settlementError),
-            });
-          }
-        }
-        live += 1;
-      } catch (error) {
-        failures += 1;
-        console.warn('[cricket-provider] scheduled-start provider poll failed', { matchId: id, reason: error instanceof Error ? error.message : String(error) });
-      }
-    }));
-  }
-  return { due: due.length, polled, live, failures };
+  return { due: 0, polled: 0, live: 0, failures: 0 };
 }
 
-/**
- * Poll final results for active provider LIVE matches and matches that still have
- * OPEN player bets. Fresh live snapshots from the main 3-second poller are reused;
- * the fallback score request runs only after the live snapshot becomes stale.
- * Provider score payloads remain transient and are never persisted as live scores.
- */
-const openBetProviderMatchCursor = new OpenBetMatchCursor(1000);
-// Keep an explicit final provider result in memory so a completed match is not
-// fetched from the upstream API every minute while score-line markets remain open.
-// On process restart, the result is fetched once again and repopulates this cache.
-const providerFinalResultCache = new Map<string, any>();
-
+/** Final results arrive in the same signed push stream; never fetch them from the provider. */
 export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches: number; checked: number; completed: number; failures: number }> {
-  // Walk active provider LIVE matches plus every match with OPEN bets in stable
-  // pages. The cursor keeps unprocessed IDs in memory so the 40-match cap cannot
-  // discard later live matches or repeatedly pin the poller to the first page.
-  const matchIds = await openBetProviderMatchCursor.take(async (afterMatchId, limit) => {
-    // Page provider-owned canonical fixtures first. Poll active LIVE matches even
-    // without bets so every official final result is captured; also retain matches
-    // with OPEN bets so scheduled-market refunds/settlement can be checked.
-    const afterFilter = afterMatchId === null ? '' : `&id=gt.${encodeURIComponent(afterMatchId)}`;
-    const providerMatches = await supabaseRequest<any[]>('GET',
-      `cricket_matches?select=id,status&source_name=eq.blacff07%2Fcricket-api${afterFilter}&order=id.asc&limit=${limit}`);
-    if (!providerMatches?.length) return [];
-    const candidateIds = providerMatches.map((row: any) => String(row.id || '')).filter(Boolean);
-    const idFilter = candidateIds.map(encodeURIComponent).join(',');
-    const openIds = new Set<string>();
-    // A busy match can have many OPEN bets. Page the matching bet references
-    // by match_id so duplicate rows cannot hide later provider matches at the
-    // REST row limit; advancing past the last ID is safe because it is already
-    // represented in openIds.
-    let afterOpenBetMatchId: string | null = null;
-    while (true) {
-      const afterBetFilter: string = afterOpenBetMatchId === null
-        ? '' : `&match_id=gt.${encodeURIComponent(afterOpenBetMatchId)}`;
-      const openBetRows: any[] = await supabaseRequest<any[]>('GET',
-        `cricket_virtual_bets?select=match_id&status=eq.OPEN&match_id=in.(${idFilter})${afterBetFilter}&order=match_id.asc&limit=1000`);
-      for (const row of openBetRows || []) {
-        const openId = String(row.match_id || '');
-        if (openId) openIds.add(openId);
-      }
-      if (!openBetRows || openBetRows.length < 1000) break;
-      const lastOpenId: string = String(openBetRows[openBetRows.length - 1]?.match_id || '');
-      if (!lastOpenId || (afterOpenBetMatchId !== null && lastOpenId <= afterOpenBetMatchId)) break;
-      afterOpenBetMatchId = lastOpenId;
-    }
-    return providerMatches.map((row: any) => ({
-      match_id: String(row.id || ''),
-      has_open_bets: openIds.has(String(row.id || '')),
-      is_live: ['LIVE', 'INNINGS_BREAK'].includes(String(row.status || '').toUpperCase()),
-    }));
-  }, 40);
-  if (!matchIds.length) return { openMatches: 0, checked: 0, completed: 0, failures: 0 };
-
-  const idFilter = matchIds.map((id) => encodeURIComponent(id)).join(',');
-  const matches = await supabaseRequest<any[]>('GET',
-    `cricket_matches?select=id,external_match_id,source_name,status,team_a,team_b,format,tournament,venue,match_date&id=in.(${idFilter})&source_name=eq.blacff07%2Fcricket-api&limit=40`);
-  let checked = 0, completed = 0, failures = 0;
-  const pending = [...(matches || [])];
-  const recentSnapshots = await getCricketLiveScoreSnapshot().catch(() => []);
-  const recentSnapshotById = new Map((recentSnapshots || []).map((snapshot:any) =>
-    [String(snapshot.matchId || ''), snapshot]));
-  const worker = async () => {
-    while (pending.length) {
-      const match = pending.shift();
-      if (!match) return;
-      const id = String(match.external_match_id || match.id || '');
-      if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) continue;
-      checked += 1;
-      const cachedFinalResult = providerFinalResultCache.get(id);
-      if (cachedFinalResult) {
-        try {
-          if (await retryCachedProviderFinalResult(providerFinalResultCache, id, autoSettleProviderMatch)) completed += 1;
-        } catch (error: any) {
-          failures += 1;
-          console.warn('[cricket-auto-settlement] cached final-result retry failed', {
-            matchId: id, reason: error?.message || String(error),
-          });
-        }
-        continue;
-      }
-      const recent = recentSnapshotById.get(id) as any;
-      const recentStatus = String(recent?.status || '').toUpperCase();
-      const recentAt = Date.parse(String(recent?.updatedAt || ''));
-      if (['LIVE', 'INNINGS_BREAK'].includes(recentStatus)
-        && Number.isFinite(recentAt) && Date.now() - recentAt >= 0 && Date.now() - recentAt < 90_000) {
-        // The 3-second live poll already fetched this score. Avoid a duplicate
-        // upstream request; retry only if the live feed stops refreshing it.
-        continue;
-      }
-      try {
-        const payload = await requestBlacff07('match/result', id);
-        const fixture = {
-          id, match_id: id, title: `${match.team_a || ''} vs ${match.team_b || ''}`,
-          team_a: match.team_a, team_b: match.team_b, teams: [match.team_a, match.team_b],
-          match_format: match.format, format: match.format, tournament: match.tournament,
-          venue: match.venue, match_date: match.match_date, status: match.status,
-        };
-        const row = normalizeBlacff07LiveScore(fixture, payload);
-        if (!row || !['COMPLETED', 'CANCELLED'].includes(String(row.status).toUpperCase())) continue;
-        // Only cache an explicit final result. A bare terminal status without
-        // a winner/no-result decision remains eligible for a later provider retry.
-        const resolution = resolveProviderMatchSettlement(row);
-        if (!resolution) continue;
-        const finalScore = providerFinalScoreSnapshot(row);
-        if (resolution.kind === 'WINNER' && finalScore.innings.length < 2) {
-          console.info('[cricket-auto-settlement] final scorecard incomplete; will retry provider lookup', {
-            matchId: id, availableInnings: finalScore.innings.length,
-          });
-          continue;
-        }
-        providerFinalResultCache.set(id, row);
-        const settled = await autoSettleProviderMatch(row);
-        if (settled) completed += 1;
-        console.info('[cricket-auto-settlement] open-bet final result checked', {
-          matchId: id, status: row.status, settlementExecuted: settled,
-        });
-      } catch (error: any) {
-        failures += 1;
-        console.warn('[cricket-auto-settlement] open-bet result poll failed', {
-          matchId: id, reason: error?.message || String(error),
-        });
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(4, pending.length) }, () => worker()));
-  return { openMatches: matchIds.length, checked, completed, failures };
-}
-
-async function autoPublishPlayerWindowFixtures(): Promise<void> {
-  const now = Date.now();
-  const end = now + 24 * 60 * 60 * 1000;
-  const today = indiaDateKey();
-  const tomorrow = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' })
-    .format(new Date(end));
-  const fixtures = await supabaseRequest<any[]>('GET',
-    `cricket_fixtures?select=*&source_name=eq.blacff07%2Fcricket-api&status=eq.SCHEDULED&match_date=gte.${today}&match_date=lte.${tomorrow}&order=match_date.asc,start_time.asc&limit=1000`);
-  const rows: any[] = [];
-  for (const fixture of fixtures || []) {
-    const format = cricketFeedFormat(fixture.format, fixture.tournament);
-    if (!format || format === 'TEST') continue;
-    const teamA = String(fixture.team_a || '').trim();
-    const teamB = String(fixture.team_b || '').trim();
-    if (!teamA || !teamB || teamA.toLowerCase() === teamB.toLowerCase()) continue;
-    const date = String(fixture.match_date || '');
-    const rawTime = String(fixture.start_time || '').trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !rawTime) continue;
-    const startsAt = scheduledFixtureStartAt(fixture);
-    if (startsAt === null || startsAt < now || startsAt > end) continue;
-    const externalId = String(fixture.external_match_id || String(fixture.fixture_key || '').slice('blacff07-'.length));
-    if (!/^[A-Za-z0-9_-]{1,80}$/.test(externalId)) continue;
-    const row = {
-      id: externalId, source_name: 'blacff07/cricket-api', external_match_id: externalId,
-      tournament: String(fixture.tournament || 'Cricket').slice(0,120), format,
-      match_category: ['DOMESTIC','LEAGUE'].includes(String(fixture.category || '').toUpperCase()) ? 'DOMESTIC' : 'INTERNATIONAL',
-      team_a: teamA, team_b: teamB, venue: String(fixture.venue || 'To be confirmed').slice(0,160),
-      match_date: date, start_time: rawTime, time_zone: fixture.time_zone || 'Asia/Kolkata',
-      overs_limit: cricketFormatOversLimit(format, fixture.tournament),
-      team_a_squad: [], team_b_squad: [], team_a_players: [], team_b_players: [],
-      status: 'SCHEDULED',
-      created_by: 'system:cricket-api', updated_by: 'system:cricket-api',
-    };
-    rows.push(row);
-  }
-  if (rows.length) {
-    await supabaseRequest<any[]>('POST', 'cricket_matches?on_conflict=id', rows,
-      'resolution=ignore-duplicates,return=minimal');
-  }
+  return { openMatches: 0, checked: 0, completed: 0, failures: 0 };
 }
 
 /** Scheduled provider-to-player publication; never run write work inside a player GET. */

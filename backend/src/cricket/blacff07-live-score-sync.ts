@@ -1,5 +1,4 @@
 import { isCompletedByProviderInnings, isTerminalProviderMatchStatus, normalizeProviderMatchStatus, preserveTerminalProviderMatchStatus } from './provider-live-status';
-import { getBlacff07Config, requestBlacff07 } from './blacff07-cricket-provider';
 import { broadcastCricketLiveScores } from '../services/realtime-ws.service';
 import { getCricketLiveScoreSnapshot, setCricketLiveScoreSnapshot } from './cricket-live-score-cache';
 import { cricketFormatOversLimit, normalizeCricketFeedFormat } from './cricket-format';
@@ -486,99 +485,9 @@ export function cricketScoreEndpointForCycle(cycle: number): CricketScorePollEnd
   return Math.abs(Math.trunc(cycle)) % 2 === 0 ? 'match/live' : 'match/score';
 }
 
+/** Provider GET polling is prohibited; this function remains as a fail-closed compatibility guard. */
 export async function syncBlacff07LiveScores(
-  scoreEndpoint: CricketScorePollEndpoint = 'match/live',
+  _scoreEndpoint: CricketScorePollEndpoint = 'match/live',
 ): Promise<{ liveMatches: number; published: number; skipped: number; scorecardsAvailable: number }> {
-  if (!getBlacff07Config().enabled) throw new Error('CRICKET_BLACFF07_PROVIDER_DISABLED');
-  const payload = await requestBlacff07('live-matches') as any;
-  if (payload?.success === false || (payload?.code !== undefined && Number(payload.code) !== 200)) throw new Error('CRICKET_BLACFF07_LIVE_MATCHES_UPSTREAM_ERROR');
-  if (!Array.isArray(payload?.data?.matches) && !Array.isArray(payload?.matches) && !Array.isArray(payload?.data?.data?.matches)) throw new Error('CRICKET_BLACFF07_INVALID_LIVE_MATCHES_PAYLOAD');
-  const fixtures = rowsOf(payload);
-  const normalized: Row[] = [];
-  const previousSnapshots = await getCricketLiveScoreSnapshot().catch(() => []);
-  const previousByMatchId = new Map<string, any>(previousSnapshots.map((snapshot: any) => [String(snapshot.matchId ?? snapshot.external_match_id ?? ''), snapshot] as [string, any]));
-  const skipReasons: Record<string, number> = {};
-  // Bound provider fan-out: avoid serially waiting through retries for every
-  // live match, while keeping pressure on the free upstream API predictable.
-  const pendingFixtures = fixtures.slice();
-  const processFixture = async () => {
-    while (pendingFixtures.length) {
-    const fixture = pendingFixtures.shift();
-    if (!fixture) return;
-    const id = textValue(fixture?.id, fixture?.match_id);
-    if (!id || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) {
-      const reason = 'missing_match_id';
-      skipReasons[reason] = (skipReasons[reason] || 0) + 1;
-      console.warn('[cricket-provider] live fixture skipped', {
-        matchId: id || null, reason,
-        title: textValue(fixture?.title, fixture?.name).slice(0, 160),
-        teamCount: Array.isArray(fixture?.teams) ? fixture.teams.length : 0,
-      });
-      continue;
-    }
-    let scorePayload: any;
-    try {
-      // Each scheduler cycle calls exactly one endpoint for every live fixture.
-      // The server alternates /live and /score on successive 3.5-second cycles.
-      scorePayload = await requestBlacff07(scoreEndpoint, id);
-    } catch (error) {
-      // Do not normalize a failed request into a LIVE row: doing so would merge
-      // the old score and incorrectly advance last_synced_at as if it were fresh.
-      console.warn('[cricket-provider] score lookup failed; retaining last known-good snapshot without refreshing it', {
-        matchId: id,
-        endpoint: scoreEndpoint,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      skipReasons['score_lookup_failed'] = (skipReasons['score_lookup_failed'] || 0) + 1;
-      continue;
-    }
-    if (!isSuccessfulProviderScorePayload(scorePayload)) {
-      console.warn('[cricket-provider] provider returned an unsuccessful score envelope; retaining last known-good snapshot', {
-        matchId: id,
-        endpoint: scoreEndpoint,
-        code: scorePayload?.code ?? null,
-      });
-      skipReasons['score_payload_unsuccessful'] = (skipReasons['score_payload_unsuccessful'] || 0) + 1;
-      continue;
-    }
-    const normalizedRow = normalizeBlacff07LiveScore(fixture, scorePayload);
-    const row = normalizedRow
-      ? mergeProviderScorecardDetails(normalizedRow, previousByMatchId.get(String(normalizedRow.external_match_id)))
-      : null;
-    if (row) normalized.push(row);
-    else {
-      const teams = Array.isArray(fixture?.teams) ? fixture.teams : [];
-      const title = textValue(fixture?.title, fixture?.name);
-  const titleTeams = title.split(/\s+(?:vs\.?|v)\s+/i).map((part: string) => part.split(',')[0].trim()).filter(Boolean);
-      const reason = !id ? 'missing_match_id' : !textValue(fixture?.team_a, fixture?.teamA, teams[0], titleTeams[0]) || !textValue(fixture?.team_b, fixture?.teamB, teams[1], titleTeams[1]) ? 'missing_team_names' : /TBC/i.test(title) ? 'unresolved_teams' : /TEST/i.test(textValue(fixture?.match_format, fixture?.format)) ? 'test_match' : 'invalid_fixture';
-      skipReasons[reason] = (skipReasons[reason] || 0) + 1;
-      console.warn('[cricket-provider] live fixture skipped', { matchId: id || null, reason, title: title.slice(0, 160), teamCount: teams.length });
-    }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(5, pendingFixtures.length) }, () => processFixture()));
-  const uniqueById = new Map<string, Row>();
-  for (const row of normalized) uniqueById.set(row.external_match_id, row);
-  const uniqueRows = [...uniqueById.values()];
-  if (uniqueRows.length) {
-    // Fan out the exact same normalized response to UI and DB at the same time.
-    // A failure in one destination does not block delivery to the other destination.
-    const fanout = await fanOutCricketLiveScores(uniqueRows);
-    if (!fanout.failures.length) {
-      console.info('[cricket-provider] score fan-out complete', {
-        providerRows: uniqueRows.length,
-        uiClientsReached: fanout.uiClientsReached,
-        playerMatchesUpdated: fanout.playerMatchesUpdated,
-      });
-    }
-    console.info('[cricket-provider] live score event delivered', { providerRows: uniqueRows.length, uiClientsReached: fanout.uiClientsReached, persistenceFailures: fanout.failures.length });
-  } else {
-  }
-  const scoreValuesAvailable = uniqueRows.filter(row => row.runs !== null && row.wickets !== null).length;
-  console.info('[cricket-provider] live score normalization summary', { fixtures: fixtures.length, normalized: uniqueRows.length, skipped: fixtures.length - uniqueRows.length, skipReasons, scoreValuesAvailable });
-  return {
-    liveMatches: fixtures.length, published: uniqueRows.length,
-    skipped: fixtures.length - uniqueRows.length,
-    scorecardsAvailable: scoreValuesAvailable,
-  };
+  throw new Error('CRICKET_PROVIDER_PULL_DISABLED');
 }

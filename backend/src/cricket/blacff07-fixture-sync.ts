@@ -1,4 +1,3 @@
-import { getBlacff07Config, requestBlacff07 } from './blacff07-cricket-provider';
 import { normalizeProviderMatchStatus } from './provider-live-status';
 import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 import { hasCricketMarketActivity } from './provider-match-reconciliation';
@@ -262,51 +261,22 @@ async function reconcileProviderFixtures(activeKeys: string[]): Promise<number> 
   return stale.length;
 }
 
-export async function syncBlacff07Fixtures(): Promise<{ fetched: number; saved: number; canonicalMatchesSaved: number; canonicalCompletedMatchesSaved: number; skipped: number; pages: number; removed: number; skipReasons: Record<string, number>; skipSamples: Array<Record<string, unknown>> }> {
-  if (!getBlacff07Config().enabled) throw new Error('CRICKET_BLACFF07_PROVIDER_DISABLED');
-  const first = await requestBlacff07('upcoming-matches', undefined, { query: { page: '1', per_page: '50' } }) as AnyRecord;
-  const pagination = first?.data?.pagination ?? first?.pagination;
-  if (first?.success !== true || Number(first?.code) !== 200 || !pagination || !Number.isFinite(Number(pagination.total))) {
-    throw new Error('CRICKET_FIXTURE_SYNC_INVALID_PROVIDER_SNAPSHOT');
+export async function persistBlacff07FixtureWebhook(row: AnyRecord): Promise<{ saved: number; canonicalMatchesSaved: number; fixtureKey: string }> {
+  if (!row || typeof row !== 'object') throw new Error('CRICKET_WEBHOOK_FIXTURE_INVALID');
+  const normalized = normalizeBlacff07Fixture(row);
+  if (!normalized) throw new Error('CRICKET_WEBHOOK_FIXTURE_INVALID');
+  if (isTestCricketMatch(normalized.format, normalized.tournament)) {
+    throw new Error('CRICKET_WEBHOOK_TEST_MATCH_EXCLUDED');
   }
-  const firstRows = getRows(first);
-  const requestedPages = Math.max(1, Number(pagination.total_pages ?? 1) || 1);
-  if (requestedPages > 20) throw new Error('CRICKET_FIXTURE_SYNC_PAGE_LIMIT_EXCEEDED');
-  const pages = requestedPages;
-  const all = [...firstRows];
-  for (let page = 2; page <= pages; page++) {
-    const payload = await requestBlacff07('upcoming-matches', undefined, { query: { page: String(page), per_page: '50' } });
-    all.push(...getRows(payload));
+  if (/soft\\s*ball/i.test(JSON.stringify(row))) {
+    throw new Error('CRICKET_WEBHOOK_SOFTBALL_EXCLUDED');
   }
-  if (all.length < Number(pagination.total)) throw new Error('CRICKET_FIXTURE_SYNC_INCOMPLETE_PROVIDER_SNAPSHOT');
-  const today = indiaDateKey();
-  const normalized = all.map(normalizeBlacff07Fixture).filter((x): x is AnyRecord => Boolean(x))
-    .filter((fixture) => fixture.match_date >= today && !isTestCricketMatch(fixture.format, fixture.tournament));
-  const skipReasons: Record<string, number> = {};
-  const skipSamples: Array<Record<string, unknown>> = [];
-  for (const row of all) {
-    const fixture = normalizeBlacff07Fixture(row);
-    const reason = !fixture ? fixtureSkipReason(row)
-      : isTestCricketMatch(fixture.format, fixture.tournament) ? 'test_match_excluded'
-      : fixture.match_date < today ? 'past_fixture'
-      : 'normalization_rejected';
-    if (!fixture || fixture.match_date < today || isTestCricketMatch(fixture.format, fixture.tournament)) {
-      skipReasons[reason] = (skipReasons[reason] || 0) + 1;
-      if (skipSamples.filter(sample => sample.reason === reason).length < 3) {
-        skipSamples.push({
-          reason,
-          keys: Object.keys(row).slice(0, 60).join(','),
-          id: String(row.id ?? row.match_id ?? '').slice(0, 80),
-          title: String(row.title ?? row.name ?? '').slice(0, 120),
-          dateFields: JSON.stringify(Object.fromEntries(Object.entries(row).filter(([key]) => /date|time|start|scheduled|timestamp/i.test(key)).slice(0, 20))).slice(0, 600),
-          formatFields: JSON.stringify(Object.fromEntries(Object.entries(row).filter(([key]) => /format|type|match/i.test(key)).slice(0, 20))).slice(0, 600),
-        });
-      }
-    }
-  }
-  for (let i = 0; i < normalized.length; i += 100) await saveFixtures(normalized.slice(i, i + 100));
-  const canonicalMatchesSaved = await saveCanonicalPlayerMatches(normalized);
-  const canonicalCompletedMatchesSaved = await saveCanonicalCompletedProviderMatches();
-  const removed = await reconcileProviderFixtures(normalized.map(row => String(row.fixture_key)));
-  return { fetched: all.length, saved: normalized.length, canonicalMatchesSaved, canonicalCompletedMatchesSaved, skipped: all.length - normalized.length, pages, removed, skipReasons, skipSamples };
+  await saveFixtures([normalized]);
+  const canonicalMatchesSaved = await saveCanonicalPlayerMatches([normalized]);
+  return { saved: 1, canonicalMatchesSaved, fixtureKey: String(normalized.fixture_key) };
+}
+
+/** Provider pulls are intentionally disabled: fixtures arrive only by signed webhook. */
+export async function syncBlacff07Fixtures(): Promise<never> {
+  throw new Error('CRICKET_PROVIDER_PULL_DISABLED');
 }
