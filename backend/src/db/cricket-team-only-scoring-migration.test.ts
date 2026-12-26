@@ -11,7 +11,9 @@ test('Cricket Admin only consumes provider matches and automatic provider scores
   assert.ok(admin.includes('ApiClient.getCricketAdminFeed()'));
   assert.ok(admin.includes('Provider API matches only'));
   assert.ok(admin.includes('Automatic live scores'));
-  assert.ok(admin.includes('CricketAdminScorecardPage'));
+  assert.ok(admin.includes('openMatchOdds'));
+  assert.ok(admin.includes('initialMatchId={selectedOddsMatchId}'));
+  assert.ok(admin.includes('OPEN MATCH · SET ODDS'));
   assert.ok(admin.includes('CricketVirtualTokenAdmin'));
   assert.doesNotMatch(admin,/Create Match|Create Selected Match|Select striker|Select bowler|non-striker|Who got out|Undo Last Ball/i);
   assert.doesNotMatch(admin,/teamASquad|teamBSquad|newBatter|dismissedBatter/);

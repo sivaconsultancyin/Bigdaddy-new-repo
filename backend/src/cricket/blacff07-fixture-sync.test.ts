@@ -25,13 +25,19 @@ test('maps provider Preview and Upcoming Match labels to SCHEDULED', () => {
   assert.equal(normalizeBlacff07Fixture({ ...base, status: 'Complete' })?.status, 'COMPLETED');
 });
 
-test('recognizes Test formats for exclusion while retaining strict fixture validation', () => {
+test('recognizes Test formats for inclusion while retaining strict fixture validation', () => {
   const base = { id: 1, match_date: '2026-12-19', teams: ['India', 'Sri Lanka'], status: 'Upcoming' };
   assert.equal(normalizeBlacff07Fixture({ ...base, match_format: 'TEST' })?.format, 'TEST');
   assert.equal(isTestCricketMatch('TEST'), true);
   assert.equal(isTestCricketMatch('First-Class'), true);
   assert.equal(isTestCricketMatch('Four-Day'), true);
   assert.equal(isTestCricketMatch('T20I', 'Big Bash League'), false);
+  const softball = normalizeBlacff07Fixture({ ...base, id: 4, match_format: 'Softball', tournament: 'Softball League' });
+  assert.equal(softball?.format, 'SOFTBALL');
+  const softballT20Label = normalizeBlacff07Fixture({ ...base, id: 5, match_format: 'T20', tournament: 'Softball League' });
+  assert.equal(softballT20Label?.format, 'SOFTBALL');
+  const softballTournamentOnly = normalizeBlacff07Fixture({ ...base, id: 6, match_format: '', tournament: 'Softball League' });
+  assert.equal(softballTournamentOnly?.format, 'SOFTBALL');
   assert.equal(normalizeBlacff07Fixture({ ...base, match_format: 'ODI', match_date: null }), null);
   assert.equal(normalizeBlacff07Fixture({ ...base, match_format: 'ODI', teams: ['TBC', 'TBC'] }), null);
 });
@@ -45,14 +51,14 @@ test('maps league/domestic provider formats to the explicit LEAGUE fixture type'
   assert.equal(fixture?.category, 'LEAGUE');
 });
 
-test('preserves provider-supplied unfamiliar formats and skips missing format metadata', () => {
+test('preserves provider-supplied unfamiliar formats and retains missing format metadata', () => {
   const fixture = normalizeBlacff07Fixture({
     id: 2, match_date: '2026-12-19', match_format: 'Hundred-Ball', teams: ['A', 'B'],
   });
   assert.equal(fixture?.format, 'HUNDRED_BALL');
   assert.equal(normalizeBlacff07Fixture({
     id: 3, match_date: '2026-12-19', match_format: null, teams: ['A', 'B'],
-  }), null);
+  })?.format, 'UNKNOWN');
 });
 
 

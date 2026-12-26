@@ -75,13 +75,14 @@ export function normalizeBlacff07Fixture(row: AnyRecord): AnyRecord | null {
   const formatEvidence = rawFormat + ' ' + title + ' ' + String(row.tournament ?? row.series_name ?? row.competition ?? row.event_name ?? '');
   if (!id || !matchDate || !teamA || !teamB || teamA.toUpperCase()==='TBC' || teamB.toUpperCase()==='TBC') return null;
   // Prefer explicit limited-overs evidence in the fixture title when the provider
-  // mislabels a T20I as TEST. Otherwise preserve the Provider's original format.
-  if (!rawFormat && !/\bT20I?\b|\bODI\b|\bTEST\b/i.test(formatEvidence)) return null;
+  // mislabels a T20I as TEST. Preserve unknown and missing provider formats too.
   const titleFormatEvidence = title + ' ' + String(row.tournament ?? row.series_name ?? row.competition ?? row.event_name ?? '');
   const providerTestMislabel = rawFormat === 'TEST' && /\bT20I\b|\bODI\b/i.test(titleFormatEvidence);
-  const format = providerTestMislabel ? (/\bT20I\b/i.test(titleFormatEvidence) ? 'T20' : 'ODI')
+  const providerSoftball = /SOFTBALL/i.test(`${formatEvidence} ${title}`);
+  const format = providerSoftball ? 'SOFTBALL'
+    : providerTestMislabel ? (/\bT20I\b/i.test(titleFormatEvidence) ? 'T20' : 'ODI')
     : rawFormat.includes('LEAGUE') || rawFormat.includes('DOMESTIC') ? 'LEAGUE'
-    : rawFormat.replace(/[^A-Z0-9_]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
+    : (rawFormat.replace(/[^A-Z0-9_]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 40) || 'UNKNOWN');
   const providerStatus = normalizeProviderMatchStatus(row.status);
   // The upcoming endpoint is a scheduled-fixture feed; unknown labels there
   // must remain scheduled rather than becoming UNKNOWN or disappearing.
@@ -281,16 +282,15 @@ export async function syncBlacff07Fixtures(): Promise<{ fetched: number; saved: 
   if (all.length < Number(pagination.total)) throw new Error('CRICKET_FIXTURE_SYNC_INCOMPLETE_PROVIDER_SNAPSHOT');
   const today = indiaDateKey();
   const normalized = all.map(normalizeBlacff07Fixture).filter((x): x is AnyRecord => Boolean(x))
-    .filter((fixture) => fixture.match_date >= today && !isTestCricketMatch(fixture.format, fixture.tournament));
+    .filter((fixture) => fixture.match_date >= today);
   const skipReasons: Record<string, number> = {};
   const skipSamples: Array<Record<string, unknown>> = [];
   for (const row of all) {
     const fixture = normalizeBlacff07Fixture(row);
     const reason = !fixture ? fixtureSkipReason(row)
-      : isTestCricketMatch(fixture.format, fixture.tournament) ? 'test_match_excluded'
       : fixture.match_date < today ? 'past_fixture'
       : 'normalization_rejected';
-    if (!fixture || fixture.match_date < today || isTestCricketMatch(fixture.format, fixture.tournament)) {
+    if (!fixture || fixture.match_date < today) {
       skipReasons[reason] = (skipReasons[reason] || 0) + 1;
       if (skipSamples.filter(sample => sample.reason === reason).length < 3) {
         skipSamples.push({

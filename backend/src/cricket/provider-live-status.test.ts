@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { effectivePlayerCricketStatus, isCompletedByProviderInnings, isProviderScoreLive, normalizeProviderMatchStatus, preserveTerminalProviderMatchStatus, shouldIgnoreStaleProviderMatchUpdate } from './provider-live-status';
+import { resolveCricketExchangeMarketConfig, effectivePlayerCricketStatus, isCompletedByProviderInnings, isProviderScoreLive, normalizeProviderMatchStatus, preserveTerminalProviderMatchStatus, shouldIgnoreStaleProviderMatchUpdate } from './provider-live-status';
 
 const now = Date.parse('2026-12-20T15:30:00.000Z');
 
@@ -122,4 +122,29 @@ test('recognizes completed limited-overs innings even when the top-level provide
   assert.equal(isCompletedByProviderInnings(innings, 3, 'Test', null), false);
   assert.equal(isCompletedByProviderInnings([{ completed: true }, { completed: false }], 2, 'T20', null), false);
   assert.equal(isCompletedByProviderInnings([], 2, 'T20', 'Team won by 5 wickets'), true);
+});
+
+
+test('opens scheduled exchange markets when Admin enables betting', () => {
+  const now = Date.parse('2026-12-26T12:00:00.000Z');
+  assert.deepEqual(resolveCricketExchangeMarketConfig(true, 'SCHEDULED', null, now),
+    { enabled: true, status: 'OPEN', liveScoreFresh: false });
+});
+
+test('sets live exchange markets to IN_PLAY when the score feed is fresh', () => {
+  const now = Date.parse('2026-12-26T12:00:00.000Z');
+  assert.deepEqual(resolveCricketExchangeMarketConfig(true, 'LIVE', new Date(now - 5_000).toISOString(), now),
+    { enabled: true, status: 'IN_PLAY', liveScoreFresh: true });
+});
+
+test('keeps live exchange betting suspended when the score feed is stale', () => {
+  const now = Date.parse('2026-12-26T12:00:00.000Z');
+  assert.deepEqual(resolveCricketExchangeMarketConfig(true, 'LIVE', new Date(now - 60_000).toISOString(), now),
+    { enabled: false, status: 'SUSPENDED', liveScoreFresh: false });
+});
+
+test('suspends exchange markets when Admin closes betting or match is terminal', () => {
+  const now = Date.parse('2026-12-26T12:00:00.000Z');
+  assert.equal(resolveCricketExchangeMarketConfig(false, 'SCHEDULED', null, now).status, 'SUSPENDED');
+  assert.equal(resolveCricketExchangeMarketConfig(true, 'COMPLETED', null, now).enabled, false);
 });
