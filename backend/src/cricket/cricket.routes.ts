@@ -22,6 +22,7 @@ import { OpenBetMatchCursor } from './open-bet-match-cursor';
 import { ScoreDrivenOddsRefreshGate } from './score-driven-odds-refresh-gate';
 import { getProviderOrderBookQuotes } from './provider-order-book-cache';
 import { retryCachedProviderFinalResult } from './provider-final-result-cache';
+import { buildProviderLiveMatchMetadataRows } from './provider-live-match-publication';
 
 export const cricketRouter = Router();
 
@@ -858,7 +859,32 @@ export async function syncCricketProviderLiveMatches(): Promise<void> {
     ['LIVE', 'INNINGS_BREAK', 'COMPLETED', 'CANCELLED'].includes(String(score.status || '').toUpperCase()));
   if (!actionable.length) return;
   const matchIds = actionable.map((score:any) => String(score.matchId || '')).filter(Boolean);
+  // Publish only canonical fixture metadata for fresh provider LIVE matches.
+  // Scores, scorecards, probabilities and generated odds remain transient in
+  // the backend cache; this metadata row lets the player use the same match ID
+  // for the existing market and atomic bet endpoints.
   const now = Date.now();
+  // Do not issue a metadata INSERT on every 3-second score tick. The five-minute
+  // metadata cache suppresses duplicate publication after the first successful
+  // lookup; failed/missing rows remain eligible for retry.
+  const playerMetadataRows = buildProviderLiveMatchMetadataRows(actionable, indiaDateKey())
+    .filter((row) => {
+      const cached = providerLiveMatchMetadataCache.get(row.id);
+      return !cached || cached.expiresAt <= now;
+    });
+  if (playerMetadataRows.length) {
+    try {
+      await supabaseRequest<any[]>('POST', 'cricket_matches?on_conflict=id', playerMetadataRows,
+        'resolution=ignore-duplicates,return=minimal');
+      console.info('[cricket-player-feed] provider live match metadata published', {
+        count: playerMetadataRows.length,
+      });
+    } catch (error:any) {
+      console.warn('[cricket-player-feed] provider live match metadata publication failed', {
+        count: playerMetadataRows.length, reason:error?.message || String(error),
+      });
+    }
+  }
   for (const [id, entry] of providerLiveMatchMetadataCache) {
     if (entry.expiresAt <= now && !matchIds.includes(id)) providerLiveMatchMetadataCache.delete(id);
   }
