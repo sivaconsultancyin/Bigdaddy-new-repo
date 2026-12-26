@@ -34,6 +34,10 @@ test('recognizes Test formats for inclusion while retaining strict fixture valid
   assert.equal(isTestCricketMatch('T20I', 'Big Bash League'), false);
   const softball = normalizeBlacff07Fixture({ ...base, id: 4, match_format: 'Softball', tournament: 'Softball League' });
   assert.equal(softball?.format, 'SOFTBALL');
+  const softballT20Label = normalizeBlacff07Fixture({ ...base, id: 5, match_format: 'T20', tournament: 'Softball League' });
+  assert.equal(softballT20Label?.format, 'SOFTBALL');
+  const softballTournamentOnly = normalizeBlacff07Fixture({ ...base, id: 6, match_format: '', tournament: 'Softball League' });
+  assert.equal(softballTournamentOnly?.format, 'SOFTBALL');
   assert.equal(normalizeBlacff07Fixture({ ...base, match_format: 'ODI', match_date: null }), null);
   assert.equal(normalizeBlacff07Fixture({ ...base, match_format: 'ODI', teams: ['TBC', 'TBC'] }), null);
 });
