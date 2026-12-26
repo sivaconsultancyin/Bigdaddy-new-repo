@@ -527,7 +527,7 @@ cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, Us
       const status = String(row.status || '').toUpperCase();
       const active = ['LIVE','IN_PROGRESS','INNINGS_BREAK'].includes(status) ||
         (status === 'UNKNOWN' && hasProviderLiveScoreEvidence(row));
-      return active && cricketFeedFormat(row.matchFormat, row.tournament) !== 'TEST';
+      return active;
     });
     const completedRows = (cachedScores || []).filter((row:any) =>
       ['COMPLETED','FINISHED','RESULT','NO_RESULT'].includes(String(row.status).toUpperCase()));
@@ -551,7 +551,7 @@ cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, Us
       const key = `blacff07-${live.matchId}`;
       if (output.has(key)) continue;
       const format = cricketFeedFormat(live.matchFormat, live.tournament);
-      if (!format || format === 'TEST') continue;
+      if (!format) continue;
       const id = String(live.matchId);
       output.set(key, { fixtureKey:key, tournament:live.tournament || 'Cricket', format,
         matchCategory:'INTERNATIONAL', teamA:live.teamA, teamB:live.teamB,
@@ -586,7 +586,7 @@ cricketRouter.post('/matches/from-feed', authenticateJWT, requireRole(UserRole.O
     if (!teamA || !teamB || teamA.toLowerCase()===teamB.toLowerCase()) return res.status(400).json({error:'CRICKET_FEED_TEAMS_INVALID'});
     const tournament = String(fixture?.tournament || live?.tournament || 'Cricket').slice(0,120);
     const format = cricketFeedFormat(fixture?.format || live?.matchFormat, tournament);
-    if (!format || !['T20','ODI','LEAGUE'].includes(format)) return res.status(400).json({error:'CRICKET_FORMAT_NOT_SUPPORTED_FOR_PLAYER_SCORING'});
+    if (!format || !['T20','ODI','LEAGUE','TEST','SOFTBALL'].includes(format)) return res.status(400).json({error:'CRICKET_FORMAT_NOT_SUPPORTED_FOR_PLAYER_SCORING'});
     const row = {
       id, source_name:'blacff07/cricket-api', external_match_id:id, tournament, format,
       match_category:['DOMESTIC','LEAGUE'].includes(String(fixture?.category || '').toUpperCase())?'DOMESTIC':'INTERNATIONAL',
@@ -973,7 +973,6 @@ cricketRouter.get('/matches', async (_req, res) => {
     const playerMatches = (Array.isArray(rows) ? rows : []).filter((row:any) => {
       const score = scoreByMatchId.get(String(row.id));
       const status = effectivePlayerMatchStatus(row, score);
-      if (String(row.format || '').toUpperCase() === 'TEST') return false;
       if (terminalStatuses.includes(status) || ['LIVE','INNINGS_BREAK'].includes(status)) return true;
       if (status !== 'SCHEDULED' || !row.match_date) return false;
       // Show every future fixture, not only the next 24 hours. Keep a short

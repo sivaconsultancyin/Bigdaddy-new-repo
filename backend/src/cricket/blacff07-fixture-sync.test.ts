@@ -25,13 +25,15 @@ test('maps provider Preview and Upcoming Match labels to SCHEDULED', () => {
   assert.equal(normalizeBlacff07Fixture({ ...base, status: 'Complete' })?.status, 'COMPLETED');
 });
 
-test('recognizes Test formats for exclusion while retaining strict fixture validation', () => {
+test('recognizes Test formats for inclusion while retaining strict fixture validation', () => {
   const base = { id: 1, match_date: '2026-12-19', teams: ['India', 'Sri Lanka'], status: 'Upcoming' };
   assert.equal(normalizeBlacff07Fixture({ ...base, match_format: 'TEST' })?.format, 'TEST');
   assert.equal(isTestCricketMatch('TEST'), true);
   assert.equal(isTestCricketMatch('First-Class'), true);
   assert.equal(isTestCricketMatch('Four-Day'), true);
   assert.equal(isTestCricketMatch('T20I', 'Big Bash League'), false);
+  const softball = normalizeBlacff07Fixture({ ...base, id: 4, match_format: 'Softball', tournament: 'Softball League' });
+  assert.equal(softball?.format, 'SOFTBALL');
   assert.equal(normalizeBlacff07Fixture({ ...base, match_format: 'ODI', match_date: null }), null);
   assert.equal(normalizeBlacff07Fixture({ ...base, match_format: 'ODI', teams: ['TBC', 'TBC'] }), null);
 });

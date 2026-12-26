@@ -13,6 +13,12 @@ test('preserves recognized T20, ODI, and Test formats', () => {
   assert.equal(normalizeCricketFeedFormat('Test Match', ''), 'TEST');
 });
 
+test('recognizes softball independently of cricket formats', () => {
+  assert.equal(normalizeCricketFeedFormat('Softball', ''), 'SOFTBALL');
+  assert.equal(normalizeCricketFeedFormat('T20', 'Softball League'), 'SOFTBALL');
+  assert.equal(cricketFormatOversLimit('Softball', ''), 0);
+});
+
 test('does not infer a format from an empty provider label', () => {
   assert.equal(normalizeCricketFeedFormat('', ''), null);
 });

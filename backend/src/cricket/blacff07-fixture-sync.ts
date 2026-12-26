@@ -281,16 +281,15 @@ export async function syncBlacff07Fixtures(): Promise<{ fetched: number; saved: 
   if (all.length < Number(pagination.total)) throw new Error('CRICKET_FIXTURE_SYNC_INCOMPLETE_PROVIDER_SNAPSHOT');
   const today = indiaDateKey();
   const normalized = all.map(normalizeBlacff07Fixture).filter((x): x is AnyRecord => Boolean(x))
-    .filter((fixture) => fixture.match_date >= today && !isTestCricketMatch(fixture.format, fixture.tournament));
+    .filter((fixture) => fixture.match_date >= today);
   const skipReasons: Record<string, number> = {};
   const skipSamples: Array<Record<string, unknown>> = [];
   for (const row of all) {
     const fixture = normalizeBlacff07Fixture(row);
     const reason = !fixture ? fixtureSkipReason(row)
-      : isTestCricketMatch(fixture.format, fixture.tournament) ? 'test_match_excluded'
       : fixture.match_date < today ? 'past_fixture'
       : 'normalization_rejected';
-    if (!fixture || fixture.match_date < today || isTestCricketMatch(fixture.format, fixture.tournament)) {
+    if (!fixture || fixture.match_date < today) {
       skipReasons[reason] = (skipReasons[reason] || 0) + 1;
       if (skipSamples.filter(sample => sample.reason === reason).length < 3) {
         skipSamples.push({
