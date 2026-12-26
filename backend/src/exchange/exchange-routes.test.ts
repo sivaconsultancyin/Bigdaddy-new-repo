@@ -57,7 +57,7 @@ test('Cricket Match Odds uses the exchange while legacy non-Match-Odds markets r
   assert.ok(playerUi.includes('Cancel unmatched'));
   assert.ok(playerUi.includes('matched_odds'));
   assert.ok(playerUi.includes('Place Exchange Order'));
-  assert.ok(playerUi.includes('const indicative=exchangeMarket?.effective_odds'));
+  assert.ok(playerUi.includes('const cachedMatchOdds=(market?.providerPricing||[]).find'));
   assert.ok(playerUi.includes('quote(indicative.backA)'));
   assert.ok(playerUi.includes('quote(indicative.layA)'));
   assert.ok(!playerUi.includes('const fallback=(v:number)=>Number.isFinite(v)&&v>=1.01?v:2;'));
