@@ -25,6 +25,7 @@ test('keeps innings-break state and avoids publishing Test, softball, or invalid
     { matchId: 'soft-1', status: 'LIVE', teamA: 'A', teamB: 'B', matchFormat: 'T20', tournament: 'Softball league' },
     { matchId: 'bad-1', status: 'LIVE', teamA: 'A', teamB: 'A', matchFormat: 'T20' },
     { matchId: 'stale-1', status: 'UNKNOWN', teamA: 'A', teamB: 'B', matchFormat: 'T20' },
+    { matchId: 'unsupported-1', status: 'LIVE', teamA: 'A', teamB: 'B', matchFormat: 'HUNDRED_BALL' },
   ], '2026-12-26');
   assert.equal(rows.length, 1);
   assert.equal(rows[0].id, 'break-1');

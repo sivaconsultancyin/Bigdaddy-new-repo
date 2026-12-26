@@ -48,7 +48,7 @@ export function buildProviderLiveMatchMetadataRows(
     const tournament = String(score?.tournament || 'Cricket').trim().slice(0, 120) || 'Cricket';
     const rawFormat = String(score?.matchFormat || score?.format || '').trim();
     const format = normalizeCricketFeedFormat(rawFormat, tournament);
-    if (!format || format === 'TEST' || /SOFTBALL/i.test(`${rawFormat} ${tournament}`)) continue;
+    if (!format || !['T20', 'ODI', 'LEAGUE'].includes(format) || /SOFTBALL/i.test(`${rawFormat} ${tournament}`)) continue;
     const suppliedDate = String(score?.matchDate || score?.match_date || '');
     const matchDate = /^\d{4}-\d{2}-\d{2}$/.test(suppliedDate) ? suppliedDate : today;
     const suppliedTime = String(score?.startTime || score?.start_time || '');
