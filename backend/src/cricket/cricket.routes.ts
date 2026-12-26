@@ -9,7 +9,7 @@ import { backendWalletService } from '../services/wallet.service';
 import { DEFAULT_MARKET_MARGIN_BPS, calculateLiquidityFairProbability, calculateScoreDrivenWinProbability, deriveCricketChaseTarget, normalizeCricketTeamName, parseProviderTeamAWinProbability, priceFancyMarket, priceStandardMarket, scoreDrivenFairOdds, validateCricketScoreSnapshot } from './odds-engine';
 import { effectivePlayerCricketStatus, isCompletedByProviderInnings } from './provider-live-status';
 import { getCricketLiveScoreSnapshot } from './cricket-live-score-cache';
-import { isScheduledFixtureVisibleDuringStartGrace, scheduledFixtureStartAt } from './scheduled-match-poller';
+import { hasProviderLiveScoreEvidence, isScheduledFixtureVisibleDuringStartGrace, scheduledFixtureStartAt } from './scheduled-match-poller';
 import { broadcastExchangeEvent } from '../services/realtime-ws.service';
 import { buildPlayerMarketResponse, persistProviderMatchMarket } from './provider-market-bootstrap';
 import { cricketFormatOversLimit, normalizeCricketFeedFormat } from './cricket-format';
@@ -620,6 +620,47 @@ export async function syncCricketScheduledMatchesNearStart(): Promise<{ due: num
 /** Final results arrive in the same signed push stream; never fetch them from the provider. */
 export async function syncCricketOpenBetProviderResults(): Promise<{ openMatches: number; checked: number; completed: number; failures: number }> {
   return { openMatches: 0, checked: 0, completed: 0, failures: 0 };
+}
+
+async function autoPublishPlayerWindowFixtures(): Promise<void> {
+  const now = Date.now();
+  const end = now + 24 * 60 * 60 * 1000;
+  const today = indiaDateKey();
+  const tomorrow = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' })
+    .format(new Date(end));
+  const fixtures = await supabaseRequest<any[]>('GET',
+    'cricket_fixtures?select=*&source_name=eq.blacff07%2Fcricket-api&status=eq.SCHEDULED&match_date=gte.' + today +
+    '&match_date=lte.' + tomorrow + '&order=match_date.asc,start_time.asc&limit=1000');
+  const rows: any[] = [];
+  for (const fixture of fixtures || []) {
+    const format = cricketFeedFormat(fixture.format, fixture.tournament);
+    if (!format || format === 'TEST') continue;
+    const teamA = String(fixture.team_a || '').trim();
+    const teamB = String(fixture.team_b || '').trim();
+    if (!teamA || !teamB || teamA.toLowerCase() === teamB.toLowerCase()) continue;
+    const date = String(fixture.match_date || '');
+    const rawTime = String(fixture.start_time || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !rawTime) continue;
+    const startsAt = scheduledFixtureStartAt(fixture);
+    if (startsAt === null || startsAt < now || startsAt > end) continue;
+    const externalId = String(fixture.external_match_id || String(fixture.fixture_key || '').slice('blacff07-'.length));
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(externalId)) continue;
+    rows.push({
+      id: externalId, source_name: 'blacff07/cricket-api', external_match_id: externalId,
+      tournament: String(fixture.tournament || 'Cricket').slice(0,120), format,
+      match_category: ['DOMESTIC','LEAGUE'].includes(String(fixture.category || '').toUpperCase()) ? 'DOMESTIC' : 'INTERNATIONAL',
+      team_a: teamA, team_b: teamB, venue: String(fixture.venue || 'To be confirmed').slice(0,160),
+      match_date: date, start_time: rawTime, time_zone: fixture.time_zone || 'Asia/Kolkata',
+      overs_limit: cricketFormatOversLimit(format, fixture.tournament),
+      team_a_squad: [], team_b_squad: [], team_a_players: [], team_b_players: [],
+      status: 'SCHEDULED',
+      created_by: 'system:cricket-api', updated_by: 'system:cricket-api',
+    });
+  }
+  if (rows.length) {
+    await supabaseRequest<any[]>('POST', 'cricket_matches?on_conflict=id', rows,
+      'resolution=ignore-duplicates,return=minimal');
+  }
 }
 
 /** Scheduled provider-to-player publication; never run write work inside a player GET. */
