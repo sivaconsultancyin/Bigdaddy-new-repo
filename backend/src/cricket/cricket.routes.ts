@@ -899,10 +899,17 @@ export async function syncCricketProviderLiveMatches(): Promise<void> {
   if (missingIds.length) {
     const ids = missingIds.map(encodeURIComponent);
     const matches = await supabaseRequest<any[]>('GET',
-      `cricket_matches?select=id,status,tournament,format,overs_limit,team_a,team_b,match_date,updated_at&source_name=eq.blacff07%2Fcricket-api&id=in.(${ids.join(',')})&limit=200`);
+      `cricket_matches?select=id,status,tournament,format,overs_limit,team_a,team_b,match_date,updated_at&id=in.(${ids.join(',')})&limit=200`);
     for (const match of matches || []) {
       providerLiveMatchMetadataCache.set(String(match.id), {
         row: match, expiresAt: now + PROVIDER_LIVE_MATCH_METADATA_TTL_MS,
+      });
+    }
+    const resolvedIds = new Set((matches || []).map((match:any) => String(match.id)));
+    const unresolvedIds = missingIds.filter((id) => !resolvedIds.has(String(id)));
+    if (unresolvedIds.length) {
+      console.warn('[cricket-odds] canonical match metadata missing for live provider scores', {
+        missingMatchIds: unresolvedIds,
       });
     }
   }
