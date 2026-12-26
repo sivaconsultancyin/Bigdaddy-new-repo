@@ -82,3 +82,22 @@ test('server mounts exchange API and WebSocket broadcasts market-scoped events',
   assert.ok(realtime.includes('broadcastExchangeEvent'));
   assert.ok(realtime.includes("message?.type === 'exchange:subscribe'"));
 });
+
+test('provider odds never auto-resume an existing suspended or owner-disabled exchange market', () => {
+  assert.ok(cricket.includes('createdExchangeMarket=false'));
+  assert.ok(cricket.includes("...(createdExchangeMarket?{status:'IN_PLAY'}:{})"));
+  assert.ok(cricket.includes('Never auto-resume an existing suspended market'));
+  assert.ok(!cricket.includes("status:oddsMetadata.exchangeEnabled?'IN_PLAY':'SUSPENDED'"));
+});
+
+test('generated Bookmaker odds are returned by the backend and consumed by the player card', () => {
+  assert.ok(cricket.includes("pricing:listProviderMarketOdds(String(req.params.matchId))"));
+  assert.ok(playerUi.includes("providerPricing:Array.isArray(m.pricing)?m.pricing:[]"));
+  assert.ok(playerUi.includes("marketType).toUpperCase()==='BOOKMAKER'"));
+  assert.ok(playerUi.includes('generated?.backA??get(\'back\',\'a\')'));
+});
+
+test('player market response is the local-instance source of generated Match Odds', () => {
+  assert.ok(playerUi.includes('cachedMatchOdds?.effectiveOdds||exchangeMarket?.effective_odds'));
+  assert.ok(cricket.includes('on-demand market refresh failed'));
+});
