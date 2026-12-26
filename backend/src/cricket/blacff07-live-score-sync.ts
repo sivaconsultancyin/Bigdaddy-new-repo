@@ -29,14 +29,24 @@ function resolveTeamAlias(value: unknown): string {
   return TEAM_NAME_ALIASES[key] || raw;
 }
 function titleTeamAliases(title: string): string[] {
-  // Some provider titles omit "vs", repeating short team codes around the score.
+  // Compact live titles may repeat both team codes before the score, e.g.
+  // "RSA RSA 247 ENG ENG 8-0 Day 1". Recover exactly two distinct known teams
+  // from the title rather than requiring one code on each side of the score.
+  const tokens = title.toUpperCase().match(/[A-Z]+(?:-[A-Z]+)?/g) || [];
+  const aliases = [...new Set(tokens
+    .map((token) => TEAM_NAME_ALIASES[token])
+    .filter((team): team is string => Boolean(team)))];
+  if (aliases.length === 2) return aliases;
+
+  // For titles containing extra competition/team aliases, keep the stricter
+  // score-relative fallback to avoid guessing which two teams are playing.
   const scoreAt = title.search(/\b\d{1,4}\s*[-/]\s*\d{1,2}\b/);
   if (scoreAt < 0) return [];
   const before = title.slice(0, scoreAt);
   const after = title.slice(scoreAt).replace(/^\s*\d{1,4}\s*[-/]\s*\d{1,2}\b/, '');
   const findAlias = (part: string): string => {
-    const tokens = part.toUpperCase().match(/[A-Z]+(?:-[A-Z]+)?/g) || [];
-    for (const token of tokens) if (TEAM_NAME_ALIASES[token]) return TEAM_NAME_ALIASES[token];
+    const partTokens = part.toUpperCase().match(/[A-Z]+(?:-[A-Z]+)?/g) || [];
+    for (const token of partTokens) if (TEAM_NAME_ALIASES[token]) return TEAM_NAME_ALIASES[token];
     return '';
   };
   const first = findAlias(before), second = findAlias(after);
