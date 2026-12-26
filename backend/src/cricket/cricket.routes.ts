@@ -293,6 +293,7 @@ type ProviderOddsMetadata = {
   expiresAt: number;
   exchangeId: string | null;
   exchangeEnabled: boolean;
+  exchangeStatus: string;
 };
 const providerOddsMetadataCache = new Map<string, ProviderOddsMetadata>();
 const PROVIDER_ODDS_METADATA_TTL_MS = 60_000;
@@ -322,12 +323,13 @@ async function getProviderOddsMetadata(matchId: string): Promise<ProviderOddsMet
 
   const encodedId = encodeURIComponent(key);
   const exchangeRows = await supabaseRequest<any[]>('GET',
-    `exchange_markets?select=id,enabled&sport=eq.CRICKET&event_id=eq.${encodedId}&market_type=eq.MATCH_ODDS&limit=1`);
+    `exchange_markets?select=id,enabled,status&sport=eq.CRICKET&event_id=eq.${encodedId}&market_type=eq.MATCH_ODDS&limit=1`);
   const exchangeId = exchangeRows?.[0]?.id ? String(exchangeRows[0].id) : null;
   const metadata: ProviderOddsMetadata = {
     expiresAt: now + PROVIDER_ODDS_METADATA_TTL_MS,
     exchangeId,
     exchangeEnabled: exchangeRows?.[0]?.enabled === true,
+    exchangeStatus: String(exchangeRows?.[0]?.status || 'SUSPENDED').toUpperCase(),
   };
   pruneProviderOddsMetadataCache(now);
   providerOddsMetadataCache.set(key, metadata);
@@ -336,7 +338,7 @@ async function getProviderOddsMetadata(matchId: string): Promise<ProviderOddsMet
 
 const scoreDrivenOddsRefreshGate = new ScoreDrivenOddsRefreshGate(60_000);
 
-async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-odds-engine'):Promise<boolean> {
+async function refreshScoreDrivenMarketOdds(match:any):Promise<boolean> {
   if(!match)return false;
   // Provider live-score cache is the authoritative source for ball-by-ball
   // state; cricket_matches stores fixture metadata and may lag between syncs.
@@ -385,6 +387,7 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
     });
   }
   const oddsMetadata = await getProviderOddsMetadata(String(match.id));
+  if (['SETTLED','CLOSED'].includes(oddsMetadata.exchangeStatus)) return false;
   // Order-book state is live betting data: never retain quotes in the metadata cache.
   const liquidityQuotes = oddsMetadata.exchangeId
     ? await getProviderOrderBookQuotes(oddsMetadata.exchangeId, () =>
@@ -428,6 +431,7 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
       exchangeId=created?.[0]?.id ? String(created[0].id) : null;
       oddsMetadata.exchangeId=exchangeId;
       oddsMetadata.exchangeEnabled=Boolean(exchangeId);
+      oddsMetadata.exchangeStatus='SUSPENDED';
     }
     if(exchangeId){
       // Persist only the market identity and score-freshness timestamp required
@@ -437,6 +441,7 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
         {event_status:'LIVE',status:oddsMetadata.exchangeEnabled?'IN_PLAY':'SUSPENDED',
           last_score_at:updatedAt,updated_at:new Date().toISOString()},
         'return=minimal');
+      oddsMetadata.exchangeStatus=oddsMetadata.exchangeEnabled?'IN_PLAY':'SUSPENDED';
       const matchOdds=getProviderMarketOdds(String(match.id),'MATCH_ODDS');
       broadcastExchangeEvent(String(exchangeId),{
         type:'exchange:update',event:'FAIR_ODDS_UPDATED',sequence:null,
