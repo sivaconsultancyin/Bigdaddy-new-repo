@@ -6,7 +6,7 @@ import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 import { UserRole } from '../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../shared/src/constants';
 import { backendWalletService } from '../services/wallet.service';
-import { DEFAULT_MARKET_MARGIN_BPS, calculateLiquidityFairProbability, calculateScoreDrivenWinProbability, deriveCricketChaseTarget, normalizeCricketTeamName, normalizeWinProbabilityForOdds, parseProviderTeamAWinProbability, priceFancyMarket, priceStandardMarket, scoreDrivenFairOdds, validateCricketScoreSnapshot } from './odds-engine';
+import { DEFAULT_MARKET_MARGIN_BPS, calculateLiquidityFairProbability, calculateScoreDrivenWinProbability, deriveCricketChaseTarget, normalizeCricketTeamName, normalizeWinProbabilityForOdds, selectCricketOddsProbability, parseProviderTeamAWinProbability, priceFancyMarket, priceStandardMarket, scoreDrivenFairOdds, validateCricketScoreSnapshot } from './odds-engine';
 import { effectivePlayerCricketStatus, isCompletedByProviderInnings, resolveCricketExchangeMarketConfig } from './provider-live-status';
 import { requestBlacff07 } from './blacff07-cricket-provider';
 import { fanOutCricketLiveScores, mergeProviderScorecardDetails, normalizeBlacff07LiveScore } from './blacff07-live-score-sync';
@@ -369,7 +369,7 @@ async function refreshScoreDrivenMarketOdds(match:any):Promise<boolean> {
     bowlingTeam:normalizeCricketTeamName(score?.bowlingTeam||match.bowling_team||''),
     teamA,teamB,
   };
-  if(!Number.isFinite(snapshot.oversLimit)||snapshot.oversLimit<=0||!teamA||!teamB||teamA===teamB)return false;
+  if(!teamA||!teamB||teamA===teamB)return false;
   // Score feeds can publish the same scoreboard every 3 seconds. Skip repeated
   // odds calculations for identical score states, but refresh the exchange's
   // score-freshness timestamp on a short heartbeat.
@@ -400,10 +400,19 @@ async function refreshScoreDrivenMarketOdds(match:any):Promise<boolean> {
   const providerProbability=score?.raw_payload?.predictions?.win_probability??score?.winProbability;
   const providerWinProbability=parseProviderTeamAWinProbability(providerProbability,teamA,teamB);
   const scoreWinProbability=scoreSnapshotValid?calculateScoreDrivenWinProbability(snapshot):null;
-  const pricingSource=liquidityProbability!==null?'LIQUIDITY'
-    :providerWinProbability!==null?'PROVIDER_PROBABILITY':'SCORE_MODEL';
-  const rawProbabilityA=liquidityProbability??providerWinProbability??scoreWinProbability;
-  if(rawProbabilityA===null)return false;
+  const existingOdds=listProviderMarketOdds(String(match.id));
+  const selectedPricing=selectCricketOddsProbability({
+    liquidityProbability,providerProbability:providerWinProbability,scoreProbability:scoreWinProbability,
+    hasExistingOdds:existingOdds.length>0,
+  });
+  const pricingSource=selectedPricing.source;
+  const rawProbabilityA=selectedPricing.probabilityA;
+  if(rawProbabilityA===null||pricingSource===null){
+    console.info('[cricket-odds] no valid probability available; keeping existing generated prices',{
+      matchId:String(match.id),scoreSnapshotValid,hasExistingOdds:existingOdds.length>0,
+    });
+    return false;
+  }
   // Provider probabilities can be arbitrarily close to 0/1. The exchange
   // rejects prices below 1.01, so normalize to the executable range before
   // generating either market rather than dropping the entire repricing cycle.
