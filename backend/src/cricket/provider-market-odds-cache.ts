@@ -7,7 +7,7 @@ export type ProviderMarketOdds = {
   fairOdds: { backA: number; layA: number; backB: number; layB: number };
   effectiveOdds: { backA: number; layA: number; backB: number; layB: number };
   marginBps: number;
-  source: 'LIQUIDITY' | 'PROVIDER_PROBABILITY' | 'SCORE_MODEL';
+  source: 'LIQUIDITY' | 'PROVIDER_PROBABILITY' | 'SCORE_MODEL' | 'OPENING_MARKET';
   updatedAt: string;
 };
 
