@@ -268,7 +268,7 @@ export async function persistBlacff07FixtureWebhook(row: AnyRecord): Promise<{ s
   if (isTestCricketMatch(normalized.format, normalized.tournament)) {
     throw new Error('CRICKET_WEBHOOK_TEST_MATCH_EXCLUDED');
   }
-  if (/soft\\s*ball/i.test(JSON.stringify(row))) {
+  if (/soft\s*ball/i.test(JSON.stringify(row))) {
     throw new Error('CRICKET_WEBHOOK_SOFTBALL_EXCLUDED');
   }
   await saveFixtures([normalized]);

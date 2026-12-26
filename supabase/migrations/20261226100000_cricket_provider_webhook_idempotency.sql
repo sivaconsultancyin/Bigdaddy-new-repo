@@ -81,6 +81,11 @@ BEGIN
     RETURN 'STALE';
   END IF;
 
+  IF v_cursor.in_flight_event_id = p_event_id
+     AND v_cursor.lease_until > NOW() THEN
+    RETURN 'IN_PROGRESS';
+  END IF;
+
   IF v_cursor.in_flight_event_id IS NOT NULL
      AND v_cursor.in_flight_event_id <> p_event_id
      AND v_cursor.lease_until > NOW() THEN
