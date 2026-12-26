@@ -1081,22 +1081,33 @@ cricketRouter.patch('/matches/:matchId/market', authenticateJWT, requireRole(Use
       const cachedScores=await getCricketLiveScoreSnapshot();
       const liveScore:any=(cachedScores||[]).find((score:any)=>String(score.matchId)===String(match.id));
       const effectiveStatus=String(liveScore?.status||match.status||'SCHEDULED').toUpperCase();
-      const exchangeEnabled=bettingOpen&&['SCHEDULED','LIVE','INNINGS_BREAK'].includes(effectiveStatus);
+      const isLive=effectiveStatus==='LIVE'||effectiveStatus==='INNINGS_BREAK';
+      const scoreAt=Date.parse(String(liveScore?.updatedAt||''));
+      const liveScoreFresh=Number.isFinite(scoreAt)&&Date.now()-scoreAt>=-2*60*1000&&Date.now()-scoreAt<=20_000;
+      // Manual odds may be saved while a live score feed is stale, but exchange
+      // betting must remain suspended until the score timestamp is fresh.
+      const exchangeEnabled=bettingOpen&&['SCHEDULED','LIVE','INNINGS_BREAK'].includes(effectiveStatus)&&(!isLive||liveScoreFresh);
       const existing=await supabaseRequest<any[]>('GET',
         `exchange_markets?select=id&sport=eq.CRICKET&event_id=eq.${encodeURIComponent(String(match.id))}&market_type=eq.MATCH_ODDS&limit=1`);
       const exchangePayload={...(existing?.[0]?.id?{}:{id:randomUUID()}),sport:'CRICKET',event_id:String(match.id),market_type:'MATCH_ODDS',selection_a:'A',selection_b:'B',
         status:'SUSPENDED',enabled:false,event_status:effectiveStatus,
+        ...(isLive&&liveScoreFresh?{last_score_at:new Date(scoreAt).toISOString()}:{}),
         max_order_stake:'10000000',max_market_liability:'50000000',created_by:req.user!.id,updated_at:new Date().toISOString()};
       const saved=existing?.[0]?.id
         ? await supabaseRequest<any[]>('PATCH',`exchange_markets?id=eq.${encodeURIComponent(String(existing[0].id))}&select=*`,exchangePayload,'return=representation')
         : await supabaseRequest<any[]>('POST','exchange_markets?select=*',exchangePayload,'return=representation');
       exchangeMarket=saved?.[0]||null;
       if(exchangeMarket?.id){
-        exchangeMarket=await supabaseRequest<any>('POST','rpc/exchange_configure_market',{
-          p_market_id:String(exchangeMarket.id),p_enabled:exchangeEnabled,
-          p_status:exchangeEnabled&&!['LIVE','INNINGS_BREAK'].includes(effectiveStatus)?'OPEN':'SUSPENDED',
-          p_actor_id:req.user!.id
-        });
+        if(exchangeEnabled&&isLive){
+          exchangeMarket=await supabaseRequest<any>('POST','rpc/exchange_set_market_status',{
+            p_market_id:String(exchangeMarket.id),p_status:'IN_PLAY',p_actor_id:req.user!.id
+          });
+        }else{
+          exchangeMarket=await supabaseRequest<any>('POST','rpc/exchange_configure_market',{
+            p_market_id:String(exchangeMarket.id),p_enabled:exchangeEnabled,
+            p_status:exchangeEnabled?'OPEN':'SUSPENDED',p_actor_id:req.user!.id
+          });
+        }
       }
     }
     return res.json({...result,marginBps,effectiveOdds,exchangeMarket});
