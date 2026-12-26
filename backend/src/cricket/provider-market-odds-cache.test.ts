@@ -7,6 +7,7 @@ import {
   setProviderMarketOdds,
 } from './provider-market-odds-cache';
 
+const baseNow = Date.now();
 const odds = {
   matchId: 'match-1',
   marketType: 'MATCH_ODDS' as const,
@@ -15,20 +16,20 @@ const odds = {
   effectiveOdds: { backA: 1.63, layA: 1.65, backB: 2.44, layB: 2.46 },
   marginBps: 250,
   source: 'SCORE_MODEL' as const,
-  updatedAt: new Date(10_000).toISOString(),
+  updatedAt: new Date(baseNow).toISOString(),
 };
 
 test('stores and returns generated odds without database persistence', () => {
   clearProviderMarketOddsCache();
   setProviderMarketOdds(odds);
-  assert.deepEqual(getProviderMarketOdds('match-1', 'MATCH_ODDS', 10_001), odds);
-  assert.equal(listProviderMarketOdds('match-1', 10_001).length, 1);
+  assert.deepEqual(getProviderMarketOdds('match-1', 'MATCH_ODDS', baseNow + 1), odds);
+  assert.equal(listProviderMarketOdds('match-1', baseNow + 1).length, 1);
 });
 
 test('expires odds after the live-score cache freshness window', () => {
   clearProviderMarketOddsCache();
   setProviderMarketOdds(odds);
-  assert.equal(getProviderMarketOdds('match-1', 'MATCH_ODDS', 10_000 + 180_001), null);
+  assert.equal(getProviderMarketOdds('match-1', 'MATCH_ODDS', baseNow + 180_001), null);
 });
 
 test('isolates markets and supports clearing one match', () => {
@@ -37,5 +38,5 @@ test('isolates markets and supports clearing one match', () => {
   setProviderMarketOdds({ ...odds, matchId: 'match-2', marketType: 'BOOKMAKER' });
   clearProviderMarketOddsCache('match-1');
   assert.equal(getProviderMarketOdds('match-1', 'MATCH_ODDS', 10_001), null);
-  assert.ok(getProviderMarketOdds('match-2', 'BOOKMAKER', 10_001));
+  assert.ok(getProviderMarketOdds('match-2', 'BOOKMAKER', baseNow + 1));
 });
