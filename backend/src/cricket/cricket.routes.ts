@@ -14,7 +14,7 @@ import { getCricketLiveScoreSnapshot } from './cricket-live-score-cache';
 import { hasProviderLiveScoreEvidence, isScheduledFixtureDueForProviderPoll, isScheduledFixtureVisibleDuringStartGrace, scheduledFixtureStartAt } from './scheduled-match-poller';
 import { broadcastExchangeEvent } from '../services/realtime-ws.service';
 import { hasCricketMarketActivity } from './provider-match-reconciliation';
-import { buildPlayerMarketResponse, persistProviderMatchMarket } from './provider-market-bootstrap';
+import { getProviderMarketOdds, listProviderMarketOdds, setProviderMarketOdds } from './provider-market-odds-cache';
 import { cricketFormatOversLimit, normalizeCricketFeedFormat } from './cricket-format';
 import { executeProviderWinnerMarketSettlements, resolveProviderMatchSettlement } from './provider-match-settlement';
 import { resolveSettlementActorId } from './settlement-actor';
@@ -292,9 +292,7 @@ function publicMatch(row: any, liveScore?: any) {
 type ProviderOddsMetadata = {
   expiresAt: number;
   exchangeId: string | null;
-  liquidityQuotes?: any[];
-  pricingRows: any[];
-  hasMarket: boolean;
+  exchangeEnabled: boolean;
 };
 const providerOddsMetadataCache = new Map<string, ProviderOddsMetadata>();
 const PROVIDER_ODDS_METADATA_TTL_MS = 60_000;
@@ -323,20 +321,13 @@ async function getProviderOddsMetadata(matchId: string): Promise<ProviderOddsMet
   }
 
   const encodedId = encodeURIComponent(key);
-  const [exchangeRows, pricingRows, marketRows] = await Promise.all([
-    supabaseRequest<any[]>('GET',
-      `exchange_markets?select=id&sport=eq.CRICKET&event_id=eq.${encodedId}&market_type=eq.MATCH_ODDS&limit=1`),
-    supabaseRequest<any[]>('GET',
-      `cricket_market_pricing?select=market_type,margin_bps,fair_odds&match_id=eq.${encodedId}&market_type=in.(MATCH_ODDS,BOOKMAKER)`),
-    supabaseRequest<any[]>('GET',
-      `cricket_betting_markets?select=*&match_id=eq.${encodedId}&limit=1`),
-  ]);
+  const exchangeRows = await supabaseRequest<any[]>('GET',
+    `exchange_markets?select=id,enabled&sport=eq.CRICKET&event_id=eq.${encodedId}&market_type=eq.MATCH_ODDS&limit=1`);
   const exchangeId = exchangeRows?.[0]?.id ? String(exchangeRows[0].id) : null;
   const metadata: ProviderOddsMetadata = {
     expiresAt: now + PROVIDER_ODDS_METADATA_TTL_MS,
     exchangeId,
-    pricingRows: pricingRows || [],
-    hasMarket: Boolean(marketRows?.length),
+    exchangeEnabled: exchangeRows?.[0]?.enabled === true,
   };
   pruneProviderOddsMetadataCache(now);
   providerOddsMetadataCache.set(key, metadata);
@@ -393,10 +384,8 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
       battingTeam:snapshot.battingTeam,bowlingTeam:snapshot.bowlingTeam,
     });
   }
-  const matchId=encodeURIComponent(String(match.id));
   const oddsMetadata = await getProviderOddsMetadata(String(match.id));
-  // Order-book state is live betting data: never retain quotes in the 60s
-  // metadata cache, or newly placed orders could be priced from stale liquidity.
+  // Order-book state is live betting data: never retain quotes in the metadata cache.
   const liquidityQuotes = oddsMetadata.exchangeId
     ? await getProviderOrderBookQuotes(oddsMetadata.exchangeId, () =>
       supabaseRequest<any[]>('GET',
@@ -406,36 +395,25 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
   const providerProbability=score?.raw_payload?.predictions?.win_probability??score?.winProbability;
   const providerWinProbability=parseProviderTeamAWinProbability(providerProbability,teamA,teamB);
   const scoreWinProbability=scoreSnapshotValid?calculateScoreDrivenWinProbability(snapshot):null;
-  // Real order-book liquidity takes priority; otherwise provider probability,
-  // then the score/run-rate/wickets/remaining-overs model is the safe fallback.
   const pricingSource=liquidityProbability!==null?'LIQUIDITY'
     :providerWinProbability!==null?'PROVIDER_PROBABILITY':'SCORE_MODEL';
   const probabilityA=liquidityProbability??providerWinProbability??scoreWinProbability;
   if(probabilityA===null)return false;
   const generated=scoreDrivenFairOdds(probabilityA);
-  if (!oddsMetadata.hasMarket) {
-    // The bootstrap RPC is idempotent. Do not issue a follow-up SELECT merely
-    // to confirm a market row that the pricing RPC will create/update itself.
-    await applyTwoWayMarketBootstrap(match, probabilityA, generated);
-    oddsMetadata.hasMarket = true;
-  }
-  const existingPricing=new Map((oddsMetadata.pricingRows||[]).map((row:any)=>[String(row.market_type).toUpperCase(),row]));
+  const updatedAt=new Date(scoreSyncedAt).toISOString();
   let updated=false;
-  for(const marketType of ['MATCH_ODDS','BOOKMAKER']){
-    const row:any=existingPricing.get(marketType);
-    const previous=row?.fair_odds&&typeof row.fair_odds==='object'?row.fair_odds:{};
-    const spreadA=Math.max(0,Number(previous.layA??generated.backA+0.02)-Number(previous.backA??generated.backA));
-    const spreadB=Math.max(0,Number(previous.layB??generated.backB+0.02)-Number(previous.backB??generated.backB));
+  for(const marketType of ['MATCH_ODDS','BOOKMAKER'] as const){
+    const previous=getProviderMarketOdds(String(match.id),marketType);
+    const previousFair=previous?.fairOdds;
+    const spreadA=Math.max(0,Number(previousFair?.layA??generated.backA+0.02)-Number(previousFair?.backA??generated.backA));
+    const spreadB=Math.max(0,Number(previousFair?.layB??generated.backB+0.02)-Number(previousFair?.backB??generated.backB));
     const fairOdds={backA:generated.backA,layA:Math.min(1000,Math.round((generated.backA+spreadA)*100)/100),
       backB:generated.backB,layB:Math.min(1000,Math.round((generated.backB+spreadB)*100)/100)};
-    const marginBps=Number.isInteger(Number(row?.margin_bps))?Number(row.margin_bps):DEFAULT_MARKET_MARGIN_BPS;
+    const marginBps=previous?.marginBps??DEFAULT_MARKET_MARGIN_BPS;
     const effective=priceStandardMarket(fairOdds,marginBps);
-    await supabaseRequest<any>('POST','rpc/cricket_set_score_driven_market_priced',{
-      p_match_id:String(match.id),p_market_type:marketType,
-      p_back_odds_a:effective.backA,p_lay_odds_a:effective.layA,
-      p_back_odds_b:effective.backB,p_lay_odds_b:effective.layB,
-      p_betting_open:true,p_actor_id:actorId,p_margin_bps:marginBps,
-      p_fair_odds:fairOdds,p_effective_odds:effective,p_score_snapshot:{...snapshot,probabilityA,pricingSource}
+    setProviderMarketOdds({
+      matchId:String(match.id),marketType,probabilityA,fairOdds,effectiveOdds:effective,
+      marginBps,source:pricingSource,updatedAt,
     });
     updated=true;
   }
@@ -448,33 +426,35 @@ async function refreshScoreDrivenMarketOdds(match:any, actorId='system:cricket-o
         max_order_stake:'10000000',max_market_liability:'50000000',updated_at:new Date().toISOString()
       },'return=representation');
       exchangeId=created?.[0]?.id ? String(created[0].id) : null;
-      oddsMetadata.exchangeId = exchangeId;
+      oddsMetadata.exchangeId=exchangeId;
+      oddsMetadata.exchangeEnabled=Boolean(exchangeId);
     }
     if(exchangeId){
-      // Use the provider score timestamp, not the fixture metadata timestamp,
-      // so a fresh score update is never rejected as an older fair-odds update.
-      const updatedAt=new Date(scoreSyncedAt).toISOString();
-      const fairUpdate=await supabaseRequest<any>('POST','rpc/exchange_update_fair_odds',{
-        p_market_id:String(exchangeId),p_probability_a:probabilityA,
-        p_fair_odds_a:generated.backA,p_fair_odds_b:generated.backB,
-        p_score_snapshot:snapshot,p_updated_at:updatedAt
-      });
-      if(fairUpdate?.staleUpdateIgnored!==true)broadcastExchangeEvent(String(exchangeId),{
-        type:'exchange:update',event:'FAIR_ODDS_UPDATED',sequence:fairUpdate?.sequence??null,
-        fairOdds:{probabilityA,fairOddsA:generated.backA,fairOddsB:generated.backB,source:pricingSource},
-        scoreSnapshot:snapshot,serverTime:Date.now()
+      // Persist only the market identity and score-freshness timestamp required
+      // by the atomic order RPC. Probability, odds and score snapshots stay in backend memory.
+      await supabaseRequest<any[]>('PATCH',
+        `exchange_markets?id=eq.${encodeURIComponent(String(exchangeId))}`,
+        {event_status:'LIVE',status:oddsMetadata.exchangeEnabled?'IN_PLAY':'SUSPENDED',
+          last_score_at:updatedAt,updated_at:new Date().toISOString()},
+        'return=minimal');
+      const matchOdds=getProviderMarketOdds(String(match.id),'MATCH_ODDS');
+      broadcastExchangeEvent(String(exchangeId),{
+        type:'exchange:update',event:'FAIR_ODDS_UPDATED',sequence:null,
+        fairOdds:matchOdds?{probabilityA:matchOdds.probabilityA,
+          fairOddsA:matchOdds.effectiveOdds.backA,fairOddsB:matchOdds.effectiveOdds.backB,
+          source:matchOdds.source}:null,
+        serverTime:Date.now()
       });
     }
   }catch(error:any){
-    console.error('Automatic exchange fair-odds update failed; allowing provider-tick retry:',error?.message||String(error));
+    console.error('[cricket-odds] backend pricing generated but exchange market metadata update failed; retrying next provider tick:',error?.message||String(error));
     throw error;
   }
+  console.info('[cricket-odds] backend odds cache refreshed', {
+    matchId:String(match.id),probabilityA,source:pricingSource,marketTypes:['MATCH_ODDS','BOOKMAKER'],
+    updatedAt
+  });
   return updated;
-}
-
-async function applyTwoWayMarketBootstrap(match:any,probabilityA:number,generated:{backA:number;backB:number}):Promise<void>{
-  await persistProviderMatchMarket(String(match.id),probabilityA,generated,
-    (path,body)=>supabaseRequest<any>('POST',path,body));
 }
 
 // Cricket Admin identities authenticate through the standard username/password login.
@@ -1003,15 +983,22 @@ cricketRouter.get('/virtual-tokens/me', authenticateJWT, requireRole(UserRole.PL
 cricketRouter.get('/matches/:matchId/market', authenticateJWT, async(req:AuthenticatedRequest,res)=>{
   try{
     const id=encodeURIComponent(String(req.params.matchId));
-    const [matches,markets,pricing,cachedScores]=await Promise.all([
+    const [matches,markets,cachedScores]=await Promise.all([
       supabaseRequest<any[]>('GET',`cricket_matches?select=*&id=eq.${id}&limit=1`),
       supabaseRequest<any[]>('GET',`cricket_betting_markets?select=*&match_id=eq.${id}&limit=1`),
-      supabaseRequest<any[]>('GET',`cricket_market_pricing?select=market_type,margin_bps,fair_odds,effective_odds,pricing_mode,updated_at&match_id=eq.${id}`),
       getCricketLiveScoreSnapshot()
     ]);
     if(!matches?.[0])return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
     const liveScore=(cachedScores||[]).find((score:any)=>String(score.matchId)===String(req.params.matchId));
-    return res.json(buildPlayerMarketResponse(publicMatch(matches[0],liveScore),markets,pricing));
+    if(liveScore&&String(liveScore.status||'').toUpperCase()==='LIVE'){
+      try { await refreshScoreDrivenMarketOdds(matches[0]); }
+      catch(error:any){ console.warn('[cricket-odds] on-demand market refresh failed',{matchId:String(req.params.matchId),reason:error?.message||String(error)}); }
+    }
+    return res.json({
+      match:publicMatch(matches[0],liveScore),
+      market:markets?.[0]??null,
+      pricing:listProviderMarketOdds(String(req.params.matchId)),
+    });
   }catch(error:any){return res.status(503).json({error:error.message||'CRICKET_MARKET_UNAVAILABLE'});}
 });
 cricketRouter.patch('/matches/:matchId/market', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async(req:AuthenticatedRequest,res)=>{
