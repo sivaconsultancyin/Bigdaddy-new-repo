@@ -336,7 +336,8 @@ async function getProviderOddsMetadata(matchId: string): Promise<ProviderOddsMet
   return metadata;
 }
 
-const scoreDrivenOddsRefreshGate = new ScoreDrivenOddsRefreshGate(60_000);
+// Keep the exchange's 20-second stale-score guard fresh while avoiding per-ball repricing churn.
+const scoreDrivenOddsRefreshGate = new ScoreDrivenOddsRefreshGate(10_000);
 
 async function refreshScoreDrivenMarketOdds(match:any):Promise<boolean> {
   if(!match)return false;
