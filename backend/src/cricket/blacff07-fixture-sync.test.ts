@@ -51,14 +51,14 @@ test('maps league/domestic provider formats to the explicit LEAGUE fixture type'
   assert.equal(fixture?.category, 'LEAGUE');
 });
 
-test('preserves provider-supplied unfamiliar formats and skips missing format metadata', () => {
+test('preserves provider-supplied unfamiliar formats and retains missing format metadata', () => {
   const fixture = normalizeBlacff07Fixture({
     id: 2, match_date: '2026-12-19', match_format: 'Hundred-Ball', teams: ['A', 'B'],
   });
   assert.equal(fixture?.format, 'HUNDRED_BALL');
   assert.equal(normalizeBlacff07Fixture({
     id: 3, match_date: '2026-12-19', match_format: null, teams: ['A', 'B'],
-  }), null);
+  })?.format, 'UNKNOWN');
 });
 
 
