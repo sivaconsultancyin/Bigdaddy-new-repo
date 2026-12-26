@@ -536,8 +536,8 @@ cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, Us
     for (const fixture of fixtures || []) {
       const key = String(fixture.fixture_key || '');
       const live:any = liveByKey.get(key);
-      const format = cricketFeedFormat(fixture.format, fixture.tournament);
-      if (!key || !format) continue;
+      const format = cricketFeedFormat(fixture.format, fixture.tournament) || 'UNKNOWN';
+      if (!key) continue;
       const id = key.slice('blacff07-'.length);
       output.set(key, { fixtureKey:key, tournament:fixture.tournament, format,
         matchCategory:['DOMESTIC','LEAGUE'].includes(String(fixture.category || '').toUpperCase())?'DOMESTIC':'INTERNATIONAL',
@@ -550,8 +550,7 @@ cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, Us
     for (const live of [...activeLiveRows, ...completedRows]) {
       const key = `blacff07-${live.matchId}`;
       if (output.has(key)) continue;
-      const format = cricketFeedFormat(live.matchFormat, live.tournament);
-      if (!format) continue;
+      const format = cricketFeedFormat(live.matchFormat, live.tournament) || 'UNKNOWN';
       const id = String(live.matchId);
       output.set(key, { fixtureKey:key, tournament:live.tournament || 'Cricket', format,
         matchCategory:'INTERNATIONAL', teamA:live.teamA, teamB:live.teamB,
@@ -813,8 +812,7 @@ async function autoPublishPlayerWindowFixtures(): Promise<void> {
     `cricket_fixtures?select=*&source_name=eq.blacff07%2Fcricket-api&status=eq.SCHEDULED&match_date=gte.${today}&match_date=lte.${tomorrow}&order=match_date.asc,start_time.asc&limit=1000`);
   const rows: any[] = [];
   for (const fixture of fixtures || []) {
-    const format = cricketFeedFormat(fixture.format, fixture.tournament);
-    if (!format || format === 'TEST') continue;
+    const format = cricketFeedFormat(fixture.format, fixture.tournament) || 'UNKNOWN';
     const teamA = String(fixture.team_a || '').trim();
     const teamB = String(fixture.team_b || '').trim();
     if (!teamA || !teamB || teamA.toLowerCase() === teamB.toLowerCase()) continue;
