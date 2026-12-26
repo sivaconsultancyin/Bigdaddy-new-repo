@@ -468,7 +468,7 @@ async function refreshScoreDrivenMarketOdds(match:any):Promise<boolean> {
     throw error;
   }
   console.info('[cricket-odds] backend odds cache refreshed', {
-    matchId:String(match.id),probabilityA,source:pricingSource,marketTypes:['MATCH_ODDS','BOOKMAKER'],
+    matchId:String(match.id),probabilityA:rawProbabilityA,source:pricingSource,marketTypes:['MATCH_ODDS','BOOKMAKER'],
     updatedAt
   });
   return updated;
