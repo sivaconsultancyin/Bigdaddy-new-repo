@@ -423,6 +423,7 @@ async function refreshScoreDrivenMarketOdds(match:any):Promise<boolean> {
   }
   try{
     let exchangeId=oddsMetadata.exchangeId;
+    let createdExchangeMarket=false;
     if(!exchangeId){
       const created=await supabaseRequest<any[]>('POST','exchange_markets?select=*',{
         id:randomUUID(),sport:'CRICKET',event_id:String(match.id),market_type:'MATCH_ODDS',
@@ -430,6 +431,7 @@ async function refreshScoreDrivenMarketOdds(match:any):Promise<boolean> {
         max_order_stake:'10000000',max_market_liability:'50000000',updated_at:new Date().toISOString()
       },'return=representation');
       exchangeId=created?.[0]?.id ? String(created[0].id) : null;
+      createdExchangeMarket=Boolean(exchangeId);
       oddsMetadata.exchangeId=exchangeId;
       oddsMetadata.exchangeEnabled=Boolean(exchangeId);
       oddsMetadata.exchangeStatus='SUSPENDED';
@@ -437,12 +439,16 @@ async function refreshScoreDrivenMarketOdds(match:any):Promise<boolean> {
     if(exchangeId){
       // Persist only the market identity and score-freshness timestamp required
       // by the atomic order RPC. Probability, odds and score snapshots stay in backend memory.
+      // Never auto-resume an existing suspended market: it may have been
+      // suspended by the stale-score guard or deliberately by an Owner.
+      // A newly-created market is activated once; subsequent status changes
+      // remain under the explicit Owner market-status control.
       await supabaseRequest<any[]>('PATCH',
         `exchange_markets?id=eq.${encodeURIComponent(String(exchangeId))}`,
-        {event_status:'LIVE',status:oddsMetadata.exchangeEnabled?'IN_PLAY':'SUSPENDED',
+        {event_status:'LIVE',...(createdExchangeMarket?{status:'IN_PLAY'}:{}),
           last_score_at:updatedAt,updated_at:new Date().toISOString()},
         'return=minimal');
-      oddsMetadata.exchangeStatus=oddsMetadata.exchangeEnabled?'IN_PLAY':'SUSPENDED';
+      if(createdExchangeMarket) oddsMetadata.exchangeStatus='IN_PLAY';
       const matchOdds=getProviderMarketOdds(String(match.id),'MATCH_ODDS');
       broadcastExchangeEvent(String(exchangeId),{
         type:'exchange:update',event:'FAIR_ODDS_UPDATED',sequence:null,
@@ -1003,6 +1009,8 @@ cricketRouter.get('/matches/:matchId/market', authenticateJWT, async(req:Authent
     return res.json({
       match:publicMatch(matches[0],liveScore),
       market:markets?.[0]??null,
+      // Return both generated markets from this instance's on-demand refresh.
+      // The client must use these values before consulting another instance's cache.
       pricing:listProviderMarketOdds(String(req.params.matchId)),
     });
   }catch(error:any){return res.status(503).json({error:error.message||'CRICKET_MARKET_UNAVAILABLE'});}
