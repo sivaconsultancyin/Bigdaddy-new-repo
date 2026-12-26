@@ -84,3 +84,13 @@ export function buildProviderLiveMatchMetadataRows(
   }
   return rows;
 }
+/** Build the canonical fixture lookup by provider match ID. Existing admin-created
+ * canonical rows may have a different source_name, so source filters must not
+ * hide a match whose ID is already shared with the provider feed.
+ */
+export function buildProviderLiveMatchLookupPath(matchIds: string[]): string {
+  const ids = [...new Set((matchIds || []).map((id) => String(id || '').trim())
+    .filter((id) => /^[A-Za-z0-9_-]{1,80}$/.test(id)))];
+  if (!ids.length) throw new Error('PROVIDER_LIVE_MATCH_IDS_REQUIRED');
+  return `cricket_matches?select=id,status,tournament,format,overs_limit,team_a,team_b,match_date,updated_at&id=in.(${ids.map(encodeURIComponent).join(',')})&limit=200`;
+}
