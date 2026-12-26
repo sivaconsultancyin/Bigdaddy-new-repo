@@ -407,9 +407,6 @@ async function refreshScoreDrivenMarketOdds(match:any):Promise<boolean> {
   // Provider probabilities can be arbitrarily close to 0/1. The exchange
   // rejects prices below 1.01, so normalize to the executable range before
   // generating either market rather than dropping the entire repricing cycle.
-  const marginBpsForBounds=DEFAULT_MARKET_MARGIN_BPS;
-  const probabilityA=normalizeWinProbabilityForOdds(rawProbabilityA,marginBpsForBounds);
-  const generated=scoreDrivenFairOdds(probabilityA);
   const updatedAt=new Date(scoreSyncedAt).toISOString();
   let updated=false;
   for(const marketType of ['MATCH_ODDS','BOOKMAKER'] as const){
@@ -420,6 +417,10 @@ async function refreshScoreDrivenMarketOdds(match:any):Promise<boolean> {
     const fairOdds={backA:generated.backA,layA:Math.min(1000,Math.round((generated.backA+spreadA)*100)/100),
       backB:generated.backB,layB:Math.min(1000,Math.round((generated.backB+spreadB)*100)/100)};
     const marginBps=previous?.marginBps??DEFAULT_MARKET_MARGIN_BPS;
+    const probabilityA=normalizeWinProbabilityForOdds(rawProbabilityA,marginBps);
+    const generated=scoreDrivenFairOdds(probabilityA);
+    const fairOdds={backA:generated.backA,layA:Math.min(1000,Math.round((generated.backA+spreadA)*100)/100),
+      backB:generated.backB,layB:Math.min(1000,Math.round((generated.backB+spreadB)*100)/100)};
     const effective=priceStandardMarket(fairOdds,marginBps);
     setProviderMarketOdds({
       matchId:String(match.id),marketType,probabilityA,fairOdds,effectiveOdds:effective,
