@@ -17,7 +17,7 @@ export const CricketVirtualTokenAdmin:React.FC<{initialMatchId?:string;onBack?:(
  const [fancy,setFancy]=useState<Record<string,Fancy>>({FANCY_6_OVERS:fancyBlank(),FANCY_10_OVERS:fancyBlank(),FANCY_15_OVERS:fancyBlank(),FANCY_20_OVERS:fancyBlank()});
  const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const [marginPercent,setMarginPercent]=useState<Record<MarketKey,string>>({MATCH_ODDS:'2.5',BOOKMAKER:'2.5',TOSS:'2.5',FANCY_6_OVERS:'2.5',FANCY_10_OVERS:'2.5',FANCY_15_OVERS:'2.5',FANCY_20_OVERS:'2.5'});
- const load=async()=>{try{const m=await ApiClient.getCricketMatches();const rows=m.matches||[];setMatches(rows);if(initialMatchId&&rows.some((row:any)=>String(row.id)===String(initialMatchId)))setMatchId(String(initialMatchId));}catch(e:any){setMessage(e.message||'Unable to load cricket admin');}};
+ const load=async()=>{try{const m=await ApiClient.getCricketMatches();const rows=Array.isArray(m.matches)?m.matches:[];if(initialMatchId){let selected=rows.find((row:any)=>String(row.id)===String(initialMatchId));if(!selected){const detail:any=await ApiClient.getCricketMatch(String(initialMatchId));selected=detail?.match||null;if(selected)rows.unshift(selected);}setMatches(rows);if(selected)setMatchId(String(initialMatchId));else setMessage('Selected match feedలో లేదు; match details load కాలేదు');}else setMatches(rows);}catch(e:any){setMessage(e.message||'Unable to load cricket admin');}};
  useEffect(()=>{void load();},[initialMatchId]);
  useEffect(()=>{if(!matchId)return;void ApiClient.request('/cricket/matches/'+encodeURIComponent(matchId)+'/market').then((r:any)=>{
   const m=r.market||{};
