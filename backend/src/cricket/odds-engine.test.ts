@@ -123,3 +123,23 @@ test('liquidity fallback waits until both outcomes have valid available volume',
   {selection:'A',odds:1.8,remaining_stake:0},{selection:'B',odds:2.2,remaining_stake:10000}
  ]),null);
 });
+
+import {normalizeWinProbabilityForOdds} from './odds-engine';
+
+test('extreme provider probabilities are bounded to executable odds for supported margins',()=>{
+ for(const marginBps of [0,250,1000]){
+  for(const raw of [0.000001,0.001,0.01,0.5,0.99,0.999,0.999999]){
+   const probability=normalizeWinProbabilityForOdds(raw,marginBps);
+   const fairA=1/probability, fairB=1/(1-probability);
+   assert.ok(fairA>=1.01 && fairA<=1000);
+   assert.ok(fairB>=1.01 && fairB<=1000);
+   const [effectiveA,effectiveB]=applyTwoWayMargin(fairA,fairB,marginBps);
+   assert.ok(effectiveA>=1.01 && effectiveB>=1.01);
+  }
+ }
+});
+
+test('probability normalization rejects invalid input and invalid margin',()=>{
+ assert.throws(()=>normalizeWinProbabilityForOdds(1),/INVALID_WIN_PROBABILITY/);
+ assert.throws(()=>normalizeWinProbabilityForOdds(0.5,1001),/INVALID_MARKET_MARGIN_BPS/);
+});
