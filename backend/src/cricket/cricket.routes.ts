@@ -412,13 +412,11 @@ async function refreshScoreDrivenMarketOdds(match:any):Promise<boolean> {
   for(const marketType of ['MATCH_ODDS','BOOKMAKER'] as const){
     const previous=getProviderMarketOdds(String(match.id),marketType);
     const previousFair=previous?.fairOdds;
-    const spreadA=Math.max(0,Number(previousFair?.layA??generated.backA+0.02)-Number(previousFair?.backA??generated.backA));
-    const spreadB=Math.max(0,Number(previousFair?.layB??generated.backB+0.02)-Number(previousFair?.backB??generated.backB));
-    const fairOdds={backA:generated.backA,layA:Math.min(1000,Math.round((generated.backA+spreadA)*100)/100),
-      backB:generated.backB,layB:Math.min(1000,Math.round((generated.backB+spreadB)*100)/100)};
     const marginBps=previous?.marginBps??DEFAULT_MARKET_MARGIN_BPS;
     const probabilityA=normalizeWinProbabilityForOdds(rawProbabilityA,marginBps);
     const generated=scoreDrivenFairOdds(probabilityA);
+    const spreadA=Math.max(0,Number(previousFair?.layA??generated.backA+0.02)-Number(previousFair?.backA??generated.backA));
+    const spreadB=Math.max(0,Number(previousFair?.layB??generated.backB+0.02)-Number(previousFair?.backB??generated.backB));
     const fairOdds={backA:generated.backA,layA:Math.min(1000,Math.round((generated.backA+spreadA)*100)/100),
       backB:generated.backB,layB:Math.min(1000,Math.round((generated.backB+spreadB)*100)/100)};
     const effective=priceStandardMarket(fairOdds,marginBps);
