@@ -370,8 +370,8 @@ async function refreshScoreDrivenMarketOdds(match:any):Promise<boolean> {
   };
   if(!Number.isFinite(snapshot.oversLimit)||snapshot.oversLimit<=0||!teamA||!teamB||teamA===teamB)return false;
   // Score feeds can publish the same scoreboard every 3 seconds. Skip repeated
-  // DB pricing work for identical score states, but retain a short heartbeat so
-  // order-book liquidity changes are picked up even when the score is unchanged.
+  // odds calculations for identical score states, but refresh the exchange's
+  // score-freshness timestamp on a short heartbeat.
   const providerProbabilityForFingerprint=score?.raw_payload?.predictions?.win_probability??score?.winProbability??null;
   const refreshFingerprint=JSON.stringify({...snapshot,providerProbability:providerProbabilityForFingerprint});
   if(!scoreDrivenOddsRefreshGate.shouldRefresh(String(match.id),refreshFingerprint,Date.now()))return false;
