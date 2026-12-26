@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildProviderLiveMatchMetadataRows } from './provider-live-match-publication';
+import { buildProviderLiveMatchLookupPath, buildProviderLiveMatchMetadataRows } from './provider-live-match-publication';
 
 test('publishes fresh live provider fixtures as metadata without score fields', () => {
   const rows = buildProviderLiveMatchMetadataRows([{
@@ -33,4 +33,12 @@ test('keeps innings-break state and publishes Test and softball while rejecting 
   assert.equal(rows[0].status, 'INNINGS_BREAK');
   assert.equal(rows.find(row => row.id === 'test-1')?.format, 'TEST');
   assert.equal(rows.find(row => row.id === 'soft-1')?.format, 'SOFTBALL');
+});
+
+
+test('canonical live-match lookup includes shared IDs regardless of source_name', () => {
+  const path = buildProviderLiveMatchLookupPath(['179371', 'admin-match_2', '179371', '../invalid']);
+  assert.equal(path, 'cricket_matches?select=id,status,tournament,format,overs_limit,team_a,team_b,match_date,updated_at&id=in.(179371,admin-match_2)&limit=200');
+  assert.equal(path.includes('source_name='), false);
+  assert.throws(() => buildProviderLiveMatchLookupPath(['../invalid']), /PROVIDER_LIVE_MATCH_IDS_REQUIRED/);
 });
