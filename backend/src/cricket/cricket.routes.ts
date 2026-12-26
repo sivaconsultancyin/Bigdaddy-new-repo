@@ -7,7 +7,7 @@ import { UserRole } from '../../../shared/src/types';
 import { SYSTEM_WALLETS } from '../../../shared/src/constants';
 import { backendWalletService } from '../services/wallet.service';
 import { DEFAULT_MARKET_MARGIN_BPS, calculateLiquidityFairProbability, calculateScoreDrivenWinProbability, deriveCricketChaseTarget, normalizeCricketTeamName, parseProviderTeamAWinProbability, priceFancyMarket, priceStandardMarket, scoreDrivenFairOdds, validateCricketScoreSnapshot } from './odds-engine';
-import { effectivePlayerCricketStatus, isCompletedByProviderInnings } from './provider-live-status';
+import { effectivePlayerCricketStatus, isCompletedByProviderInnings, resolveCricketExchangeMarketConfig } from './provider-live-status';
 import { requestBlacff07 } from './blacff07-cricket-provider';
 import { fanOutCricketLiveScores, mergeProviderScorecardDetails, normalizeBlacff07LiveScore } from './blacff07-live-score-sync';
 import { getCricketLiveScoreSnapshot } from './cricket-live-score-cache';
@@ -1081,17 +1081,17 @@ cricketRouter.patch('/matches/:matchId/market', authenticateJWT, requireRole(Use
       const cachedScores=await getCricketLiveScoreSnapshot();
       const liveScore:any=(cachedScores||[]).find((score:any)=>String(score.matchId)===String(match.id));
       const effectiveStatus=String(liveScore?.status||match.status||'SCHEDULED').toUpperCase();
-      const isLive=effectiveStatus==='LIVE'||effectiveStatus==='INNINGS_BREAK';
-      const scoreAt=Date.parse(String(liveScore?.updatedAt||''));
-      const liveScoreFresh=Number.isFinite(scoreAt)&&Date.now()-scoreAt>=-2*60*1000&&Date.now()-scoreAt<=20_000;
       // Manual odds may be saved while a live score feed is stale, but exchange
       // betting must remain suspended until the score timestamp is fresh.
-      const exchangeEnabled=bettingOpen&&['SCHEDULED','LIVE','INNINGS_BREAK'].includes(effectiveStatus)&&(!isLive||liveScoreFresh);
+      const exchangeConfig=resolveCricketExchangeMarketConfig(bettingOpen,effectiveStatus,liveScore?.updatedAt);
+      const exchangeEnabled=exchangeConfig.enabled;
+      const isLive=effectiveStatus==='LIVE'||effectiveStatus==='INNINGS_BREAK';
+      const scoreAt=Date.parse(String(liveScore?.updatedAt||''));
       const existing=await supabaseRequest<any[]>('GET',
         `exchange_markets?select=id&sport=eq.CRICKET&event_id=eq.${encodeURIComponent(String(match.id))}&market_type=eq.MATCH_ODDS&limit=1`);
       const exchangePayload={...(existing?.[0]?.id?{}:{id:randomUUID()}),sport:'CRICKET',event_id:String(match.id),market_type:'MATCH_ODDS',selection_a:'A',selection_b:'B',
         status:'SUSPENDED',enabled:false,event_status:effectiveStatus,
-        ...(isLive&&liveScoreFresh?{last_score_at:new Date(scoreAt).toISOString()}:{}),
+        ...(isLive&&exchangeConfig.liveScoreFresh?{last_score_at:new Date(scoreAt).toISOString()}:{}),
         max_order_stake:'10000000',max_market_liability:'50000000',created_by:req.user!.id,updated_at:new Date().toISOString()};
       const saved=existing?.[0]?.id
         ? await supabaseRequest<any[]>('PATCH',`exchange_markets?id=eq.${encodeURIComponent(String(existing[0].id))}&select=*`,exchangePayload,'return=representation')
