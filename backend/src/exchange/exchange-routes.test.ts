@@ -45,7 +45,10 @@ test('exchange order, cancel, provider, and settlement routes are authenticated 
 
 test('Cricket Match Odds uses the exchange while legacy non-Match-Odds markets remain intact', () => {
   assert.ok(cricket.includes('rpc/exchange_configure_market'));
-  assert.ok(cricket.includes('rpc/exchange_update_fair_odds'));
+  assert.ok(cricket.includes('setProviderMarketOdds'));
+  assert.ok(cricket.includes('listProviderMarketOdds'));
+  assert.ok(!cricket.includes('rpc/exchange_update_fair_odds'));
+  assert.ok(!cricket.includes('rpc/cricket_set_score_driven_market_priced'));
   assert.ok(cricket.includes('rpc/exchange_settle_market'));
   assert.ok(cricket.includes('MATCH_ODDS_USE_HYBRID_EXCHANGE_ENGINE'));
   assert.ok(playerUi.includes('/exchange/markets?sport=CRICKET&eventId='));
@@ -54,7 +57,9 @@ test('Cricket Match Odds uses the exchange while legacy non-Match-Odds markets r
   assert.ok(playerUi.includes('Cancel unmatched'));
   assert.ok(playerUi.includes('matched_odds'));
   assert.ok(playerUi.includes('Place Exchange Order'));
-  assert.ok(playerUi.includes('backA:quote(a?.bestBack?.odds)'));
+  assert.ok(playerUi.includes('const indicative=exchangeMarket?.effective_odds'));
+  assert.ok(playerUi.includes('quote(indicative.backA)'));
+  assert.ok(playerUi.includes('quote(indicative.layA)'));
   assert.ok(!playerUi.includes('const fallback=(v:number)=>Number.isFinite(v)&&v>=1.01?v:2;'));
   assert.ok(!playerUi.includes('fallback(fairA)'));
   assert.ok(!playerUi.includes('fallback(fairB)'));
