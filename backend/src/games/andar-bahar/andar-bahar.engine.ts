@@ -48,6 +48,7 @@ export class AndarBaharEngine {
   // Serialize durable writes so a slower earlier checkpoint cannot overwrite a newer snapshot.
   private persistenceQueue: Promise<void> = Promise.resolve();
   private roundCount = 301;
+  private activeEngineVersion: 'ENGINE_1' | 'ENGINE_2' = 'ENGINE_1';
 
   private BETTING_DURATION_MS = 13000; // 13 seconds betting phase
   private RESULT_DURATION_MS = 6000;   // 6 seconds result showcase
@@ -154,6 +155,7 @@ export class AndarBaharEngine {
         .filter((bet)=>!bet.userId.startsWith('sim-'))
         .map((bet)=>({...bet})),
       betting_open:bettingOpen,
+      engineVersion: this.activeEngineVersion,
     };
     const payload = {
       id:round.id,gameId:'game-andar-bahar',engineKey:'ANDAR_BAHAR' as const,
@@ -170,12 +172,13 @@ export class AndarBaharEngine {
 
   private async initializeDurableRound():Promise<void> {
     const latest=await postgresStore.fetchLatestGameRound('game-andar-bahar');
-    if(!latest){this.startBettingPhase();return;}
+    if(!latest){await this.startBettingPhase();return;}
     this.roundCount=latest.roundNumber;
     const state=latest.state as any;
     const restoredRound=state?.round as AndarBaharRound | undefined;
-    if(!restoredRound){this.startBettingPhase();return;}
+    if(!restoredRound){await this.startBettingPhase();return;}
     this.currentRound=restoredRound;
+    this.activeEngineVersion=state?.engineVersion === 'ENGINE_2' ? 'ENGINE_2' : 'ENGINE_1';
     this.remainingDeck=Array.isArray(state.remainingDeck)?state.remainingDeck:[];
     this.fullDealQueue=Array.isArray(state.fullDealQueue)?state.fullDealQueue:[];
     this.winningCard=state.winningCard || restoredRound.winningCard || null;
@@ -218,11 +221,33 @@ export class AndarBaharEngine {
       await this.startResultPhase();
       return;
     }
-    this.startBettingPhase();
+    await this.startBettingPhase();
+  }
+
+  public getEngineVersion(): 'ENGINE_1' | 'ENGINE_2' {
+    return this.activeEngineVersion;
+  }
+
+  private shuffleDeckForEngine(deck: Card[]): Card[] {
+    if (this.activeEngineVersion === 'ENGINE_1') return shuffleDeck(deck);
+    const shuffled = [...deck];
+    for (let i = shuffled.length - 1; i > 0; i -= 1) {
+      const j = crypto.randomInt(i + 1);
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    return shuffled;
   }
 
   // --- 1. BETTING PHASE ---
-  private startBettingPhase() {
+  private async startBettingPhase(): Promise<void> {
+    try {
+      const config = await postgresStore.getAndarBaharEngineConfig();
+      this.activeEngineVersion = config.activeEngine;
+    } catch (error) {
+      console.error('Andar Bahar engine config unavailable; next round is paused:', error);
+      this.timer = setTimeout(() => { void this.startBettingPhase(); }, 2000);
+      return;
+    }
     if (this.timer) clearTimeout(this.timer);
     if (this.dealTimer) clearInterval(this.dealTimer);
     this.simBetTimeouts.forEach((t) => clearTimeout(t));
@@ -233,7 +258,7 @@ export class AndarBaharEngine {
     this.userBetsMap.clear();
 
     // Shuffle full 52-card deck
-    const deck = shuffleDeck(createDeck());
+    const deck = this.shuffleDeckForEngine(createDeck());
     const jokerCard = deck[0];
     this.remainingDeck = deck.slice(1);
 
@@ -473,7 +498,7 @@ export class AndarBaharEngine {
 
     // Schedule transition to next round
     this.timer = setTimeout(() => {
-      this.startBettingPhase();
+      void this.startBettingPhase();
     }, this.RESULT_DURATION_MS);
   }
 
