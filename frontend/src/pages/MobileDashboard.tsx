@@ -529,7 +529,7 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
         <AviatorEngineControl />
       ) : null}
 
-      {isAdmin && activeTab === 'home' ? <AdminHomePage /> : null}
+      {isAdmin && activeTab === 'home' ? <AdminHomePage onCreatePlayer={() => setIsCreateModalOpen(true)} referralCode={user?.referralCode} /> : null}
       {showAdminProfitLoss ? <AdminProfitLossPage /> : null}
       {showAdminPaymentSettings ? <AdminPaymentSettingsCard onUpdated={loadData} /> : null}
 
