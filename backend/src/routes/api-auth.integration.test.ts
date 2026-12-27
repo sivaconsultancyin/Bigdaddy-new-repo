@@ -6,7 +6,7 @@ import { authRouter } from './auth.routes';
 import { walletRouter } from './wallet.routes';
 import { db } from '../db/storage';
 import { AuthService } from '../services/auth.service';
-import { UserRole, type User } from '../../../shared/src/types';
+import { TransactionType, UserRole, type User } from '../../../shared/src/types';
 import { backendWalletService } from '../services/wallet.service';
 
 async function withApiServer(run: (baseUrl: string) => Promise<void>) {
