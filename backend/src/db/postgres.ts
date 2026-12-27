@@ -1729,6 +1729,22 @@ class UnifiedSupabaseStore {
     return this.pgStore.assertAviatorSchemaVersion();
   }
 
+  public async getAndarBaharEngineConfig(): Promise<AndarBaharEngineConfig> {
+    return this.useHttps()
+      ? this.httpsStore.getAndarBaharEngineConfig()
+      : this.pgStore.getAndarBaharEngineConfig();
+  }
+
+  public async setAndarBaharEngineConfig(
+    activeEngine: AndarBaharEngineConfig['activeEngine'],
+    actorId: string,
+    actorUsername: string
+  ): Promise<AndarBaharEngineConfig> {
+    return this.useHttps()
+      ? this.httpsStore.setAndarBaharEngineConfig(activeEngine, actorId, actorUsername)
+      : this.pgStore.setAndarBaharEngineConfig(activeEngine, actorId, actorUsername);
+  }
+
   public async getAviatorEngineConfig(): Promise<AviatorEngineConfig> {
     return this.useHttps() ? this.httpsStore.getAviatorEngineConfig() : this.pgStore.getAviatorEngineConfig();
   }
