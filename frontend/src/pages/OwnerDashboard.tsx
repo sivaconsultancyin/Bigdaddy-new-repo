@@ -12,6 +12,7 @@ import {
 } from '../../../shared/src/types';
 import { CreateUserModal } from '../components/common/CreateUserModal';
 import { ApiHealthPanel } from '../components/owner/ApiHealthPanel';
+import { AndarBaharEngineControl } from '../components/owner/AndarBaharEngineControl';
 import { ReferralPoolPanel } from '../components/owner/ReferralPoolPanel';
 import { ExchangeControlPanel } from '../components/owner/ExchangeControlPanel';
 import { AllocatePoolModal } from '../components/common/AllocatePoolModal';
@@ -177,6 +178,7 @@ export const OwnerDashboard: React.FC = () => {
 
 
       <ApiHealthPanel />
+      <AndarBaharEngineControl />
 
       <section className="bg-zinc-950 border border-amber-500/30 rounded-2xl p-3.5 shadow-xl space-y-3">
         <div className="flex items-center justify-between gap-2 border-b border-zinc-800 pb-2">
