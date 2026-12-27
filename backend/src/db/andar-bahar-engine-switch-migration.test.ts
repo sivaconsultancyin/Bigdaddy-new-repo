@@ -19,4 +19,6 @@ test('Andar Bahar engine selection is auditable and not client-writable', () => 
   assert.ok(migration.includes('ENABLE ROW LEVEL SECURITY'));
   assert.ok(migration.includes('FROM anon, authenticated'));
   assert.ok(migration.includes('TO service_role'));
+  assert.ok(migration.includes('CREATE OR REPLACE FUNCTION public.set_andar_bahar_engine_config'));
+  assert.ok(migration.includes('FOR UPDATE'));
 });
