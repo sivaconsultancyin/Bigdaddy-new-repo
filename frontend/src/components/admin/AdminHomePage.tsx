@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { RefreshCw, TrendingUp, TrendingDown, Trophy } from 'lucide-react';
+import { RefreshCw, TrendingUp, TrendingDown, Trophy, UserPlus, Copy } from 'lucide-react';
 import { ApiClient } from '../../api/client';
 
 type LeaderboardPlayer = {
@@ -30,7 +30,9 @@ const money = (value: unknown) => {
   return `${paise < 0n ? '-' : ''}₹${(absolute / 100n).toLocaleString('en-IN')}.${String(absolute % 100n).padStart(2, '0')}`;
 };
 
-export const AdminHomePage: React.FC = () => {
+interface AdminHomePageProps { onCreatePlayer?: () => void; referralCode?: string; }
+
+export const AdminHomePage: React.FC<AdminHomePageProps> = ({ onCreatePlayer, referralCode }) => {
   const [period, setPeriod] = useState<'today' | 'allTime'>('today');
   const [data, setData] = useState<LeaderboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -87,14 +89,24 @@ export const AdminHomePage: React.FC = () => {
 
   return (
     <section className="space-y-3 rounded-2xl border border-amber-500/30 bg-zinc-950 p-3 shadow-xl">
-      <header className="flex items-center justify-between gap-2 border-b border-zinc-800 pb-2">
-        <div>
+      <header className="flex items-start justify-between gap-2 border-b border-zinc-800 pb-2">
+        <div className="min-w-0">
           <h2 className="text-sm font-black uppercase tracking-wide text-amber-200">Admin Home</h2>
           <p className="mt-0.5 text-[10px] text-zinc-500">All 5 games · settled bets only · Player Net P/L</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <span className="text-[10px] text-zinc-400">Your Referral ID:</span>
+            <code className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-xs font-bold tracking-wider text-amber-200">{referralCode || 'Generating…'}</code>
+            {referralCode ? <button type="button" onClick={() => void navigator.clipboard?.writeText(referralCode)} aria-label="Copy referral ID" className="rounded-md border border-zinc-700 p-1.5 text-zinc-300"><Copy className="h-3.5 w-3.5" /></button> : null}
+          </div>
         </div>
-        <button type="button" onClick={() => void load(true)} disabled={loading || refreshing} aria-label="Refresh leaderboards" className="rounded-lg border border-zinc-700 p-2 text-zinc-300 disabled:opacity-50">
-          <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button type="button" onClick={onCreatePlayer} className="flex items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-2 text-[10px] font-black text-zinc-950">
+            <UserPlus className="h-3.5 w-3.5" /> Add Player
+          </button>
+          <button type="button" onClick={() => void load(true)} disabled={loading || refreshing} aria-label="Refresh leaderboards" className="rounded-lg border border-zinc-700 p-2 text-zinc-300 disabled:opacity-50">
+            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
       </header>
       <div className="grid grid-cols-2 gap-2 rounded-xl bg-zinc-900 p-1">
         <button type="button" onClick={() => setPeriod('today')} className={`rounded-lg py-2 text-xs font-bold ${period === 'today' ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400'}`}>Today</button>
