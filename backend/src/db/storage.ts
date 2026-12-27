@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import {
@@ -287,6 +287,20 @@ export class StorageEngine {
     this.tokenRequests = new Map(snapshot.tokenRequests.map((r) => [r.id, r]));
     this.withdrawalRequests = new Map(snapshot.withdrawalRequests.map((w) => [w.id, w]));
     this.referralCodes = new Map(snapshot.referralCodes.map((c) => [c.code, c]));
+    // Backfill unique referral IDs for Admins created before Admin referrals existed.
+    for (const admin of this.users.values()) {
+      if (admin.role !== UserRole.ADMIN) continue;
+      if (!admin.referralCode) {
+        admin.referralCode = this.generateUniqueReferralCode('AD');
+        const referral = { code: admin.referralCode, ownerUserId: admin.id, adminId: admin.id, active: true };
+        this.referralCodes.set(referral.code, referral);
+        postgresStore.persistUserCreated({ user: admin, referral });
+      } else if (!this.referralCodes.has(admin.referralCode)) {
+        const referral = { code: admin.referralCode, ownerUserId: admin.id, adminId: admin.id, active: true };
+        this.referralCodes.set(referral.code, referral);
+        postgresStore.persistUserCreated({ user: admin, referral });
+      }
+    }
     this.games = new Map(snapshot.games.map((g) => [g.id, g]));
     this.auditLogs = snapshot.auditLogs;
     this.isInitialized = true;
@@ -494,7 +508,11 @@ export class StorageEngine {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
+    adminUser.referralCode = 'ADADMIN001';
     this.users.set(adminUser.id, adminUser);
+    this.referralCodes.set(adminUser.referralCode, {
+      code: adminUser.referralCode, ownerUserId: adminUser.id, adminId: adminUser.id, active: true,
+    });
     this.createWalletForUser(adminUser.id, WalletType.ADMIN);
 
     // PLAYER 1 (created by Admin Bravo)
@@ -1024,6 +1042,16 @@ export class StorageEngine {
     return Array.from(this.users.values()).map(({ passwordHash, ...rest }) => rest);
   }
 
+  private generateUniqueReferralCode(prefix: 'AD' | 'BD'): string {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const code = `${prefix}${randomBytes(5).toString('hex').toUpperCase()}`;
+      if (!this.referralCodes.has(code) && !Array.from(this.users.values()).some((user) => user.referralCode === code)) {
+        return code;
+      }
+    }
+    throw new Error('Could not generate a unique referral ID');
+  }
+
   public createUser(params: {
     username: string;
     email: string;
@@ -1045,7 +1073,11 @@ export class StorageEngine {
     const now = new Date().toISOString();
 
     const referralCode =
-      params.role === UserRole.PLAYER ? `BD${Math.random().toString(36).substring(2, 8).toUpperCase()}` : undefined;
+      params.role === UserRole.ADMIN
+        ? this.generateUniqueReferralCode('AD')
+        : params.role === UserRole.PLAYER
+        ? this.generateUniqueReferralCode('BD')
+        : undefined;
 
     const storedUser: StoredUser = {
       id,
@@ -1075,11 +1107,11 @@ export class StorageEngine {
 
     // If Player has a referral code, register it
     let referralRecord: { code: string; ownerUserId: string; adminId: string; active: boolean } | undefined;
-    if (referralCode && params.parentId) {
+    if (referralCode && (params.role === UserRole.ADMIN || params.parentId)) {
       referralRecord = {
         code: referralCode,
         ownerUserId: id,
-        adminId: params.parentId,
+        adminId: params.role === UserRole.ADMIN ? id : params.parentId!,
         active: true,
       };
       this.referralCodes.set(referralCode, referralRecord);
