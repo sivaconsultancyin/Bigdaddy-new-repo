@@ -69,9 +69,9 @@ export const OwnerDashboard: React.FC = () => {
       if (gamesData.games) setGames(gamesData.games);
       if (engineData?.config) setAviatorEngineConfig(engineData.config);
       if (engineData?.currentRoundAlgorithm) setCurrentRoundAlgorithm(engineData.currentRoundAlgorithm);
-      const superAdmins = usersData.users.filter((user) => user.role === UserRole.SUPER_ADMIN);
+      const superAdmins = usersData.users.filter((user: User) => user.role === UserRole.SUPER_ADMIN);
       setTransferTargetId((currentId) =>
-        superAdmins.some((user) => user.id === currentId)
+        superAdmins.some((user: User) => user.id === currentId)
           ? currentId
           : superAdmins[0]?.id || ''
       );
