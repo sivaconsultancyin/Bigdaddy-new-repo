@@ -146,31 +146,35 @@ authRouter.post('/create-user', authenticateJWT, async (req: AuthenticatedReques
       parentId: creator.id, // Linked to responsible creator
     });
 
-    // If initial tokens requested and creator has sufficient balance, execute transfer
+    // Initial allocations must use the same durable atomic ledger path as
+    // manual wallet transfers. Never silently create an unfunded account when
+    // the required source or target wallet is unavailable.
     const initialTokensBigInt = BigInt(initialTokens || '0');
     if (initialTokensBigInt > 0n) {
       const creatorWallet =
         creator.role === UserRole.OWNER
           ? db.getTreasuryWallet()
           : db.getWalletByUserId(creator.id);
-
       const targetWallet = db.getWalletByUserId(newUser.id);
 
-      if (creatorWallet && targetWallet) {
-        db.executeTransfer({
-          sourceWalletId: creatorWallet.id,
-          targetWalletId: targetWallet.id,
-          amount: initialTokens,
-          type:
-            creator.role === UserRole.OWNER
-              ? TransactionType.TREASURY_TO_ROLE
-              : creator.role === UserRole.SUPER_ADMIN
-              ? TransactionType.ROLE_TO_ROLE
-              : TransactionType.ROLE_TO_PLAYER,
-          idempotencyKey: `INIT_TOKEN_${newUser.id}_${Date.now()}`,
-          description: `Initial balance from ${creator.username} to new ${role} ${newUser.username}`,
-        });
+      if (!creatorWallet || !targetWallet) {
+        throw new Error('Wallets not available for initial token allocation');
       }
+
+      await db.executeTransferAtomic({
+        sourceWalletId: creatorWallet.id,
+        targetWalletId: targetWallet.id,
+        amount: initialTokens,
+        type:
+          creator.role === UserRole.OWNER
+            ? TransactionType.TREASURY_TO_ROLE
+            : creator.role === UserRole.SUPER_ADMIN
+            ? TransactionType.ROLE_TO_ROLE
+            : TransactionType.ROLE_TO_PLAYER,
+        idempotencyKey: `INIT_TOKEN_${newUser.id}`,
+        description: `Initial balance from ${creator.username} to new ${role} ${newUser.username}`,
+        metadata: { senderId: creator.id, recipientId: newUser.id, initialAllocation: true },
+      });
     }
 
     db.logAudit({
