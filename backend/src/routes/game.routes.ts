@@ -8,6 +8,7 @@ import { GAMES_CATALOG, SYSTEM_WALLETS } from '../../../shared/src/constants';
 import { BACKEND_GAME_MODULES } from '../games';
 import { backendWalletService } from '../services/wallet.service';
 import { aviatorEngine } from '../games/aviator/aviator.engine';
+import { andarBaharEngine } from '../games/andar-bahar/andar-bahar.engine';
 
 export const gameRouter = Router();
 
@@ -29,6 +30,47 @@ gameRouter.get('/engines', async (_req, res: Response) => {
     ),
   });
 });
+
+// OWNER-only Andar Bahar engine selection. Changes apply from the next round.
+gameRouter.get(
+  '/andar-bahar/engine-config',
+  authenticateJWT,
+  requireRole(UserRole.OWNER),
+  async (_req: AuthenticatedRequest, res: Response) => {
+    try {
+      const config = await postgresStore.getAndarBaharEngineConfig();
+      return res.json({ config, currentRoundEngine: andarBaharEngine.getEngineVersion() });
+    } catch (err: any) {
+      return res.status(503).json({ error: err.message || 'ANDAR_BAHAR_ENGINE_CONFIG_UNAVAILABLE' });
+    }
+  }
+);
+
+gameRouter.post(
+  '/andar-bahar/engine-config',
+  authenticateJWT,
+  requireRole(UserRole.OWNER),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const activeEngine = String(req.body?.activeEngine || '');
+    if (!['ENGINE_1', 'ENGINE_2'].includes(activeEngine)) {
+      return res.status(400).json({ error: 'INVALID_ANDAR_BAHAR_ENGINE' });
+    }
+    try {
+      const config = await postgresStore.setAndarBaharEngineConfig(
+        activeEngine as 'ENGINE_1' | 'ENGINE_2',
+        req.user!.id,
+        req.user!.username
+      );
+      return res.json({
+        message: 'Andar Bahar engine selection saved. It applies from the next round.',
+        config,
+        currentRoundEngine: andarBaharEngine.getEngineVersion(),
+      });
+    } catch (err: any) {
+      return res.status(503).json({ error: err.message || 'ANDAR_BAHAR_ENGINE_SWITCH_FAILED' });
+    }
+  }
+);
 
 // OWNER-only Aviator algorithm configuration. A config change only applies to the next round.
 gameRouter.get(
