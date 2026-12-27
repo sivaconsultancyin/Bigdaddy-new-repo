@@ -69,9 +69,12 @@ export const OwnerDashboard: React.FC = () => {
       if (gamesData.games) setGames(gamesData.games);
       if (engineData?.config) setAviatorEngineConfig(engineData.config);
       if (engineData?.currentRoundAlgorithm) setCurrentRoundAlgorithm(engineData.currentRoundAlgorithm);
-      if (usersData.users.length > 0 && !transferTargetId) {
-        setTransferTargetId(usersData.users[0].id);
-      }
+      const superAdmins = usersData.users.filter((user) => user.role === UserRole.SUPER_ADMIN);
+      setTransferTargetId((currentId) =>
+        superAdmins.some((user) => user.id === currentId)
+          ? currentId
+          : superAdmins[0]?.id || ''
+      );
     } catch (err) {
       console.error('Failed to load owner dashboard:', err);
     } finally {
@@ -421,15 +424,20 @@ export const OwnerDashboard: React.FC = () => {
             <select
               value={transferTargetId}
               onChange={(e) => setTransferTargetId(e.target.value)}
-              className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-2.5 py-1.5 text-zinc-100 text-xs focus:outline-none"
+              disabled={users.every((user) => user.role !== UserRole.SUPER_ADMIN)}
+              className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-2.5 py-1.5 text-zinc-100 text-xs focus:outline-none disabled:opacity-50"
             >
-              {users
-                .filter((u) => u.role === UserRole.SUPER_ADMIN)
-                .map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.username}
-                  </option>
-                ))}
+              {users.filter((user) => user.role === UserRole.SUPER_ADMIN).length === 0 ? (
+                <option value="">No Super Admin available</option>
+              ) : (
+                users
+                  .filter((user) => user.role === UserRole.SUPER_ADMIN)
+                  .map((user) => (
+                    <option key={user.id} value={user.id}>
+                      {user.username}
+                    </option>
+                  ))
+              )}
             </select>
           </div>
 
