@@ -408,7 +408,10 @@ export const OwnerDashboard: React.FC = () => {
       </div>
 
       {/* Direct Transfer to Super Admin */}
-      <div className="bg-zinc-950 border border-zinc-800 rounded-2xl p-3.5 shadow-xl">
+      <div
+        id="direct-transfer-form"
+        className="bg-zinc-950 border border-zinc-800 rounded-2xl p-3.5 shadow-xl"
+      >
         <div className="pb-2 border-b border-zinc-800 mb-2 flex items-center gap-1.5">
           <Send className="w-3.5 h-3.5 text-amber-400" />
           <h3 className="font-bold text-xs text-zinc-200 uppercase font-mono">
