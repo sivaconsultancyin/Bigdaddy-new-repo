@@ -449,3 +449,56 @@ test('Owner creates wallet-less Cricket Admin accounts and can reset their passw
     assert.equal((await login('CricketAdmin#456')).status, 200);
   });
 });
+
+
+test('each Admin gets a unique referral ID and Admin referral registration assigns Players directly under that Admin', async () => {
+  const owner = fixtureUser(UserRole.OWNER);
+  const suffix = `adminref${Date.now().toString(36)}`;
+  await withApiServer(async (baseUrl) => {
+    const create = async (parent: User, role: UserRole, label: string): Promise<User> => {
+      const response = await fetch(`${baseUrl}/api/auth/create-user`, {
+        method: 'POST',
+        headers: { authorization: bearer(parent), 'content-type': 'application/json' },
+        body: JSON.stringify({
+          username: `${suffix}_${label}`,
+          email: `${suffix}_${label}@example.test`,
+          password: 'test-password-123',
+          role,
+          initialTokens: '0',
+        }),
+      });
+      assert.equal(response.status, 201);
+      return (await response.json() as { user: User }).user;
+    };
+
+    const superAdmin = await create(owner, UserRole.SUPER_ADMIN, 'sa');
+    const adminA = await create(superAdmin, UserRole.ADMIN, 'a');
+    const adminB = await create(superAdmin, UserRole.ADMIN, 'b');
+    assert.ok(adminA.referralCode?.startsWith('AD'));
+    assert.ok(adminB.referralCode?.startsWith('AD'));
+    assert.notEqual(adminA.referralCode, adminB.referralCode);
+
+    const registration = await fetch(`${baseUrl}/api/auth/register-referral`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        username: `${suffix}_player`,
+        email: `${suffix}_player@example.test`,
+        password: 'test-password-123',
+        referralCode: adminA.referralCode,
+      }),
+    });
+    assert.equal(registration.status, 201);
+    const payload = await registration.json() as { user: User };
+    assert.equal(payload.user.role, UserRole.PLAYER);
+    assert.equal(payload.user.parentId, adminA.id);
+    assert.equal(payload.user.referredBy, null);
+
+    const listed = await fetch(`${baseUrl}/api/auth/users`, {
+      headers: { authorization: bearer(adminA) },
+    });
+    assert.equal(listed.status, 200);
+    const users = await listed.json() as { users: User[] };
+    assert.ok(users.users.some((user) => user.id === payload.user.id));
+  });
+});
