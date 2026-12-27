@@ -88,6 +88,13 @@ export interface AviatorEngineConfig {
   updatedAt: string;
 }
 
+export interface AndarBaharEngineConfig {
+  activeEngine: 'ENGINE_1' | 'ENGINE_2';
+  updatedBy: string | null;
+  updatedByUsername: string | null;
+  updatedAt: string;
+}
+
 export interface DurableGameRoundRecord {
   id: string;
   gameId: string;
@@ -1163,6 +1170,70 @@ class SupabasePostgresStore {
     );
     if (Number(engineSwitch.rows[0]?.version || 0) < 1) {
       throw new Error('AVIATOR_ENGINE_SWITCH_MIGRATION_REQUIRED: apply 20261130165255_aviator_engine_switch.sql');
+    }
+  }
+
+  public async getAndarBaharEngineConfig(): Promise<AndarBaharEngineConfig> {
+    if (!this.isReady()) throw new Error('ANDAR_BAHAR_DATABASE_NOT_READY');
+    const result = await this.getPool().query(
+      `SELECT active_engine, updated_by, updated_by_username, updated_at
+       FROM public.andar_bahar_engine_config WHERE id = 1 LIMIT 1`
+    );
+    const row = result.rows[0];
+    if (!row) throw new Error('ANDAR_BAHAR_ENGINE_CONFIG_MISSING: apply 20261227120000_andar_bahar_dual_engine.sql');
+    return {
+      activeEngine: String(row.active_engine) as AndarBaharEngineConfig['activeEngine'],
+      updatedBy: row.updated_by == null ? null : String(row.updated_by),
+      updatedByUsername: row.updated_by_username == null ? null : String(row.updated_by_username),
+      updatedAt: new Date(row.updated_at).toISOString(),
+    };
+  }
+
+  public async setAndarBaharEngineConfig(
+    activeEngine: AndarBaharEngineConfig['activeEngine'],
+    actorId: string,
+    actorUsername: string
+  ): Promise<AndarBaharEngineConfig> {
+    if (!this.isReady()) throw new Error('ANDAR_BAHAR_DATABASE_NOT_READY');
+    if (!['ENGINE_1', 'ENGINE_2'].includes(activeEngine) || !actorId.trim() || !actorUsername.trim()) {
+      throw new Error('INVALID_ANDAR_BAHAR_ENGINE_CONFIG');
+    }
+    const client = await this.getPool().connect();
+    try {
+      await client.query('BEGIN');
+      const current = await client.query(
+        `SELECT active_engine FROM public.andar_bahar_engine_config WHERE id = 1 FOR UPDATE`
+      );
+      if (!current.rows[0]) throw new Error('ANDAR_BAHAR_ENGINE_CONFIG_MISSING');
+      const previous = String(current.rows[0].active_engine);
+      const updated = await client.query(
+        `UPDATE public.andar_bahar_engine_config
+         SET active_engine = $1, updated_by = $2, updated_by_username = $3, updated_at = NOW()
+         WHERE id = 1
+         RETURNING active_engine, updated_by, updated_by_username, updated_at`,
+        [activeEngine, actorId, actorUsername]
+      );
+      if (previous !== activeEngine) {
+        await client.query(
+          `INSERT INTO public.andar_bahar_engine_audit
+           (id, previous_engine, active_engine, actor_id, actor_username)
+           VALUES (gen_random_uuid()::text, $1, $2, $3, $4)`,
+          [previous, activeEngine, actorId, actorUsername]
+        );
+      }
+      await client.query('COMMIT');
+      const row = updated.rows[0];
+      return {
+        activeEngine: String(row.active_engine) as AndarBaharEngineConfig['activeEngine'],
+        updatedBy: row.updated_by == null ? null : String(row.updated_by),
+        updatedByUsername: row.updated_by_username == null ? null : String(row.updated_by_username),
+        updatedAt: new Date(row.updated_at).toISOString(),
+      };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
     }
   }
 
