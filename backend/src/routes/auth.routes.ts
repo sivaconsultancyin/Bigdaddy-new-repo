@@ -49,18 +49,23 @@ authRouter.post('/register-referral', async (req, res: Response) => {
     return res.status(400).json({ error: 'Invalid or inactive referral code' });
   }
 
-  // A referral must belong to a real Player and point to that Player's
-  // currently assigned Admin. Never trust the stored referral mapping alone.
-  const referringPlayer = db.getUserById(referral.ownerUserId);
+  // An Admin referral assigns the new Player directly to that Admin.
+  // A Player referral preserves the existing Player-to-Player attribution.
+  const referrer = db.getUserById(referral.ownerUserId);
   const assignedAdmin = db.getUserById(referral.adminId);
-  if (
-    !referringPlayer ||
-    referringPlayer.role !== UserRole.PLAYER ||
-    !assignedAdmin ||
-    assignedAdmin.role !== UserRole.ADMIN ||
-    referringPlayer.parentId !== assignedAdmin.id
-  ) {
-    return res.status(400).json({ error: 'Referral code is not linked to a valid Player and assigned Admin' });
+  const isAdminReferral =
+    !!referrer &&
+    referrer.role === UserRole.ADMIN &&
+    assignedAdmin?.role === UserRole.ADMIN &&
+    assignedAdmin.id === referrer.id;
+  const isPlayerReferral =
+    !!referrer &&
+    referrer.role === UserRole.PLAYER &&
+    !!assignedAdmin &&
+    assignedAdmin.role === UserRole.ADMIN &&
+    referrer.parentId === assignedAdmin.id;
+  if (!isAdminReferral && !isPlayerReferral) {
+    return res.status(400).json({ error: 'Referral code is not linked to a valid Admin or Player' });
   }
 
   // Prevent duplicate username or email
@@ -77,8 +82,8 @@ authRouter.post('/register-referral', async (req, res: Response) => {
       email,
       password,
       role: UserRole.PLAYER, // Always PLAYER, no escalation
-      parentId: referral.adminId, // Responsible Admin from referral
-      referredBy: referral.ownerUserId, // Referring Player
+      parentId: referral.adminId, // Responsible Admin from either Admin or Player referral
+      referredBy: isPlayerReferral ? referral.ownerUserId : null, // Only Player referrals get Player attribution
     });
 
     const token = AuthService.generateToken(newUser);
@@ -91,7 +96,7 @@ authRouter.post('/register-referral', async (req, res: Response) => {
       action: 'REFERRAL_REGISTRATION',
       targetType: 'USER',
       targetId: newUser.id,
-      details: { referralCode, referringPlayerId: referral.ownerUserId, adminId: referral.adminId },
+      details: { referralCode, referrerId: referral.ownerUserId, referrerRole: isAdminReferral ? UserRole.ADMIN : UserRole.PLAYER, adminId: referral.adminId },
     });
 
     return res.status(201).json({
