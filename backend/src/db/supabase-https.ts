@@ -37,6 +37,7 @@ import type {
   StoredUserRecord,
   AviatorRoundRecord,
   AviatorEngineConfig,
+  AndarBaharEngineConfig,
   DurableGameRoundRecord,
   DurableGameBetInput,
   DurableGameSettlementInput,
@@ -677,6 +678,41 @@ export class SupabaseHttpsStore {
     if (!Array.isArray(engineSwitch) || Number(engineSwitch[0]?.version || 0) < 1) {
       throw new Error('AVIATOR_ENGINE_SWITCH_MIGRATION_REQUIRED: apply 20261130165255_aviator_engine_switch.sql');
     }
+  }
+
+  public async getAndarBaharEngineConfig(): Promise<AndarBaharEngineConfig> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const rows = await this.request<any[]>(
+      'GET',
+      'andar_bahar_engine_config?select=active_engine,updated_by,updated_by_username,updated_at&id=eq.1&limit=1'
+    );
+    const row = Array.isArray(rows) ? rows[0] : null;
+    if (!row) throw new Error('ANDAR_BAHAR_ENGINE_CONFIG_MISSING: apply 20261227120000_andar_bahar_dual_engine.sql');
+    return {
+      activeEngine: String(row.active_engine) as AndarBaharEngineConfig['activeEngine'],
+      updatedBy: row.updated_by == null ? null : String(row.updated_by),
+      updatedByUsername: row.updated_by_username == null ? null : String(row.updated_by_username),
+      updatedAt: new Date(row.updated_at).toISOString(),
+    };
+  }
+
+  public async setAndarBaharEngineConfig(
+    activeEngine: AndarBaharEngineConfig['activeEngine'],
+    actorId: string,
+    actorUsername: string
+  ): Promise<AndarBaharEngineConfig> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const result = await this.request<any>('POST', 'rpc/set_andar_bahar_engine_config', {
+      body: { p_active_engine: activeEngine, p_actor_id: actorId, p_actor_username: actorUsername },
+    });
+    const config = Array.isArray(result) ? result[0] : result;
+    if (!config?.activeEngine) throw new Error('ANDAR_BAHAR_ENGINE_CONFIG_INVALID_RESPONSE');
+    return {
+      activeEngine: config.activeEngine,
+      updatedBy: config.updatedBy ?? null,
+      updatedByUsername: config.updatedByUsername ?? null,
+      updatedAt: new Date(config.updatedAt).toISOString(),
+    };
   }
 
   public async getAviatorEngineConfig(): Promise<AviatorEngineConfig> {
