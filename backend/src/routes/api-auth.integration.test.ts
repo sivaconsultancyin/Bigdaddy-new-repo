@@ -6,7 +6,7 @@ import { authRouter } from './auth.routes';
 import { walletRouter } from './wallet.routes';
 import { db } from '../db/storage';
 import { AuthService } from '../services/auth.service';
-import { UserRole, type User } from '../../../shared/src/types';
+import { TransactionType, UserRole, type User } from '../../../shared/src/types';
 import { backendWalletService } from '../services/wallet.service';
 
 async function withApiServer(run: (baseUrl: string) => Promise<void>) {
@@ -227,6 +227,51 @@ test('user creation and listing enforce the OWNER > SUPER_ADMIN > ADMIN > PLAYER
     assert.ok(allOwnerIds.has(otherAdmin.id));
     assert.ok(allOwnerIds.has(otherPlayer.id));
   });
+});
+
+
+test('creating a Super Admin with initial tokens uses the durable atomic transfer path', async () => {
+  const owner = fixtureUser(UserRole.OWNER);
+  const suffix = `init${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+  const store = db as any;
+  const originalExecuteTransferAtomic = store.executeTransferAtomic;
+  let capturedTransfer: any = null;
+
+  try {
+    store.executeTransferAtomic = async (params: any) => {
+      capturedTransfer = params;
+      return { id: 'atomic-initial-allocation-test', ...params };
+    };
+
+    await withApiServer(async (baseUrl) => {
+      const response = await fetch(`${baseUrl}/api/auth/create-user`, {
+        method: 'POST',
+        headers: { authorization: bearer(owner), 'content-type': 'application/json' },
+        body: JSON.stringify({
+          username: `${suffix}_sa`,
+          email: `${suffix}@example.test`,
+          password: 'test-password-123',
+          role: UserRole.SUPER_ADMIN,
+          initialTokens: '2500',
+        }),
+      });
+
+      assert.equal(response.status, 201);
+      const payload = await response.json() as { user: User };
+      const targetWallet = db.getWalletByUserId(payload.user.id);
+      const treasuryWallet = db.getTreasuryWallet();
+
+      assert.ok(targetWallet);
+      assert.ok(treasuryWallet);
+      assert.equal(capturedTransfer?.sourceWalletId, treasuryWallet.id);
+      assert.equal(capturedTransfer?.targetWalletId, targetWallet.id);
+      assert.equal(capturedTransfer?.amount, '2500');
+      assert.equal(capturedTransfer?.type, TransactionType.TREASURY_TO_ROLE);
+      assert.equal(capturedTransfer?.idempotencyKey, `INIT_TOKEN_${payload.user.id}`);
+    });
+  } finally {
+    store.executeTransferAtomic = originalExecuteTransferAtomic;
+  }
 });
 
 
