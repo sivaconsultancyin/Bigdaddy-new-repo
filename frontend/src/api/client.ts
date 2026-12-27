@@ -476,6 +476,24 @@ export class ApiClient {
     };
   }
 
+  public static async getAndarBaharEngineConfig(): Promise<{
+    config: { activeEngine: 'ENGINE_1' | 'ENGINE_2'; updatedBy: string | null; updatedByUsername: string | null; updatedAt: string };
+    currentRoundEngine: 'ENGINE_1' | 'ENGINE_2';
+  }> {
+    const owner = this.requireCurrentUser();
+    if (owner.role !== UserRole.OWNER) throw new Error('Only Owner can view Andar Bahar engine settings');
+    return this.request('/games/andar-bahar/engine-config');
+  }
+
+  public static async setAndarBaharEngine(activeEngine: 'ENGINE_1' | 'ENGINE_2') {
+    const owner = this.requireCurrentUser();
+    if (owner.role !== UserRole.OWNER) throw new Error('Only Owner can switch Andar Bahar engines');
+    return this.request('/games/andar-bahar/engine-config', {
+      method: 'POST',
+      body: JSON.stringify({ activeEngine }),
+    });
+  }
+
   public static async getAviatorEngineConfig(): Promise<{
     config: { activeEngine: 'HMAC_V1' | 'RANGE_70_20_10_V1' | 'NONE'; updatedBy: string | null; updatedByUsername: string | null; updatedAt: string };
     currentRoundAlgorithm: 'HMAC_V1' | 'RANGE_70_20_10_V1';
