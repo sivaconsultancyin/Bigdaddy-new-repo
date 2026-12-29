@@ -15,6 +15,7 @@ function credentials() {
   return config.credentials;
 }
 async function supabase<T>(method: 'GET'|'POST'|'PATCH', path: string, body?: unknown, prefer?: string): Promise<T> {
+  if (method === 'GET') throw new Error('FOOTBALL_DATABASE_GET_DISABLED');
   const c = credentials();
   const response = await fetch(`${c.url}/rest/v1/${path}`, {
     method, headers: { apikey:c.apiKey, Authorization:`Bearer ${c.apiKey}`, Accept:'application/json',
