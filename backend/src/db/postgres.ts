@@ -50,6 +50,11 @@ export interface AtomicWalletTransferResult {
   creditEntry: LedgerEntry;
 }
 
+export interface LedgerHistoryCursor {
+  timestamp: string;
+  id: string;
+}
+
 export interface StorageSnapshot {
   users: StoredUserRecord[];
   wallets: Wallet[];
@@ -608,25 +613,33 @@ class SupabasePostgresStore {
     return result.rows[0] ? mapWalletRow(result.rows[0]) : null;
   }
 
-  public async fetchLedgerEntries(walletId?: string, limit = 100): Promise<LedgerEntry[]> {
+  public async fetchLedgerEntries(
+    walletId?: string,
+    limit = 100,
+    cursor?: LedgerHistoryCursor
+  ): Promise<LedgerEntry[]> {
     if (!this.isReady()) throw new Error('LEDGER_DATABASE_NOT_READY');
     const safeLimit = Math.min(100, Math.max(1, Math.trunc(limit) || 1));
-    const result = walletId
-      ? await this.getPool().query(
-          `SELECT id, transaction_id, wallet_id, direction, amount, balance_after, description, timestamp
-           FROM public.ledger_entries
-           WHERE wallet_id = $1
-           ORDER BY timestamp DESC, id DESC
-           LIMIT $2`,
-          [walletId, safeLimit]
-        )
-      : await this.getPool().query(
-          `SELECT id, transaction_id, wallet_id, direction, amount, balance_after, description, timestamp
-           FROM public.ledger_entries
-           ORDER BY timestamp DESC, id DESC
-           LIMIT $1`,
-          [safeLimit]
-        );
+    const filters: string[] = [];
+    const values: unknown[] = [];
+    if (walletId) {
+      values.push(walletId);
+      filters.push(`wallet_id = ${values.length}`);
+    }
+    if (cursor) {
+      values.push(cursor.timestamp, cursor.id);
+      filters.push(`(timestamp, id) < (${values.length - 1}::timestamptz, ${values.length})`);
+    }
+    values.push(safeLimit);
+    const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
+    const result = await this.getPool().query(
+      `SELECT id, transaction_id, wallet_id, direction, amount, balance_after, description, timestamp
+       FROM public.ledger_entries
+       ${where}
+       ORDER BY timestamp DESC, id DESC
+       LIMIT ${values.length}`,
+      values
+    );
     return result.rows.map(mapLedgerRow);
   }
 
@@ -1670,10 +1683,14 @@ class UnifiedSupabaseStore {
       : this.pgStore.fetchWalletById(walletId);
   }
 
-  public async fetchLedgerEntries(walletId?: string, limit = 100): Promise<LedgerEntry[]> {
+  public async fetchLedgerEntries(
+    walletId?: string,
+    limit = 100,
+    cursor?: LedgerHistoryCursor
+  ): Promise<LedgerEntry[]> {
     return this.useHttps()
-      ? this.httpsStore.fetchLedgerEntries(walletId, limit)
-      : this.pgStore.fetchLedgerEntries(walletId, limit);
+      ? this.httpsStore.fetchLedgerEntries(walletId, limit, cursor)
+      : this.pgStore.fetchLedgerEntries(walletId, limit, cursor);
   }
 
   public async loadSnapshot(options: { includeFinancialHistory?: boolean } = {}): Promise<StorageSnapshot | null> {
