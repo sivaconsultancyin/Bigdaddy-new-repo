@@ -1,5 +1,4 @@
 import { isCompletedByProviderInnings, isTerminalProviderMatchStatus, normalizeProviderMatchStatus, preserveTerminalProviderMatchStatus } from './provider-live-status';
-import { getBlacff07Config, requestBlacff07 } from './blacff07-cricket-provider';
 import { broadcastCricketLiveScores } from '../services/realtime-ws.service';
 import { getCricketLiveScoreSnapshot, setCricketLiveScoreSnapshot } from './cricket-live-score-cache';
 import { cricketFormatOversLimit, normalizeCricketFeedFormat } from './cricket-format';
@@ -54,10 +53,6 @@ function titleTeamAliases(title: string): string[] {
 }
 
 
-function rowsOf(payload: any): Row[] {
-  const candidates = [payload?.data?.matches, payload?.matches, payload?.data?.data?.matches];
-  return candidates.find(Array.isArray) || [];
-}
 function unwrap(payload: any): Row {
   const data = payload?.data ?? payload;
   return (data?.match && typeof data.match === 'object') ? data.match : data || {};
@@ -398,37 +393,121 @@ export interface CricketLiveScoreFanoutSinks {
   broadcast: (rows: Row[]) => number | Promise<number>;
 }
 
+/**
+ * Reject delayed provider deliveries before they can replace the transient score
+ * snapshot or reach WebSocket clients. Prefer provider sequence/timestamps when
+ * present; otherwise use cricket's monotonic innings/ball/score progression.
+ */
+export function isStaleProviderScoreUpdate(incoming: Row, previous: Row | undefined): boolean {
+  if (!previous) return false;
+  const unwrapSource = (value: any): Row => {
+    const data = value?.data ?? value;
+    return data?.match && typeof data.match === 'object' ? data.match : data || {};
+  };
+  const nextSource = unwrapSource(incoming?.raw_payload?.score);
+  const oldSource = unwrapSource(previous?.raw_payload?.score);
+  const readInteger = (...values: unknown[]): number => {
+    for (const value of values) {
+      if (value === null || value === undefined || value === '') continue;
+      const parsed = Number(value);
+      if (Number.isSafeInteger(parsed) && parsed >= 0) return parsed;
+    }
+    return Number.NaN;
+  };
+  const readSequence = (source: Row): number =>
+    readInteger(source?.event_sequence, source?.sequence, source?.revision, source?.version);
+  const nextSequence = readSequence(nextSource);
+  const oldSequence = readSequence(oldSource);
+  if (Number.isFinite(nextSequence) && Number.isFinite(oldSequence)) return nextSequence <= oldSequence;
+
+  const readTimestamp = (source: Row, fallback: unknown): number => {
+    const value = source?.source_updated_at ?? source?.updated_at ?? source?.last_updated
+      ?? source?.captured_at ?? source?.timestamp ?? source?.updatedAt ?? fallback;
+    const parsed = Date.parse(String(value ?? ''));
+    return Number.isFinite(parsed) ? parsed : Number.NaN;
+  };
+  const nextTimestamp = readTimestamp(nextSource, incoming?.source_updated_at);
+  const oldTimestamp = readTimestamp(oldSource, previous?.sourceUpdatedAt);
+  if (Number.isFinite(nextTimestamp) && Number.isFinite(oldTimestamp)) return nextTimestamp <= oldTimestamp;
+
+  const oldStatus = String(previous?.status ?? '').toUpperCase();
+  const nextStatus = String(incoming?.status ?? '').toUpperCase();
+  if (['COMPLETED', 'CANCELLED', 'ABANDONED'].includes(oldStatus)
+      && !['COMPLETED', 'CANCELLED', 'ABANDONED'].includes(nextStatus)) return true;
+
+  const nextInnings = readInteger(incoming?.current_innings, incoming?.currentInnings);
+  const oldInnings = readInteger(previous?.currentInnings, previous?.current_innings);
+  if (Number.isFinite(nextInnings) && Number.isFinite(oldInnings) && nextInnings < oldInnings) return true;
+  if (Number.isFinite(nextInnings) && Number.isFinite(oldInnings) && nextInnings > oldInnings) return false;
+
+  const nextBalls = readInteger(incoming?.legal_balls, incoming?.legalBalls);
+  const oldBalls = readInteger(previous?.legalBalls, previous?.legal_balls);
+  if (Number.isFinite(nextBalls) && Number.isFinite(oldBalls) && nextBalls < oldBalls) return true;
+  if (Number.isFinite(nextBalls) && Number.isFinite(oldBalls) && nextBalls > oldBalls) return false;
+
+  const nextRuns = readInteger(incoming?.runs);
+  const oldRuns = readInteger(previous?.runs);
+  const nextWickets = readInteger(incoming?.wickets);
+  const oldWickets = readInteger(previous?.wickets);
+  if (Number.isFinite(nextRuns) && Number.isFinite(oldRuns) && nextRuns < oldRuns) return true;
+  if (Number.isFinite(nextWickets) && Number.isFinite(oldWickets) && nextWickets < oldWickets) return true;
+  return false;
+}
+
+let cricketScoreFanoutQueue: Promise<void> = Promise.resolve();
+
 /** Scores are transient only: cache in memory/Redis and broadcast, never write score rows to Supabase. */
 export async function fanOutCricketLiveScores(
   rows: Row[], sinks: CricketLiveScoreFanoutSinks = { broadcast: broadcastCricketLiveScores },
-): Promise<{ uiClientsReached: number; playerMatchesUpdated: number; failures: string[] }> {
+): Promise<{ uiClientsReached: number; playerMatchesUpdated: number; failures: string[]; staleIgnored?: boolean }> {
+  // Serialize the freshness check, cache mutation and broadcast within this
+  // backend process so two concurrent webhook deliveries cannot pass the
+  // same old snapshot and then broadcast out of order.
+  const previousQueue = cricketScoreFanoutQueue;
+  let releaseQueue!: () => void;
+  cricketScoreFanoutQueue = new Promise<void>((resolve) => { releaseQueue = resolve; });
+  await previousQueue.catch(() => undefined);
   try {
-    await setCricketLiveScoreSnapshot(rows.map((row) => ({
-      matchId: String(row.external_match_id), teamA: row.team_a || null, teamB: row.team_b || null,
-      tournament: row.tournament || null, venue: row.venue || null, matchDate: row.match_date || null,
-      sourceUrl: row.source_url || SOURCE_URL, sourceName: SOURCE_NAME,
-      status: String(row.status || 'UNKNOWN').toUpperCase(), runs: Number.isInteger(row.runs) ? row.runs : null,
-      wickets: Number.isInteger(row.wickets) ? row.wickets : null, overs: row.overs == null ? null : String(row.overs),
-      legalBalls: Number.isInteger(row.legal_balls) ? row.legal_balls : null,
-      runRate: Number.isFinite(Number(row.run_rate)) ? Number(row.run_rate) : null,
-      target: Number.isInteger(row.target) ? Number(row.target) : null,
-      currentInnings: Number.isInteger(row.current_innings) ? Number(row.current_innings) : null,
-      inningsScores: Array.isArray(row.innings_scores) ? row.innings_scores : [],
-      scorecard: Array.isArray(row.innings_scores) ? row.innings_scores : [], raw_payload: row.raw_payload || null,
-      scoreText: row.score_text || null, battingTeam: row.batting_team || null, bowlingTeam: row.bowling_team || null,
-      scorecardAvailable: row.scorecard_available === true, scorecardMessage: row.scorecard_message || null,
-      matchFormat: row.format || null, winProbability: row.raw_payload?.predictions?.win_probability ?? null,
-      ballByBall: Array.isArray(row.raw_payload?.predictions?.ball_by_ball) ? row.raw_payload.predictions.ball_by_ball : [],
-      probabilityTimeline: Array.isArray(row.raw_payload?.predictions?.probability_timeline) ? row.raw_payload.predictions.probability_timeline : [],
-      updatedAt: row.last_synced_at || new Date().toISOString(),
-    })));
-  } catch (error) {
-    return { uiClientsReached: 0, playerMatchesUpdated: 0, failures: ['score_cache:' + (error instanceof Error ? error.message : String(error))] };
-  }
-  try {
-    return { uiClientsReached: Number(await sinks.broadcast(rows)) || 0, playerMatchesUpdated: 0, failures: [] };
-  } catch (error) {
-    return { uiClientsReached: 0, playerMatchesUpdated: 0, failures: ['ui_broadcast:' + (error instanceof Error ? error.message : String(error))] };
+    const previousSnapshots = await getCricketLiveScoreSnapshot().catch(() => []);
+    const acceptedRows = rows.flatMap((row) => {
+      const previous = previousSnapshots.find((item: any) =>
+        String(item.matchId ?? item.external_match_id ?? '') === String(row.external_match_id));
+      if (isStaleProviderScoreUpdate(row, previous)) return [];
+      return [mergeProviderScorecardDetails(row, previous)];
+    });
+    if (!acceptedRows.length) {
+      return { uiClientsReached: 0, playerMatchesUpdated: 0, failures: [], staleIgnored: rows.length > 0 };
+    }
+    try {
+      await setCricketLiveScoreSnapshot(acceptedRows.map((row) => ({
+        matchId: String(row.external_match_id), teamA: row.team_a || null, teamB: row.team_b || null,
+        tournament: row.tournament || null, venue: row.venue || null, matchDate: row.match_date || null,
+        sourceUrl: row.source_url || SOURCE_URL, sourceName: SOURCE_NAME,
+        status: String(row.status || 'UNKNOWN').toUpperCase(), runs: Number.isInteger(row.runs) ? row.runs : null,
+        wickets: Number.isInteger(row.wickets) ? row.wickets : null, overs: row.overs == null ? null : String(row.overs),
+        legalBalls: Number.isInteger(row.legal_balls) ? row.legal_balls : null,
+        runRate: Number.isFinite(Number(row.run_rate)) ? Number(row.run_rate) : null,
+        target: Number.isInteger(row.target) ? row.target : null,
+        currentInnings: Number.isInteger(row.current_innings) ? row.current_innings : null,
+        inningsScores: Array.isArray(row.innings_scores) ? row.innings_scores : [],
+        scorecard: Array.isArray(row.innings_scores) ? row.innings_scores : [], raw_payload: row.raw_payload || null,
+        scoreText: row.score_text || null, battingTeam: row.batting_team || null, bowlingTeam: row.bowling_team || null,
+        scorecardAvailable: row.scorecard_available === true, scorecardMessage: row.scorecard_message || null,
+        matchFormat: row.format || null, winProbability: row.raw_payload?.predictions?.win_probability ?? null,
+        ballByBall: Array.isArray(row.raw_payload?.predictions?.ball_by_ball) ? row.raw_payload.predictions.ball_by_ball : [],
+        probabilityTimeline: Array.isArray(row.raw_payload?.predictions?.probability_timeline) ? row.raw_payload.predictions.probability_timeline : [],
+        updatedAt: row.last_synced_at || new Date().toISOString(),
+      })));
+    } catch (error) {
+      return { uiClientsReached: 0, playerMatchesUpdated: 0, failures: ['score_cache:' + (error instanceof Error ? error.message : String(error))] };
+    }
+    try {
+      return { uiClientsReached: Number(await sinks.broadcast(acceptedRows)) || 0, playerMatchesUpdated: 0, failures: [] };
+    } catch (error) {
+      return { uiClientsReached: 0, playerMatchesUpdated: 0, failures: ['ui_broadcast:' + (error instanceof Error ? error.message : String(error))] };
+    }
+  } finally {
+    releaseQueue();
   }
 }
 
@@ -477,118 +556,3 @@ export function shouldRequestProviderSync(counts: {
   return counts.missing + counts.mismatched + counts.databaseOnly > 0;
 }
 
-export async function inspectCricketLiveScoreDatabaseSync(): Promise<{
-  checked: number; missing: number; stale: number; mismatched: number;
-  databaseOnly: number; databaseOnlyResolved: number; needsSync: boolean;
-}> {
-  const snapshots = (await getCricketLiveScoreSnapshot()).filter((item: any) =>
-    ['LIVE', 'UNKNOWN'].includes(String(item.status ?? '').toUpperCase()));
-  const stale = snapshots.filter((item: any) => {
-    const timestamp = Date.parse(String(item.updatedAt ?? ''));
-    return !Number.isFinite(timestamp) || Date.now() - timestamp > 5 * 60 * 1000;
-  }).length;
-  return { checked: snapshots.length, missing: 0, stale, mismatched: 0, databaseOnly: 0, databaseOnlyResolved: 0, needsSync: false };
-}
-
-export type CricketScorePollEndpoint = 'match/live' | 'match/score';
-
-export function cricketScoreEndpointForCycle(cycle: number): CricketScorePollEndpoint {
-  return Math.abs(Math.trunc(cycle)) % 2 === 0 ? 'match/live' : 'match/score';
-}
-
-export async function syncBlacff07LiveScores(
-  scoreEndpoint: CricketScorePollEndpoint = 'match/live',
-): Promise<{ liveMatches: number; published: number; skipped: number; scorecardsAvailable: number }> {
-  if (!getBlacff07Config().enabled) throw new Error('CRICKET_BLACFF07_PROVIDER_DISABLED');
-  const payload = await requestBlacff07('live-matches') as any;
-  if (payload?.success === false || (payload?.code !== undefined && Number(payload.code) !== 200)) throw new Error('CRICKET_BLACFF07_LIVE_MATCHES_UPSTREAM_ERROR');
-  if (!Array.isArray(payload?.data?.matches) && !Array.isArray(payload?.matches) && !Array.isArray(payload?.data?.data?.matches)) throw new Error('CRICKET_BLACFF07_INVALID_LIVE_MATCHES_PAYLOAD');
-  const fixtures = rowsOf(payload);
-  const normalized: Row[] = [];
-  const previousSnapshots = await getCricketLiveScoreSnapshot().catch(() => []);
-  const previousByMatchId = new Map<string, any>(previousSnapshots.map((snapshot: any) => [String(snapshot.matchId ?? snapshot.external_match_id ?? ''), snapshot] as [string, any]));
-  const skipReasons: Record<string, number> = {};
-  // Bound provider fan-out: avoid serially waiting through retries for every
-  // live match, while keeping pressure on the free upstream API predictable.
-  const pendingFixtures = fixtures.slice();
-  const processFixture = async () => {
-    while (pendingFixtures.length) {
-    const fixture = pendingFixtures.shift();
-    if (!fixture) return;
-    const id = textValue(fixture?.id, fixture?.match_id);
-    if (!id || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) {
-      const reason = 'missing_match_id';
-      skipReasons[reason] = (skipReasons[reason] || 0) + 1;
-      console.warn('[cricket-provider] live fixture skipped', {
-        matchId: id || null, reason,
-        title: textValue(fixture?.title, fixture?.name).slice(0, 160),
-        teamCount: Array.isArray(fixture?.teams) ? fixture.teams.length : 0,
-      });
-      continue;
-    }
-    let scorePayload: any;
-    try {
-      // Each scheduler cycle calls exactly one endpoint for every live fixture.
-      // The server alternates /live and /score on successive 3.5-second cycles.
-      scorePayload = await requestBlacff07(scoreEndpoint, id);
-    } catch (error) {
-      // Do not normalize a failed request into a LIVE row: doing so would merge
-      // the old score and incorrectly advance last_synced_at as if it were fresh.
-      console.warn('[cricket-provider] score lookup failed; retaining last known-good snapshot without refreshing it', {
-        matchId: id,
-        endpoint: scoreEndpoint,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      skipReasons['score_lookup_failed'] = (skipReasons['score_lookup_failed'] || 0) + 1;
-      continue;
-    }
-    if (!isSuccessfulProviderScorePayload(scorePayload)) {
-      console.warn('[cricket-provider] provider returned an unsuccessful score envelope; retaining last known-good snapshot', {
-        matchId: id,
-        endpoint: scoreEndpoint,
-        code: scorePayload?.code ?? null,
-      });
-      skipReasons['score_payload_unsuccessful'] = (skipReasons['score_payload_unsuccessful'] || 0) + 1;
-      continue;
-    }
-    const normalizedRow = normalizeBlacff07LiveScore(fixture, scorePayload);
-    const row = normalizedRow
-      ? mergeProviderScorecardDetails(normalizedRow, previousByMatchId.get(String(normalizedRow.external_match_id)))
-      : null;
-    if (row) normalized.push(row);
-    else {
-      const teams = Array.isArray(fixture?.teams) ? fixture.teams : [];
-      const title = textValue(fixture?.title, fixture?.name);
-  const titleTeams = title.split(/\s+(?:vs\.?|v)\s+/i).map((part: string) => part.split(',')[0].trim()).filter(Boolean);
-      const reason = !id ? 'missing_match_id' : !textValue(fixture?.team_a, fixture?.teamA, teams[0], titleTeams[0]) || !textValue(fixture?.team_b, fixture?.teamB, teams[1], titleTeams[1]) ? 'missing_team_names' : /TBC/i.test(title) ? 'unresolved_teams' : /TEST/i.test(textValue(fixture?.match_format, fixture?.format)) ? 'test_match' : 'invalid_fixture';
-      skipReasons[reason] = (skipReasons[reason] || 0) + 1;
-      console.warn('[cricket-provider] live fixture skipped', { matchId: id || null, reason, title: title.slice(0, 160), teamCount: teams.length });
-    }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(5, pendingFixtures.length) }, () => processFixture()));
-  const uniqueById = new Map<string, Row>();
-  for (const row of normalized) uniqueById.set(row.external_match_id, row);
-  const uniqueRows = [...uniqueById.values()];
-  if (uniqueRows.length) {
-    // Fan out the exact same normalized response to UI and DB at the same time.
-    // A failure in one destination does not block delivery to the other destination.
-    const fanout = await fanOutCricketLiveScores(uniqueRows);
-    if (!fanout.failures.length) {
-      console.info('[cricket-provider] score fan-out complete', {
-        providerRows: uniqueRows.length,
-        uiClientsReached: fanout.uiClientsReached,
-        playerMatchesUpdated: fanout.playerMatchesUpdated,
-      });
-    }
-    console.info('[cricket-provider] live score event delivered', { providerRows: uniqueRows.length, uiClientsReached: fanout.uiClientsReached, persistenceFailures: fanout.failures.length });
-  } else {
-  }
-  const scoreValuesAvailable = uniqueRows.filter(row => row.runs !== null && row.wickets !== null).length;
-  console.info('[cricket-provider] live score normalization summary', { fixtures: fixtures.length, normalized: uniqueRows.length, skipped: fixtures.length - uniqueRows.length, skipReasons, scoreValuesAvailable });
-  return {
-    liveMatches: fixtures.length, published: uniqueRows.length,
-    skipped: fixtures.length - uniqueRows.length,
-    scorecardsAvailable: scoreValuesAvailable,
-  };
-}

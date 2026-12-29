@@ -7,6 +7,7 @@ import { dragonTigerEngine } from '../games/dragon-tiger';
 import { andarBaharEngine } from '../games/andar-bahar';
 import { isPublicWebSocketOriginAllowed, toPublicBets } from './public-bet.dto';
 import { getCricketLiveScoreSnapshot, setCricketLiveScoreSnapshot } from '../cricket/cricket-live-score-cache';
+import { getCricketFixtures } from '../sports/sports-push-cache';
 
 let activeRealtimeWss: WebSocketServer | null = null;
 
@@ -43,6 +44,36 @@ export function broadcastCricketLiveScores(rows: Array<Record<string, any>>): nu
     const subscribed = (client as AliveWebSocket & { subscribedGame?: string }).subscribedGame;
     if (subscribed === 'cricket' && client.readyState === WebSocket.OPEN) {
       client.send(message);
+      delivered += 1;
+    }
+  }
+  return delivered;
+}
+
+/** Broadcast transient Cricket fixture catalog updates to subscribed clients. */
+export function broadcastCricketFixtures(rows: Array<Record<string, any>>): number {
+  const wss = activeRealtimeWss;
+  if (!wss || wss.clients.size === 0) return 0;
+  const matches = rows.map((row) => ({
+    id: String(row.id),
+    fixtureKey: row.fixture_key,
+    tournament: row.tournament,
+    format: row.format,
+    matchCategory: row.category || 'INTERNATIONAL',
+    teamA: row.team_a,
+    teamB: row.team_b,
+    venue: row.venue,
+    matchDate: row.match_date,
+    startTime: row.start_time,
+    oversLimit: row.overs_limit ?? null,
+    status: String(row.status || 'SCHEDULED').toUpperCase(),
+  }));
+  const message = JSON.stringify({ type: 'cricket:matches', matches, serverTime: Date.now() });
+  let delivered = 0;
+  for (const client of wss.clients) {
+    const socket = client as AliveWebSocket & { subscribedGame?: string };
+    if (socket.subscribedGame === 'cricket' && socket.readyState === WebSocket.OPEN) {
+      socket.send(message);
       delivered += 1;
     }
   }
@@ -96,6 +127,7 @@ export function attachRealtimeWebSocketServer(
   type RealtimeGame = 'aviator' | 'roulette' | 'dice' | 'dragon_tiger' | 'andar_bahar';
   const buildInitSnapshot = (game: RealtimeGame) => {
     const snapshot: Record<string, unknown> = { type: 'sync:init', game, serverTime: Date.now() };
+
     if (game === 'aviator') snapshot.aviator = { round: aviatorEngine.getPublicRoundState(), bets: toPublicBets(aviatorEngine.getCurrentRoundBets()).slice(-50), history: aviatorEngine.getHistory().slice(0, 20) };
     if (game === 'roulette') snapshot.roulette = { round: rouletteEngine.getPublicRoundState(), allBets: toPublicBets(rouletteEngine.getCurrentRoundBets()).slice(-50), history: rouletteEngine.getHistory().slice(0, 20) };
     if (game === 'dice') snapshot.dice = { round: diceEngine.getPublicRoundState(), allBets: toPublicBets(diceEngine.getCurrentRoundBets()).slice(-50), history: diceEngine.getHistory().slice(0, 20), serverSeedHash: diceEngine.getServerSeedHash() };
@@ -137,7 +169,17 @@ export function attachRealtimeWebSocketServer(
           ws.subscribedMarketId = undefined;
         } else if (message?.type === 'subscribe' && message.game === 'cricket') {
           (ws as AliveWebSocket & { subscribedGame?: string }).subscribedGame = 'cricket';
-          if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'cricket:subscribed', serverTime: Date.now() }));
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'cricket:subscribed', serverTime: Date.now() }));
+            const matches = getCricketFixtures().map((row) => ({
+              id: String(row.id), fixtureKey: row.fixture_key, tournament: row.tournament,
+              format: row.format, matchCategory: row.category || 'INTERNATIONAL',
+              teamA: row.team_a, teamB: row.team_b, venue: row.venue,
+              matchDate: row.match_date, startTime: row.start_time,
+              oversLimit: row.overs_limit ?? null, status: String(row.status || 'SCHEDULED').toUpperCase(),
+            }));
+            if (matches.length) ws.send(JSON.stringify({ type: 'cricket:matches', matches, serverTime: Date.now(), snapshot: true }));
+          }
           void getCricketLiveScoreSnapshot().then((scores) => {
             if (scores.length && ws.readyState === WebSocket.OPEN && (ws as AliveWebSocket & { subscribedGame?: string }).subscribedGame === 'cricket') {
               ws.send(JSON.stringify({ type: 'cricket:live_scores', scores, serverTime: Date.now(), snapshot: true }));

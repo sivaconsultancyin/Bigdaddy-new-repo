@@ -1625,6 +1625,29 @@ class SupabasePostgresStore {
 class UnifiedSupabaseStore {
   private readonly pgStore = new SupabasePostgresStore();
   private readonly httpsStore = new SupabaseHttpsStore();
+  private readonly durableRoundFingerprints = new Map<string, string>();
+  private readonly durableRoundWrites = new Map<string, { fingerprint: string; promise: Promise<void> }>();
+
+  private async persistRoundOnce(key: string, fingerprint: string, write: () => Promise<void>): Promise<void> {
+    const pending = this.durableRoundWrites.get(key);
+    if (pending?.fingerprint === fingerprint) return pending.promise;
+    if (!pending && this.durableRoundFingerprints.get(key) === fingerprint) return;
+
+    // Serialize changed checkpoints for one round so a slower older write cannot
+    // overwrite a newer phase after a network/DB scheduling race.
+    const previous = pending?.promise.catch(() => undefined) ?? Promise.resolve();
+    const promise = previous.then(write).then(() => {
+      this.durableRoundFingerprints.set(key, fingerprint);
+      if (this.durableRoundFingerprints.size > 500) {
+        const oldest = this.durableRoundFingerprints.keys().next().value;
+        if (oldest) this.durableRoundFingerprints.delete(oldest);
+      }
+    }).finally(() => {
+      if (this.durableRoundWrites.get(key)?.promise === promise) this.durableRoundWrites.delete(key);
+    });
+    this.durableRoundWrites.set(key, { fingerprint, promise });
+    return promise;
+  }
 
   private useHttps(): boolean {
     if (String(process.env.SUPABASE_TRANSPORT || '').trim().toLowerCase() === 'postgres') {
@@ -1732,8 +1755,11 @@ class UnifiedSupabaseStore {
   }
 
   public async persistAviatorRound(round: AviatorRoundRecord, workerId: string, fencingToken: number): Promise<void> {
-    if (this.useHttps()) return this.httpsStore.persistAviatorRound(round,workerId,fencingToken);
-    return this.pgStore.persistAviatorRound(round,workerId,fencingToken);
+    const key = `aviator:${round.id}:${workerId}:${fencingToken}`;
+    const fingerprint = JSON.stringify({ ...round, createdAt: undefined, updatedAt: undefined });
+    return this.persistRoundOnce(key, fingerprint, () => this.useHttps()
+      ? this.httpsStore.persistAviatorRound(round,workerId,fencingToken)
+      : this.pgStore.persistAviatorRound(round,workerId,fencingToken));
   }
 
   public async fetchAviatorBets(roundId?: string): Promise<AviatorBet[]> {
@@ -1824,8 +1850,12 @@ class UnifiedSupabaseStore {
   }
 
   public async persistGameRound(round: DurableGameRoundRecord, workerId: string, fencingToken: number): Promise<void> {
-    if (this.useHttps()) return this.httpsStore.persistGameRound(round,workerId,fencingToken);
-    return this.pgStore.persistGameRound(round,workerId,fencingToken);
+    const durableState = { ...round };
+    delete durableState.updatedAt;
+    const key = `game:${round.id}:${workerId}:${fencingToken}`;
+    return this.persistRoundOnce(key, JSON.stringify(durableState), () => this.useHttps()
+      ? this.httpsStore.persistGameRound(round,workerId,fencingToken)
+      : this.pgStore.persistGameRound(round,workerId,fencingToken));
   }
   public async fetchRecentRouletteHistory(limit = 30): Promise<Array<{ number: number; color: 'red' | 'black' | 'green'; timestamp: string }>> {
     return this.useHttps()

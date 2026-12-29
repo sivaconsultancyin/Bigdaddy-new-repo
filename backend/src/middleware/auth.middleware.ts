@@ -19,7 +19,7 @@ export async function authenticateJWT(req: AuthenticatedRequest, res: Response, 
 
   const token = authHeader.slice(7).trim();
   const verifiedUser = await backendWalletService.verifySessionToken(token);
-  if (!verifiedUser) {
+  if (!verifiedUser || !Object.values(UserRole).includes(verifiedUser.role)) {
     return res.status(401).json({ error: 'Expired or invalid authentication token' });
   }
 

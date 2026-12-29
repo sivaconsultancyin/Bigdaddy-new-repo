@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { postgresStore } from '../db/postgres';
+import { DurableGameWorker } from './durable-game-worker';
 import { RouletteEngine } from './roulette/roulette.engine';
 import { DiceEngine } from './dice/dice.engine';
 import { DragonTigerEngine } from './dragon-tiger/dragon-tiger.engine';
@@ -101,6 +102,38 @@ async function assertRoundRecovery(params: {
     restore();
   }
 }
+
+test('durable game worker uses a 60-second heartbeat and 3-minute fenced lease', async () => {
+  const calls: Array<{ gameId: string; workerId: string; leaseSeconds: number }> = [];
+  const originalSetInterval = global.setInterval;
+  const originalClearInterval = global.clearInterval;
+  const restore = replaceMethods(postgresStore as any, {
+    acquireGameWorkerLease: async (gameId: string, workerId: string, leaseSeconds: number) => {
+      calls.push({ gameId, workerId, leaseSeconds });
+      return 21;
+    },
+    releaseGameWorkerLease: async () => true,
+  });
+  let heartbeatMs = 0;
+  (global as any).setInterval = (_callback: () => void, delay: number) => {
+    heartbeatMs = delay;
+    return { unref() {} } as any;
+  };
+  (global as any).clearInterval = () => undefined;
+  const worker = new DurableGameWorker('game-worker-timing-test', () => undefined, () => undefined);
+  try {
+    await worker.start();
+    assert.equal(heartbeatMs, 60_000);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].leaseSeconds, 180);
+    assert.equal(worker.isActive, true);
+  } finally {
+    await worker.stop();
+    restore();
+    global.setInterval = originalSetInterval;
+    global.clearInterval = originalClearInterval;
+  }
+});
 
 test('Roulette restores the durable waiting round and pending bet after restart', async () => {
   await assertRoundRecovery({

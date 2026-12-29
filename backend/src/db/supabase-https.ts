@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   AuditLog,
   AviatorBet,
@@ -127,10 +128,33 @@ class SupabaseHttpsApiError extends Error {
 export class SupabaseHttpsStore {
   private ready = false;
   private lastError: string | null = null;
+  private aviatorEngineConfigCache: { value: AviatorEngineConfig; expiresAt: number } | null = null;
+  private aviatorEngineConfigRequest: Promise<AviatorEngineConfig> | null = null;
+  private aviatorEngineConfigGeneration = 0;
+  private static readonly AVIATOR_ENGINE_CONFIG_CACHE_TTL_MS = 5 * 60_000;
   private writeQueue: Promise<void> = Promise.resolve();
   private connectionCheckAt = 0;
   private connectionCheckResult = false;
   private connectionCheckInFlight: Promise<boolean> | null = null;
+  private readonly durableRoundFingerprints = new Map<string, string>();
+  // Share concurrent reads without caching balances across requests.
+  private readonly walletFetchesInFlight = new Map<string, Promise<Wallet | null>>();
+  private readonly walletReadCache = new Map<string, { value: Wallet | null; expiresAt: number }>();
+  private walletReadGeneration = 0;
+  private static readonly WALLET_READ_CACHE_TTL_MS = 1_000;
+
+  private invalidateWalletReadCache(walletIds?: string[]): void {
+    this.walletReadGeneration += 1;
+    if (!walletIds?.length) {
+      this.walletReadCache.clear();
+      this.walletFetchesInFlight.clear();
+      return;
+    }
+    for (const walletId of walletIds) {
+      this.walletReadCache.delete(walletId);
+      this.walletFetchesInFlight.delete(walletId);
+    }
+  }
 
   public isConfigured(): boolean {
     return parseSupabaseHttpsConfig().configured;
@@ -300,7 +324,13 @@ export class SupabaseHttpsStore {
     // Coalesce concurrent probes and briefly reuse the last result; failed checks have
     // a shorter cache so database recovery is detected quickly.
     const now = Date.now();
-    const cacheTtlMs = this.connectionCheckResult ? 5_000 : 1_000;
+    // Readiness probes are frequent on hosted instances. Reuse a successful
+    // probe for at most one minute; failed probes still retry quickly so recovery
+    // is detected without delaying financial writes (which always use live RPCs).
+    // This is a connectivity probe against the users table, not a per-request
+    // authentication lookup. Successful probes can safely be reused for 5 min;
+    // failed probes retry quickly so database recovery is detected promptly.
+    const cacheTtlMs = this.connectionCheckResult ? 5 * 60_000 : 5_000;
     if (now - this.connectionCheckAt < cacheTtlMs) {
       return this.connectionCheckResult;
     }
@@ -334,11 +364,37 @@ export class SupabaseHttpsStore {
 
   public async fetchWalletById(walletId: string): Promise<Wallet | null> {
     if (!this.isReady()) return null;
-    const rows = await this.request<any[]>(
+
+    // Reuse a very recent balance for UI reads. The 1-second TTL bounds staleness
+    // across multiple backend instances; local wallet mutations invalidate it.
+    const cached = this.walletReadCache.get(walletId);
+    if (cached && cached.expiresAt > Date.now()) return cached.value ? { ...cached.value } : null;
+    if (cached) this.walletReadCache.delete(walletId);
+    const existing = this.walletFetchesInFlight.get(walletId);
+    if (existing) return existing;
+
+    const readGeneration = this.walletReadGeneration;
+    const fetchPromise = this.request<any[]>(
       'GET',
       `wallets?select=*&id=eq.${encodeURIComponent(walletId)}&limit=1`
-    );
-    return Array.isArray(rows) && rows[0] ? mapWalletRow(rows[0]) : null;
+    )
+      .then((rows) => {
+        const wallet = Array.isArray(rows) && rows[0] ? mapWalletRow(rows[0]) : null;
+        // Do not repopulate a stale cache if a bet/settlement committed while
+        // this GET was still in flight.
+        if (readGeneration === this.walletReadGeneration) {
+          this.walletReadCache.set(walletId, { value: wallet, expiresAt: Date.now() + SupabaseHttpsStore.WALLET_READ_CACHE_TTL_MS });
+        }
+        return wallet ? { ...wallet } : null;
+      })
+      .finally(() => {
+        if (this.walletFetchesInFlight.get(walletId) === fetchPromise) {
+          this.walletFetchesInFlight.delete(walletId);
+        }
+      });
+
+    this.walletFetchesInFlight.set(walletId, fetchPromise);
+    return fetchPromise;
   }
 
   public async fetchLedgerEntries(
@@ -502,6 +558,7 @@ export class SupabaseHttpsStore {
     if (!payload?.transaction || !payload?.targetWallet || !payload?.creditEntry) {
       throw new Error('ATOMIC_WALLET_RPC_INVALID_RESPONSE');
     }
+    this.invalidateWalletReadCache([tx.sourceWalletId, tx.targetWalletId].filter((id): id is string => Boolean(id)));
 
     return {
       transaction: mapTransactionRow(payload.transaction),
@@ -520,6 +577,7 @@ export class SupabaseHttpsStore {
     creditEntry: LedgerEntry;
     updatedGames: GameInfo[];
   }) {
+    this.invalidateWalletReadCache([params.sourceWallet?.id, params.targetWallet.id].filter((id): id is string => Boolean(id)));
     const snapshot = {
       transaction: { ...params.transaction },
       sourceWallet: params.sourceWallet ? { ...params.sourceWallet } : undefined,
@@ -582,6 +640,7 @@ export class SupabaseHttpsStore {
     wallet?: Wallet;
     referral?: ReferralCodeRecord;
   }) {
+    if (params.wallet) this.invalidateWalletReadCache([params.wallet.id]);
     const snapshot = {
       user: { ...params.user },
       wallet: params.wallet ? { ...params.wallet } : undefined,
@@ -715,15 +774,37 @@ export class SupabaseHttpsStore {
 
   public async getAviatorEngineConfig(): Promise<AviatorEngineConfig> {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
-    const rows = await this.request<any[]>('GET', 'aviator_engine_config?select=active_engine,updated_by,updated_by_username,updated_at&id=eq.1&limit=1');
-    const row = Array.isArray(rows) ? rows[0] : null;
-    if (!row) throw new Error('AVIATOR_ENGINE_CONFIG_MISSING: apply 20261130165255_aviator_engine_switch.sql');
-    return {
-      activeEngine: String(row.active_engine) as AviatorEngineConfig['activeEngine'],
-      updatedBy: row.updated_by == null ? null : String(row.updated_by),
-      updatedByUsername: row.updated_by_username == null ? null : String(row.updated_by_username),
-      updatedAt: new Date(row.updated_at).toISOString(),
-    };
+    const now = Date.now();
+    if (this.aviatorEngineConfigCache && this.aviatorEngineConfigCache.expiresAt > now) {
+      return { ...this.aviatorEngineConfigCache.value };
+    }
+    if (this.aviatorEngineConfigRequest) return { ...(await this.aviatorEngineConfigRequest) };
+
+    const generation = this.aviatorEngineConfigGeneration;
+    const request = (async (): Promise<AviatorEngineConfig> => {
+      const rows = await this.request<any[]>('GET', 'aviator_engine_config?select=active_engine,updated_by,updated_by_username,updated_at&id=eq.1&limit=1');
+      const row = Array.isArray(rows) ? rows[0] : null;
+      if (!row) throw new Error('AVIATOR_ENGINE_CONFIG_MISSING: apply 20261130165255_aviator_engine_switch.sql');
+      return {
+        activeEngine: String(row.active_engine) as AviatorEngineConfig['activeEngine'],
+        updatedBy: row.updated_by == null ? null : String(row.updated_by),
+        updatedByUsername: row.updated_by_username == null ? null : String(row.updated_by_username),
+        updatedAt: new Date(row.updated_at).toISOString(),
+      };
+    })();
+    this.aviatorEngineConfigRequest = request;
+    try {
+      const value = await request;
+      if (generation === this.aviatorEngineConfigGeneration) {
+        this.aviatorEngineConfigCache = {
+          value,
+          expiresAt: Date.now() + SupabaseHttpsStore.AVIATOR_ENGINE_CONFIG_CACHE_TTL_MS,
+        };
+      }
+      return { ...value };
+    } finally {
+      if (this.aviatorEngineConfigRequest === request) this.aviatorEngineConfigRequest = null;
+    }
   }
 
   public async setAviatorEngineConfig(activeEngine: AviatorEngineConfig['activeEngine'], actorId: string, actorUsername: string): Promise<AviatorEngineConfig> {
@@ -733,12 +814,19 @@ export class SupabaseHttpsStore {
     });
     const config = Array.isArray(row) ? row[0] : row;
     if (!config?.activeEngine) throw new Error('AVIATOR_ENGINE_CONFIG_INVALID_RESPONSE');
-    return {
+    const updated: AviatorEngineConfig = {
       activeEngine: config.activeEngine,
       updatedBy: config.updatedBy ?? null,
       updatedByUsername: config.updatedByUsername ?? null,
       updatedAt: new Date(config.updatedAt).toISOString(),
     };
+    this.aviatorEngineConfigGeneration += 1;
+    this.aviatorEngineConfigCache = {
+      value: updated,
+      expiresAt: Date.now() + SupabaseHttpsStore.AVIATOR_ENGINE_CONFIG_CACHE_TTL_MS,
+    };
+    this.aviatorEngineConfigRequest = null;
+    return updated;
   }
 
   public async fetchLatestAviatorRound(): Promise<AviatorRoundRecord | null> {
@@ -762,9 +850,19 @@ export class SupabaseHttpsStore {
 
   public async persistAviatorRound(round: AviatorRoundRecord, workerId: string, fencingToken: number): Promise<void> {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const fingerprintKey = `aviator:${round.id}:${workerId}:${fencingToken}`;
+    // Undefined timestamp values are omitted by JSON.stringify, without mutating the typed record.
+    const durableState = { ...round, createdAt: undefined, updatedAt: undefined };
+    const fingerprint = createHash('sha256').update(JSON.stringify(durableState)).digest('hex');
+    if (this.durableRoundFingerprints.get(fingerprintKey) === fingerprint) return;
     await this.request('POST','rpc/persist_aviator_round_fenced',{
       body:{p_round:round,p_worker_id:workerId,p_fencing_token:fencingToken},
     });
+    this.durableRoundFingerprints.set(fingerprintKey, fingerprint);
+    if (this.durableRoundFingerprints.size > 500) {
+      const oldestKey = this.durableRoundFingerprints.keys().next().value;
+      if (oldestKey) this.durableRoundFingerprints.delete(oldestKey);
+    }
   }
 
   private mapAviatorBetRow(row: any): AviatorBet {
@@ -797,9 +895,19 @@ export class SupabaseHttpsStore {
 
   public async persistGameRound(round: DurableGameRoundRecord, workerId: string, fencingToken: number): Promise<void> {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const fingerprintKey = `game:${round.id}:${workerId}:${fencingToken}`;
+    const durableState = { ...round };
+    delete durableState.updatedAt;
+    const fingerprint = createHash('sha256').update(JSON.stringify(durableState)).digest('hex');
+    if (this.durableRoundFingerprints.get(fingerprintKey) === fingerprint) return;
     await this.request('POST','rpc/persist_game_round_fenced',{
       body:{p_round:round,p_worker_id:workerId,p_fencing_token:fencingToken},
     });
+    this.durableRoundFingerprints.set(fingerprintKey, fingerprint);
+    if (this.durableRoundFingerprints.size > 500) {
+      const oldestKey = this.durableRoundFingerprints.keys().next().value;
+      if (oldestKey) this.durableRoundFingerprints.delete(oldestKey);
+    }
   }
 
   public async fetchLatestGameRound(gameId: string): Promise<DurableGameRoundRecord | null> {
@@ -895,7 +1003,7 @@ export class SupabaseHttpsStore {
 
   public async placeDurableGameBet(input: DurableGameBetInput): Promise<any> {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
-    return this.request('POST','rpc/place_game_bet_atomic',{
+    const result = await this.request('POST','rpc/place_game_bet_atomic',{
       body:{
         p_bet_id:input.id,p_game_id:input.gameId,p_round_id:input.roundId,p_user_id:input.userId,
         p_source_wallet_id:input.sourceWalletId,p_escrow_wallet_id:input.escrowWalletId,
@@ -903,6 +1011,8 @@ export class SupabaseHttpsStore {
         p_worker_id:input.workerId,p_fencing_token:input.fencingToken,
       },
     });
+    this.invalidateWalletReadCache([input.sourceWalletId, input.escrowWalletId]);
+    return result;
   }
 
   public async placeDurableGameBets(inputs: DurableGameBetInput[]): Promise<any[]> {
@@ -916,18 +1026,21 @@ export class SupabaseHttpsStore {
         workerId:input.workerId,fencingToken:input.fencingToken,
       }))},
     });
+    this.invalidateWalletReadCache();
     return Array.isArray(result) ? result : [];
   }
 
   public async settleDurableGameBet(input: DurableGameSettlementInput): Promise<any> {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
-    return this.request('POST','rpc/settle_game_bet_atomic',{
+    const result = await this.request('POST','rpc/settle_game_bet_atomic',{
       body:{
         p_settlement_id:input.id,p_bet_id:input.betId,p_idempotency_key:input.idempotencyKey,
         p_outcome:input.outcome,p_payout:input.payout,p_result_data:input.resultData,
         p_worker_id:input.workerId,p_fencing_token:input.fencingToken,
       },
     });
+    this.invalidateWalletReadCache();
+    return result;
   }
 
   public async acquireGameWorkerLease(key:string,workerId:string,leaseSeconds=15):Promise<number | null> {

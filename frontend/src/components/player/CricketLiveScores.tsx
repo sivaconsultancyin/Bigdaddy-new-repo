@@ -26,8 +26,6 @@ export const CricketLiveScores:React.FC = () => {
   };
   useEffect(() => {
     void loadMatches();
-    const timer = window.setInterval(() => { void loadMatches(); }, 60000);
-    return () => window.clearInterval(timer);
   }, []);
   useEffect(() => {
     let socket: WebSocket | null = null;
@@ -44,6 +42,10 @@ export const CricketLiveScores:React.FC = () => {
       socket.onmessage = (event) => {
         let message: any;
         try { message = JSON.parse(String(event.data)); } catch { return; }
+        if (message?.type === 'cricket:matches' && Array.isArray(message.matches)) {
+          setMatches(message.matches as Match[]);
+          return;
+        }
         if (message?.type !== 'cricket:live_scores' || !Array.isArray(message.scores)) return;
         const byMatchId = new Map<string, any>(message.scores.map((score: any) => [String(score.matchId), score]));
         setMatches(current => current.map(match => {

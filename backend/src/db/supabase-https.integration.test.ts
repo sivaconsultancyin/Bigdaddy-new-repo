@@ -114,6 +114,31 @@ test('Supabase HTTPS adapter authenticates and maps durable round and bet reads'
   });
 });
 
+test('Supabase HTTPS readiness probe reuses successful users-table checks for five minutes', async () => {
+  await withMockedSupabase(async (_store, requests) => {
+    const originalNow = Date.now;
+    let now = originalNow() + 10 * 60_000;
+    const countProbeReads = () => requests.filter((request) =>
+      new URL(request.url).pathname.endsWith('/users') && request.method === 'GET'
+    ).length;
+    const before = countProbeReads();
+    try {
+      Date.now = () => now;
+      await _store.checkConnection();
+      const afterFirstProbe = countProbeReads();
+      assert.equal(afterFirstProbe, before + 1);
+      now += 2 * 60_000;
+      await _store.checkConnection();
+      assert.equal(countProbeReads(), afterFirstProbe, 'successful connectivity result should be reused before 5 minutes');
+      now += 4 * 60_000;
+      await _store.checkConnection();
+      assert.equal(countProbeReads(), afterFirstProbe + 1, 'connectivity probe should refresh after 5 minutes');
+    } finally {
+      Date.now = originalNow;
+    }
+  });
+});
+
 test('Supabase HTTPS adapter reads the latest authoritative wallet balance by id', async () => {
   await withMockedSupabase(async (store, requests) => {
     const wallet = await store.fetchWalletById('wallet-player-http-1');
@@ -125,6 +150,38 @@ test('Supabase HTTPS adapter reads the latest authoritative wallet balance by id
     assert.ok(request);
     assert.match(request!.url, /id=eq\.wallet-player-http-1/);
     assert.equal(request!.method, 'GET');
+  });
+});
+
+test('Supabase HTTPS wallet reads are briefly cached and invalidated after a durable bet', async () => {
+  await withMockedSupabase(async (store, requests) => {
+    const first = await store.fetchWalletById('wallet-player-http-1');
+    const second = await store.fetchWalletById('wallet-player-http-1');
+    assert.equal(first?.balance, '75');
+    assert.equal(second?.balance, '75');
+    const walletReadsBeforeBet = requests.filter((request) =>
+      new URL(request.url).pathname.endsWith('/wallets') && request.method === 'GET'
+    ).length;
+    assert.equal(walletReadsBeforeBet, 1, 'same-wallet reads inside the cache window should share one GET');
+
+    await store.placeDurableGameBet({
+      id: 'bet-cache-invalidation',
+      gameId: 'game-roulette',
+      roundId: 'round-http-1',
+      userId: 'player-http-1',
+      sourceWalletId: 'wallet-player-http-1',
+      escrowWalletId: 'wallet-escrow',
+      amount: '10',
+      idempotencyKey: 'bet-cache-invalidation-key',
+      betData: { selection: 'red' },
+      workerId: 'worker-http',
+      fencingToken: 11,
+    });
+    await store.fetchWalletById('wallet-player-http-1');
+    const walletReadsAfterBet = requests.filter((request) =>
+      new URL(request.url).pathname.endsWith('/wallets') && request.method === 'GET'
+    ).length;
+    assert.equal(walletReadsAfterBet, 2, 'a committed bet must invalidate the displayed wallet balance');
   });
 });
 
@@ -216,6 +273,61 @@ test('Supabase HTTPS health checks coalesce concurrent probes and reuse a short 
     // A subsequent health request within the cache window must not hit Supabase again.
     assert.equal(await store.checkConnection(), true);
     assert.equal(countUsersChecks(), 2);
+  });
+});
+
+test('Supabase HTTPS adapter caches Aviator config, coalesces reads, and refreshes after admin updates', async () => {
+  await withMockedSupabase(async (store, requests) => {
+    const configReads = () => requests.filter((request) =>
+      new URL(request.url).pathname.endsWith('/aviator_engine_config')
+    ).length;
+    const configRow = {
+      active_engine: 'HMAC_V1',
+      updated_by: null,
+      updated_by_username: null,
+      updated_at: '2026-12-29T00:00:00.000Z',
+    };
+
+    const [first, concurrent] = await Promise.all([
+      store.getAviatorEngineConfig(),
+      store.getAviatorEngineConfig(),
+    ]);
+    assert.equal(first.activeEngine, 'HMAC_V1');
+    assert.equal(concurrent.activeEngine, 'HMAC_V1');
+    assert.equal(configReads(), 1);
+
+    await store.getAviatorEngineConfig();
+    assert.equal(configReads(), 1, 'cached config should avoid another Supabase GET');
+
+    const updated = await store.setAviatorEngineConfig('NONE', 'owner-1', 'owner');
+    assert.equal(updated.activeEngine, 'NONE');
+    const refreshed = await store.getAviatorEngineConfig();
+    assert.equal(refreshed.activeEngine, 'NONE');
+    assert.equal(configReads(), 1, 'successful admin update should refresh the cache without another GET');
+
+    const updateRequest = requests.find((request) =>
+      new URL(request.url).pathname.endsWith('/rpc/set_aviator_engine_config')
+    );
+    assert.ok(updateRequest);
+    assert.equal(updateRequest!.method, 'POST');
+  }, (url) => {
+    if (url.pathname.endsWith('/aviator_engine_config')) {
+      return { payload: [{
+        active_engine: 'HMAC_V1',
+        updated_by: null,
+        updated_by_username: null,
+        updated_at: '2026-12-29T00:00:00.000Z',
+      }] };
+    }
+    if (url.pathname.endsWith('/set_aviator_engine_config')) {
+      return { payload: {
+        activeEngine: 'NONE',
+        updatedBy: 'owner-1',
+        updatedByUsername: 'owner',
+        updatedAt: '2026-12-29T00:01:00.000Z',
+      } };
+    }
+    return undefined as any;
   });
 });
 
