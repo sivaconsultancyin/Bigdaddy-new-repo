@@ -55,7 +55,24 @@ export const FootballLiveScores:React.FC=()=>{
  const [matches,setMatches]=useState<Match[]>([]),[loading,setLoading]=useState(true),[selected,setSelected]=useState<Match|null>(null);
  const load=useCallback(async()=>{try{const r=await ApiClient.getFootballMatches();setMatches(r.matches||[]);}finally{setLoading(false);}},[]);
  useEffect(()=>{void load().catch(()=>setLoading(false));},[load]);
- useVisiblePolling(load,15000);
+ useEffect(()=>{
+  let socket:WebSocket|null=null, retryTimer:number|undefined, disposed=false, retryDelay=1000;
+  const connect=()=>{
+   if(disposed)return;
+   socket=new WebSocket(ApiClient.getWebSocketUrl());
+   socket.onopen=()=>{retryDelay=1000;socket?.send(JSON.stringify({type:'subscribe',game:'football'}));};
+   socket.onmessage=(event)=>{
+    let message:any;try{message=JSON.parse(String(event.data));}catch{return;}
+    const rows=message?.type==='football:matches'?message.matches
+      :message?.type==='sync:init'&&message.game==='football'?message.matches:null;
+    if(Array.isArray(rows))setMatches(rows as Match[]);
+   };
+   socket.onclose=()=>{if(disposed)return;retryTimer=window.setTimeout(connect,retryDelay);retryDelay=Math.min(retryDelay*2,15000);};
+   socket.onerror=()=>socket?.close();
+  };
+  connect();
+  return()=>{disposed=true;if(retryTimer!==undefined)window.clearTimeout(retryTimer);socket?.close();};
+ },[]);
  const visible=useMemo(()=>matches.filter(m=>['LIVE','UPCOMING','COMPLETED'].includes(m.status)),[matches]);
  const live=visible.filter(m=>m.status==='LIVE'),upcoming=visible.filter(m=>m.status==='UPCOMING'),completed=visible.filter(m=>m.status==='COMPLETED');
  const matchButton=(m:Match)=><button key={m.id} onClick={()=>setSelected(m)} className="block w-full border-b border-zinc-800 bg-[#141416] px-2 py-1.5 text-left text-zinc-100 active:bg-[#202124]"><div className="flex items-center justify-between gap-2"><b className="text-[13px] font-extrabold">{m.teamA} v {m.teamB}</b>{m.status==='LIVE'?<span className="shrink-0 text-sm font-bold text-cyan-500"><i className="mr-1 inline-block h-2.5 w-2.5 rounded-full bg-green-500"/>Live Now</span>:<span className="text-[11px] font-bold text-zinc-500">{m.status==='UPCOMING'?'UPCOMING':'COMPLETED'}</span>}</div><div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-400"><Clock className="h-4 w-4 shrink-0"/><span>{m.matchDate} {m.startTime} IST</span></div><div className="mt-0.5 text-[11px] font-bold text-zinc-300">{m.teamAScore} - {m.teamBScore}</div></button>;
