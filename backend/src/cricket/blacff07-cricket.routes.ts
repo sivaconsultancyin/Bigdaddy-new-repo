@@ -122,12 +122,12 @@ blacff07CricketRouter.post('/webhook', async (req, res) => {
       });
     }
     const row = normalizedRow;
-    upsertCricketFixtures([webhookFixture]);
-    broadcastCricketFixtures(getCricketFixtures());
     if (result.failures.length) {
       console.error('[cricket-webhook] score fanout failed', { requestId, matchId: normalizedRow.external_match_id, failures: result.failures });
       return res.status(503).json({ error: 'CRICKET_WEBHOOK_FANOUT_FAILED', failures: result.failures });
     }
+    upsertCricketFixtures([webhookFixture]);
+    broadcastCricketFixtures(getCricketFixtures());
     console.info('[cricket-webhook] transient score cache updated', {
       requestId,
       matchId: row.external_match_id,
