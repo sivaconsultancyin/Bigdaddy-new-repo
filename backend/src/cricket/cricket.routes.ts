@@ -23,6 +23,7 @@ import { ScoreDrivenOddsRefreshGate } from './score-driven-odds-refresh-gate';
 import { getProviderOrderBookQuotes } from './provider-order-book-cache';
 import { retryCachedProviderFinalResult } from './provider-final-result-cache';
 import { buildProviderLiveMatchLookupPath, buildProviderLiveMatchMetadataRows } from './provider-live-match-publication';
+import { getCricketFixture, getCricketFixtures, upsertCricketFixtures } from '../sports/sports-push-cache';
 
 export const cricketRouter = Router();
 
@@ -487,29 +488,20 @@ async function refreshScoreDrivenMarketOdds(match:any):Promise<boolean> {
 
 cricketRouter.get('/fixtures', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (req, res) => {
   const fromDate = String(req.query.from_date || '').trim();
-  const month = String(req.query.month || new Date().toISOString().slice(0,7));
-  const validDate = (value:string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T00:00:00Z'));
-  if (fromDate && !validDate(fromDate)) return res.status(400).json({ error:'INVALID_FIXTURE_FROM_DATE' });
-  if (!fromDate && !/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ error:'INVALID_FIXTURE_MONTH' });
-  const [year, monthNumber] = month.split('-').map(Number);
-  if (!fromDate && (monthNumber < 1 || monthNumber > 12)) return res.status(400).json({ error:'INVALID_FIXTURE_MONTH' });
-  const monthStart = `${month}-01`;
-  const monthEnd = new Date(Date.UTC(year, monthNumber, 1)).toISOString().slice(0,10);
-  try {
-    const filter = fromDate
-      ? `match_date=gte.${fromDate}&source_name=eq.blacff07%2Fcricket-api&status=eq.SCHEDULED&order=match_date.asc,start_time.asc&limit=1000`
-      : `match_date=gte.${monthStart}&match_date=lt.${monthEnd}&source_name=eq.blacff07%2Fcricket-api&status=eq.SCHEDULED&order=match_date.asc,start_time.asc&limit=500`;
-    const rows = await supabaseRequest<any[]>('GET', `cricket_fixtures?select=*&${filter}`);
-    const fixtures = (rows || []).map((row:any) => ({
-        id:row.fixture_key, tournament:row.tournament, category:row.category, format:row.format,
-        teamA:row.team_a, teamB:row.team_b, matchDate:row.match_date, endDate:row.end_date,
-        startTime:row.start_time, timeZone:row.time_zone, venue:row.venue,
-        sourceName:row.source_name, sourceUrl:row.source_url, status:row.status,
-      }));
-    return res.json({ fixtures, fromDate: fromDate || monthStart });
-  } catch (error:any) {
-    return res.status(503).json({ error:error.message || 'CRICKET_FIXTURES_UNAVAILABLE' });
-  }
+  const month = String(req.query.month || new Date().toISOString().slice(0, 7));
+  const validDate = (value: string) => /^\\d{4}-\\d{2}-\\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T00:00:00Z'));
+  if (fromDate && !validDate(fromDate)) return res.status(400).json({ error: 'INVALID_FIXTURE_FROM_DATE' });
+  if (!fromDate && !/^\\d{4}-\\d{2}$/.test(month)) return res.status(400).json({ error: 'INVALID_FIXTURE_MONTH' });
+  const fixtures = getCricketFixtures()
+    .filter((row: any) => String(row.status).toUpperCase() === 'SCHEDULED')
+    .filter((row: any) => fromDate ? String(row.match_date || '') >= fromDate : String(row.match_date || '').startsWith(month))
+    .map((row: any) => ({
+      id: row.fixture_key, tournament: row.tournament, category: row.category, format: row.format,
+      teamA: row.team_a, teamB: row.team_b, matchDate: row.match_date, endDate: row.end_date,
+      startTime: row.start_time, timeZone: row.time_zone, venue: row.venue,
+      sourceName: row.source_name, sourceUrl: row.source_url, status: row.status,
+    }));
+  return res.json({ fixtures, fromDate: fromDate || month + '-01', source: 'provider_push_cache' });
 });
 
 cricketRouter.get('/provider-live-scores', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (_req, res) => {
@@ -528,56 +520,26 @@ cricketRouter.get('/provider-live-scores', authenticateJWT, requireRole(UserRole
 
 // Cricket Admin-only feed: provider fixtures/scores are not exposed in the player match list.
 cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (_req, res) => {
-  try {
-    // Admin and Player must consume the exact same canonical match catalog and
-    // visibility rules. Provider fixture tables are ingestion-only, not a second
-    // independently filtered match list.
-    const today = indiaDateKey();
-    const [rows, cachedScores] = await Promise.all([
-      supabaseRequest<any[]>('GET',
-        'cricket_matches?select=*&order=match_date.asc,start_time.asc&limit=2000'),
-      getCricketLiveScoreSnapshot(),
-    ]);
-    const now = Date.now();
-    const scoreByMatchId = new Map((cachedScores || []).map((score:any) => [String(score.matchId), score]));
-    const terminalStatuses = ['COMPLETED','FINISHED','RESULT','ABANDONED','CANCELLED','NO_RESULT'];
-    const visibleRows = (Array.isArray(rows) ? rows : []).filter((row:any) => {
-      const score = scoreByMatchId.get(String(row.id));
-      const status = effectivePlayerMatchStatus(row, score);
-      if (terminalStatuses.includes(status) || ['LIVE','INNINGS_BREAK'].includes(status)) return true;
-      if (status !== 'SCHEDULED' || !row.match_date || String(row.match_date) < today) return false;
-      const startsAt = scheduledFixtureStartAt(row);
-      return startsAt === null || startsAt >= now - 6 * 60 * 60 * 1000;
-    });
-    visibleRows.sort((a:any,b:any) => {
-      const terminal = (row:any) => terminalStatuses.includes(effectivePlayerMatchStatus(
-        row, scoreByMatchId.get(String(row.id))));
-      if (terminal(a) !== terminal(b)) return terminal(a) ? 1 : -1;
-      const left = new Date(`${a.match_date || '9999-12-31'}T${a.start_time || '23:59:59'}+05:30`).getTime();
-      const right = new Date(`${b.match_date || '9999-12-31'}T${b.start_time || '23:59:59'}+05:30`).getTime();
-      return left - right;
-    });
-    const matches = visibleRows.map((row:any) => {
-      const id = String(row.id);
-      const score:any = scoreByMatchId.get(id);
-      const match = publicMatch(row, score);
-      return {
-        fixtureKey: String(row.source_name || '') === 'blacff07/cricket-api' ? `blacff07-${id}` : `canonical-${id}`,
-        tournament: row.tournament || 'Cricket',
-        format: row.format || 'UNKNOWN',
-        matchCategory: row.match_category || 'INTERNATIONAL',
-        teamA: row.team_a, teamB: row.team_b, venue: row.venue,
-        matchDate: row.match_date || '', startTime: row.start_time || null,
-        status: match.status || 'UNKNOWN',
-        scoreText: score?.scoreText || score?.score_text || null,
-        overs: score?.overs || null, battingTeam: match.battingTeam || null,
-        updatedAt: score?.updatedAt || match.updatedAt || null,
-        created: true, matchId: id,
-        oversLimit: Number(row.overs_limit) || null,
-      };
-    });
-    return res.json({ matches, source: 'supabase.cricket_matches' });
-  } catch (error:any) { return res.status(503).json({ error:error.message || 'CRICKET_ADMIN_FEED_UNAVAILABLE' }); }
+  const cachedScores = await getCricketLiveScoreSnapshot();
+  const scoreByMatchId = new Map((cachedScores || []).map((score: any) => [String(score.matchId), score]));
+  const matches = getCricketFixtures().map((row: any) => {
+    const score: any = scoreByMatchId.get(String(row.id));
+    return {
+      fixtureKey: row.fixture_key,
+      tournament: row.tournament || 'Cricket',
+      format: row.format || 'UNKNOWN',
+      matchCategory: row.category || 'INTERNATIONAL',
+      teamA: row.team_a, teamB: row.team_b, venue: row.venue,
+      matchDate: row.match_date || '', startTime: row.start_time || null,
+      status: effectivePlayerMatchStatus(row, score),
+      scoreText: score?.scoreText || score?.score_text || null,
+      overs: score?.overs || null, battingTeam: score?.battingTeam || null,
+      updatedAt: score?.updatedAt || row.updated_at || null,
+      created: false, matchId: row.id,
+      oversLimit: cricketFormatOversLimit(row.format, row.tournament),
+    };
+  });
+  return res.json({ matches, source: 'provider_push_cache' });
 });
 
 cricketRouter.post('/matches/from-feed', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (req:AuthenticatedRequest, res) => {
@@ -977,53 +939,36 @@ export async function syncCricketProviderLiveMatches(): Promise<void> {
 }
 
 cricketRouter.get('/matches', async (_req, res) => {
-  try {
-    // Supabase cricket_matches is the only player match-list source.
-    // Provider-specific fixture/score tables are ingestion and diagnostics only.
-    const today = indiaDateKey();
-    const rows = await supabaseRequest<any[]>('GET',
-      'cricket_matches?select=*&order=match_date.asc,start_time.asc&limit=2000');
-    const now = Date.now();
-    const cachedScores = await getCricketLiveScoreSnapshot();
-    const scoreByMatchId = new Map((cachedScores || []).map(score => [String(score.matchId), score]));
-    const terminalStatuses = ['COMPLETED','FINISHED','RESULT','ABANDONED','CANCELLED','NO_RESULT'];
-    const playerMatches = (Array.isArray(rows) ? rows : []).filter((row:any) => {
-      const score = scoreByMatchId.get(String(row.id));
-      const status = effectivePlayerMatchStatus(row, score);
-      if (terminalStatuses.includes(status) || ['LIVE','INNINGS_BREAK'].includes(status)) return true;
-      if (status !== 'SCHEDULED' || !row.match_date) return false;
-      // Show every future fixture, not only the next 24 hours. Keep a short
-      // grace window for a scheduled match while the provider changes it to LIVE.
-      if (String(row.match_date) < today) return false;
-      const startsAt = scheduledFixtureStartAt(row);
-      return startsAt === null || startsAt >= now - 6 * 60 * 60 * 1000;
-    }).map((row:any) => publicMatch(row, scoreByMatchId.get(String(row.id))));
-    playerMatches.sort((a:any,b:any) => {
-      const terminal = (status:any) => terminalStatuses.includes(String(status || '').toUpperCase()) ? 1 : 0;
-      if (terminal(a.status) !== terminal(b.status)) return terminal(a.status) - terminal(b.status);
-      const left = new Date(`${a.matchDate || '9999-12-31'}T${a.startTime || '23:59:59'}+05:30`).getTime();
-      const right = new Date(`${b.matchDate || '9999-12-31'}T${b.startTime || '23:59:59'}+05:30`).getTime();
-      return left - right;
-    });
-    return res.json({ matches: playerMatches, playerWindowHours: 24, source: 'supabase.cricket_matches' });
-  } catch (error: any) {
-    return res.status(503).json({ error: error.message || 'CRICKET_SCORES_UNAVAILABLE' });
-  }
+  const today = indiaDateKey();
+  const now = Date.now();
+  const cachedScores = await getCricketLiveScoreSnapshot();
+  const scoreByMatchId = new Map((cachedScores || []).map((score: any) => [String(score.matchId), score]));
+  const terminalStatuses = ['COMPLETED', 'FINISHED', 'RESULT', 'ABANDONED', 'CANCELLED', 'NO_RESULT'];
+  const playerMatches = getCricketFixtures().filter((row: any) => {
+    const score = scoreByMatchId.get(String(row.id));
+    const status = effectivePlayerMatchStatus(row, score);
+    if (terminalStatuses.includes(status) || ['LIVE', 'INNINGS_BREAK'].includes(status)) return true;
+    if (status !== 'SCHEDULED' || !row.match_date || String(row.match_date) < today) return false;
+    const startsAt = scheduledFixtureStartAt(row);
+    return startsAt === null || startsAt >= now - 6 * 60 * 60 * 1000;
+  }).map((row: any) => publicMatch(row, scoreByMatchId.get(String(row.id))));
+  playerMatches.sort((a: any, b: any) => {
+    const terminal = (status: any) => terminalStatuses.includes(String(status || '').toUpperCase()) ? 1 : 0;
+    if (terminal(a.status) !== terminal(b.status)) return terminal(a.status) - terminal(b.status);
+    const left = new Date(`${a.matchDate || '9999-12-31'}T${a.startTime || '23:59:59'}+05:30`).getTime();
+    const right = new Date(`${b.matchDate || '9999-12-31'}T${b.startTime || '23:59:59'}+05:30`).getTime();
+    return left - right;
+  });
+  return res.json({ matches: playerMatches, playerWindowHours: 24, source: 'provider_push_cache' });
 });
 
 cricketRouter.get('/matches/:matchId', async (req, res) => {
-  try {
-    const matchId = encodeURIComponent(String(req.params.matchId));
-    const rows = await supabaseRequest<any[]>('GET', `cricket_matches?select=*&id=eq.${matchId}&limit=1`);
-    if (!rows?.[0]) return res.status(404).json({ error: 'CRICKET_MATCH_NOT_FOUND' });
-    const cachedScores = await getCricketLiveScoreSnapshot();
-    const score = cachedScores.find((item:any) => String(item.matchId) === String(req.params.matchId));
-    return res.json({ match: publicMatch(rows[0], score), deliveries: [] });
-  } catch (error: any) {
-    return res.status(503).json({ error: error.message || 'CRICKET_MATCH_UNAVAILABLE' });
-  }
+  const match = getCricketFixture(String(req.params.matchId));
+  if (!match) return res.status(404).json({ error: 'CRICKET_MATCH_NOT_FOUND' });
+  const cachedScores = await getCricketLiveScoreSnapshot();
+  const score = cachedScores.find((item: any) => String(item.matchId) === String(req.params.matchId));
+  return res.json({ match: publicMatch(match, score), deliveries: [] });
 });
-
 
 cricketRouter.get('/virtual-tokens/me', authenticateJWT, requireRole(UserRole.PLAYER), async (req: AuthenticatedRequest, res) => {
   try {
@@ -1034,29 +979,20 @@ cricketRouter.get('/virtual-tokens/me', authenticateJWT, requireRole(UserRole.PL
     return res.status(503).json({ error: error.message || 'MAIN_WALLET_BALANCE_UNAVAILABLE' });
   }
 });
-cricketRouter.get('/matches/:matchId/market', authenticateJWT, async(req:AuthenticatedRequest,res)=>{
-  try{
-    const id=encodeURIComponent(String(req.params.matchId));
-    const [matches,markets,cachedScores]=await Promise.all([
-      supabaseRequest<any[]>('GET',`cricket_matches?select=*&id=eq.${id}&limit=1`),
-      supabaseRequest<any[]>('GET',`cricket_betting_markets?select=*&match_id=eq.${id}&limit=1`),
-      getCricketLiveScoreSnapshot()
-    ]);
-    if(!matches?.[0])return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
-    const liveScore=(cachedScores||[]).find((score:any)=>String(score.matchId)===String(req.params.matchId));
-    if(liveScore&&String(liveScore.status||'').toUpperCase()==='LIVE'){
-      try { await refreshScoreDrivenMarketOdds(matches[0]); }
-      catch(error:any){ console.warn('[cricket-odds] on-demand market refresh failed',{matchId:String(req.params.matchId),reason:error?.message||String(error)}); }
-    }
-    return res.json({
-      match:publicMatch(matches[0],liveScore),
-      market:markets?.[0]??null,
-      // Return both generated markets from this instance's on-demand refresh.
-      // The client must use these values before consulting another instance's cache.
-      pricing:listProviderMarketOdds(String(req.params.matchId)),
-    });
-  }catch(error:any){return res.status(503).json({error:error.message||'CRICKET_MARKET_UNAVAILABLE'});}
+cricketRouter.get('/matches/:matchId/market', authenticateJWT, async (req: AuthenticatedRequest, res) => {
+  const id = String(req.params.matchId);
+  const match = getCricketFixture(id);
+  if (!match) return res.status(404).json({ error: 'CRICKET_MATCH_NOT_FOUND' });
+  const cachedScores = await getCricketLiveScoreSnapshot();
+  const liveScore = (cachedScores || []).find((score: any) => String(score.matchId) === id);
+  return res.json({
+    match: publicMatch(match, liveScore),
+    market: null,
+    pricing: listProviderMarketOdds(id),
+    source: 'transient_backend_cache',
+  });
 });
+
 cricketRouter.patch('/matches/:matchId/market', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async(req:AuthenticatedRequest,res)=>{
   const marketType=String(req.body?.marketType||'MATCH_ODDS').toUpperCase();
   const marginPct=Number(req.body?.marginPercent ?? (DEFAULT_MARKET_MARGIN_BPS/100));
