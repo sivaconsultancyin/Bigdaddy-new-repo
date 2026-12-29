@@ -77,7 +77,9 @@ blacff07CricketRouter.post('/webhook', async (req, res) => {
   }
   const fixtureInput = payload.fixture || payload.match || (eventType === 'fixture' ? payload : null);
   const scoreInput = payload.score || payload.scorecard || payload.live_score || null;
-  if (fixtureInput && typeof fixtureInput === 'object' && !scoreInput) {
+  const fixtureOnlyEvent = eventType === 'fixture' || !scoreInput
+    || (typeof scoreInput === 'object' && !Array.isArray(scoreInput) && Object.keys(scoreInput).length === 0);
+  if (fixtureInput && typeof fixtureInput === 'object' && fixtureOnlyEvent) {
     const accepted = upsertCricketFixtures([fixtureInput]);
     if (!accepted) return res.status(422).json({ error: 'CRICKET_WEBHOOK_FIXTURE_INVALID' });
     const uiClientsReached = broadcastCricketFixtures(getCricketFixtures());
