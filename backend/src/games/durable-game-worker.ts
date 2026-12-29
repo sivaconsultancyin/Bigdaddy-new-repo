@@ -13,8 +13,8 @@ export class DurableGameWorker {
   private started = false;
   private refreshInFlight = false;
 
-  private static readonly HEARTBEAT_INTERVAL_MS = 5 * 60_000;
-  private static readonly LEASE_DURATION_SECONDS = 7 * 60;
+  private static readonly HEARTBEAT_INTERVAL_MS = 60_000;
+  private static readonly LEASE_DURATION_SECONDS = 3 * 60;
 
   constructor(
     private readonly gameId: string,
