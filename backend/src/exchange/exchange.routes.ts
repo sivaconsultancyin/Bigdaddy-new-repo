@@ -214,8 +214,8 @@ exchangeRouter.get('/markets/:marketId/orders', authenticateJWT, async (req: Aut
     const history = await supabaseRequest<any>('POST', 'rpc/exchange_read', {
       p_resource: 'order_history', p_market_id: String(req.params.marketId), p_user_id: String(req.user!.id),
     });
-    const rows = history?.orders || [];
-    const matches = history?.matches || [];
+    const rows: any[] = history?.orders || [];
+    const matches: any[] = history?.matches || [];
     const marketStatus=String(history?.marketStatus||'');
     const stats = new Map<string,{stake:bigint;weightedOdds:bigint;layLiability:bigint}>();
     for(const match of matches||[]){
@@ -225,7 +225,7 @@ exchangeRouter.get('/markets/:marketId/orders', authenticateJWT, async (req: Aut
       item.stake+=stakePaise;item.weightedOdds+=toOddsCents(String(match.odds))*stakePaise;
       item.layLiability+=toPaise(String(match.lay_liability));stats.set(orderId,item);
     }
-    const enriched=(rows||[]).map(order=>{
+    const enriched=rows.map((order: any)=>{
       const item=stats.get(String(order.id));
       const averageOdds=item&&item.stake>0n?(item.weightedOdds+item.stake/2n)/item.stake:toOddsCents(String(order.odds));
       return {...order,status:marketStatus==='SETTLED'?'SETTLED':order.status,
