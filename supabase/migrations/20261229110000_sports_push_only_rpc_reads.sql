@@ -114,3 +114,60 @@ GRANT EXECUTE ON FUNCTION public.exchange_upsert_sport_market(text,text,text,tex
 GRANT EXECUTE ON FUNCTION public.exchange_settle_sport_event(text,text,text,text,text) TO service_role;
 
 NOTIFY pgrst,'reload schema';
+
+-- Read the minimum provider-settlement context through POST RPC, never REST GET.
+CREATE OR REPLACE FUNCTION public.cricket_get_provider_settlement_context(
+  p_match_id text
+) RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path=public,pg_temp
+AS $$
+DECLARE
+  v_match public.cricket_matches%ROWTYPE;
+  v_exchange public.exchange_markets%ROWTYPE;
+  v_actor_id text;
+  v_market_types jsonb;
+BEGIN
+  SELECT * INTO v_match
+    FROM public.cricket_matches
+   WHERE id=p_match_id
+   LIMIT 1;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('match',NULL,'marketTypes','[]'::jsonb,'exchangeMarket',NULL,'actorId',NULL);
+  END IF;
+
+  SELECT COALESCE(jsonb_agg(DISTINCT upper(COALESCE(b.market_type,'MATCH_ODDS'))),'[]'::jsonb)
+    INTO v_market_types
+    FROM public.cricket_virtual_bets b
+   WHERE b.match_id=p_match_id AND b.status='OPEN';
+
+  SELECT * INTO v_exchange
+    FROM public.exchange_markets
+   WHERE sport='CRICKET' AND event_id=p_match_id AND market_type='MATCH_ODDS'
+   LIMIT 1;
+
+  SELECT u.id INTO v_actor_id
+    FROM public.users u
+   WHERE u.is_active=true
+     AND (u.id=v_match.created_by OR u.role='OWNER')
+   ORDER BY CASE WHEN u.id=v_match.created_by THEN 0 ELSE 1 END, u.created_at ASC
+   LIMIT 1;
+
+  RETURN jsonb_build_object(
+    'match',jsonb_build_object(
+      'id',v_match.id,'status',v_match.status,'team_a',v_match.team_a,
+      'team_b',v_match.team_b,'toss_winner',v_match.toss_winner,
+      'created_by',v_match.created_by,'result_confirmed_at',v_match.result_confirmed_at
+    ),
+    'marketTypes',v_market_types,
+    'exchangeMarket',CASE WHEN v_exchange.id IS NULL THEN NULL
+      ELSE jsonb_build_object('id',v_exchange.id,'created_by',v_exchange.created_by) END,
+    'actorId',v_actor_id
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.cricket_get_provider_settlement_context(text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.cricket_get_provider_settlement_context(text) TO service_role;
