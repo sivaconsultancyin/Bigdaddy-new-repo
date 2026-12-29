@@ -7,7 +7,7 @@ import { dragonTigerEngine } from '../games/dragon-tiger';
 import { andarBaharEngine } from '../games/andar-bahar';
 import { isPublicWebSocketOriginAllowed, toPublicBets } from './public-bet.dto';
 import { getCricketLiveScoreSnapshot, setCricketLiveScoreSnapshot } from '../cricket/cricket-live-score-cache';
-import { getCricketFixtures, getFootballMatches } from '../sports/sports-push-cache';
+import { getCricketFixtures } from '../sports/sports-push-cache';
 
 let activeRealtimeWss: WebSocketServer | null = null;
 
@@ -80,35 +80,6 @@ export function broadcastCricketFixtures(rows: Array<Record<string, any>>): numb
   return delivered;
 }
 
-/** Broadcast transient football match snapshots to subscribed clients. */
-export function broadcastFootballMatches(rows: Array<Record<string, any>>): number {
-  const wss = activeRealtimeWss;
-  if (!wss || wss.clients.size === 0) return 0;
-  const matches = rows.map((row) => ({
-    id: String(row.id),
-    teamA: String(row.team_a ?? row.teamA ?? ''),
-    teamB: String(row.team_b ?? row.teamB ?? ''),
-    matchDate: row.match_date ?? row.matchDate ?? '',
-    startTime: row.start_time ?? row.startTime ?? '',
-    durationMinutes: Number(row.duration_minutes ?? row.durationMinutes ?? 90),
-    status: String(row.status || 'UPCOMING').toUpperCase(),
-    teamAScore: Number(row.team_a_score ?? row.teamAScore ?? 0),
-    teamBScore: Number(row.team_b_score ?? row.teamBScore ?? 0),
-    result: row.result ?? null,
-    updatedAt: row.updated_at ?? row.updatedAt ?? null,
-  }));
-  const message = JSON.stringify({ type: 'football:matches', matches, serverTime: Date.now() });
-  let delivered = 0;
-  for (const client of wss.clients) {
-    const socket = client as AliveWebSocket & { subscribedGame?: string };
-    if (socket.subscribedGame === 'football' && socket.readyState === WebSocket.OPEN) {
-      socket.send(message);
-      delivered += 1;
-    }
-  }
-  return delivered;
-}
-
 interface AliveWebSocket extends WebSocket {
   isAlive?: boolean;
   subscribedMarketId?: string;
@@ -153,10 +124,10 @@ export function attachRealtimeWebSocketServer(
   });
 
   activeRealtimeWss = wss;
-  type RealtimeGame = 'aviator' | 'roulette' | 'dice' | 'dragon_tiger' | 'andar_bahar' | 'football';
+  type RealtimeGame = 'aviator' | 'roulette' | 'dice' | 'dragon_tiger' | 'andar_bahar';
   const buildInitSnapshot = (game: RealtimeGame) => {
     const snapshot: Record<string, unknown> = { type: 'sync:init', game, serverTime: Date.now() };
-    if (game === 'football') snapshot.matches = getFootballMatches().map((row) => ({ id: row.id, teamA: row.team_a, teamB: row.team_b, matchDate: row.match_date, startTime: row.start_time, durationMinutes: row.duration_minutes, status: row.status, teamAScore: row.team_a_score, teamBScore: row.team_b_score, result: row.result, updatedAt: row.updated_at }));
+
     if (game === 'aviator') snapshot.aviator = { round: aviatorEngine.getPublicRoundState(), bets: toPublicBets(aviatorEngine.getCurrentRoundBets()).slice(-50), history: aviatorEngine.getHistory().slice(0, 20) };
     if (game === 'roulette') snapshot.roulette = { round: rouletteEngine.getPublicRoundState(), allBets: toPublicBets(rouletteEngine.getCurrentRoundBets()).slice(-50), history: rouletteEngine.getHistory().slice(0, 20) };
     if (game === 'dice') snapshot.dice = { round: diceEngine.getPublicRoundState(), allBets: toPublicBets(diceEngine.getCurrentRoundBets()).slice(-50), history: diceEngine.getHistory().slice(0, 20), serverSeedHash: diceEngine.getServerSeedHash() };
@@ -214,7 +185,7 @@ export function attachRealtimeWebSocketServer(
               ws.send(JSON.stringify({ type: 'cricket:live_scores', scores, serverTime: Date.now(), snapshot: true }));
             }
           });
-        } else if (message?.type === 'subscribe' && ['aviator', 'roulette', 'dice', 'dragon_tiger', 'andar_bahar', 'football'].includes(message.game)) {
+        } else if (message?.type === 'subscribe' && ['aviator', 'roulette', 'dice', 'dragon_tiger', 'andar_bahar'].includes(message.game)) {
           const game = message.game as RealtimeGame;
           (ws as AliveWebSocket & { subscribedGame?: RealtimeGame }).subscribedGame = game;
           if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(buildInitSnapshot(game)));

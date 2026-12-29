@@ -20,23 +20,6 @@ AS $$
    LIMIT 100;
 $$;
 
-CREATE OR REPLACE FUNCTION public.football_list_bets(
-  p_match_id uuid,
-  p_user_id text,
-  p_include_all boolean DEFAULT false
-) RETURNS SETOF public.football_bets
-LANGUAGE sql
-STABLE
-SECURITY DEFINER
-SET search_path=public,pg_temp
-AS $$
-  SELECT b.*
-    FROM public.football_bets b
-   WHERE b.match_id=p_match_id
-     AND (p_include_all OR b.user_id=p_user_id)
-   ORDER BY b.created_at DESC
-   LIMIT 100;
-$$;
 
 CREATE OR REPLACE FUNCTION public.exchange_upsert_sport_market(
   p_market_id text,
@@ -57,7 +40,7 @@ AS $$
 DECLARE
   v_market public.exchange_markets%ROWTYPE;
 BEGIN
-  IF p_sport NOT IN ('CRICKET','FOOTBALL') OR COALESCE(btrim(p_event_id),'')='' OR
+  IF p_sport <> 'CRICKET' OR COALESCE(btrim(p_event_id),'')='' OR
      COALESCE(btrim(p_market_type),'')='' OR p_selection_a=p_selection_b THEN
     RAISE EXCEPTION 'INVALID_SPORT_MARKET';
   END IF;
@@ -104,12 +87,10 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.cricket_list_bets(text,text,boolean) FROM PUBLIC,anon,authenticated;
-REVOKE ALL ON FUNCTION public.football_list_bets(uuid,text,boolean) FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.exchange_upsert_sport_market(text,text,text,text,text,text,text,boolean,timestamptz,text) FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.exchange_settle_sport_event(text,text,text,text,text) FROM PUBLIC,anon,authenticated;
 
 GRANT EXECUTE ON FUNCTION public.cricket_list_bets(text,text,boolean) TO service_role;
-GRANT EXECUTE ON FUNCTION public.football_list_bets(uuid,text,boolean) TO service_role;
 GRANT EXECUTE ON FUNCTION public.exchange_upsert_sport_market(text,text,text,text,text,text,text,boolean,timestamptz,text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.exchange_settle_sport_event(text,text,text,text,text) TO service_role;
 

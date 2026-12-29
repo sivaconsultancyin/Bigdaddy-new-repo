@@ -1,6 +1,6 @@
-# Cricket and Football push-only feeds
+# Cricket push-only feed
 
-The backend is a webhook receiver. It does not poll either sports provider and does not load sports match catalogs from Supabase.
+The backend receives signed Cricket webhooks. It does not poll the provider or load sports match catalogs from Supabase.
 
 ## Cricket
 
@@ -43,19 +43,6 @@ A batch fixture snapshot is also accepted:
 
 A live-score or scorecard event can contain `payload.fixture` and `payload.score` (or `payload.scorecard`). The score object should include its provider status and score/innings fields. Fixture and score updates are kept in the transient cache and broadcast to Cricket WebSocket subscribers.
 
-## Football
-
-- Receiver: `POST /api/football/webhook`
-- Secret: `FOOTBALL_PROVIDER_WEBHOOK_SECRET`
-- Headers:
-  - `x-football-timestamp`: Unix seconds
-  - `x-football-signature`: `sha256=<hex HMAC>`
-- Body: JSON object with a base64-encoded `payload` field.
-- Signature input: `timestamp + "." + payload`
-- HMAC: SHA-256 using the configured secret.
-- Maximum accepted clock skew: 5 minutes.
-
-The decoded payload accepts a `matches` array, a single `match` object, or one match object. Match fields can use snake_case or camelCase names, including `id`, `team_a`, `team_b`, `match_date`, `start_time`, `status`, `team_a_score`, and `team_b_score`. An optional `market` object is cached with the match.
 
 ## Operational notes
 
@@ -64,5 +51,4 @@ The decoded payload accepts a `matches` array, a single `match` object, or one m
 - Exchange order-book/history and provider-settlement context reads use service-role POST RPCs (SQL reads inside the RPC), not Supabase REST GET requests.
 - Bet placement, wallet accounting, and settlement continue through atomic POST RPCs.
 - A process restart clears in-memory match catalogs. Providers must send a full fixture snapshot after reconnect/startup, then incremental updates.
-- The Football receiver is implemented, but an upstream Football provider must still be configured to send signed pushes to it. No Football provider is assumed or polled by this backend.
 - Legacy Cricket provider-pull endpoints return HTTP 410 with `CRICKET_PROVIDER_PULL_DISABLED`.

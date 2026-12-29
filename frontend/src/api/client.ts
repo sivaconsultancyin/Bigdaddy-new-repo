@@ -627,42 +627,6 @@ export class ApiClient {
     });
   }
 
-  // Owner-managed Football Admin identities
-  public static async getFootballAdmins() { return this.request<{admins:User[]}>('/auth/owner/football-admins'); }
-  public static async createFootballAdmin(payload:{username:string;password:string}) {
-    return this.request('/auth/owner/football-admins',{method:'POST',body:JSON.stringify(payload)});
-  }
-  public static async updateFootballAdminPassword(userId:string,password:string) {
-    return this.request('/auth/owner/football-admins/'+encodeURIComponent(userId)+'/password',{method:'PATCH',body:JSON.stringify({password})});
-  }
-  public static async getFootballMatches() { return this.request<{matches:any[]}>('/football/matches'); }
-  public static async createFootballMatch(payload:{teamA:string;teamB:string;matchDate:string;startTime:string;durationMinutes:number}) {
-    return this.request('/football/matches',{method:'POST',body:JSON.stringify(payload)});
-  }
-  public static async recordFootballGoal(matchId:string,team:'A'|'B') {
-    return this.request('/football/matches/'+encodeURIComponent(matchId)+'/goal',{method:'PATCH',body:JSON.stringify({team})});
-  }
-  public static async updateFootballMatchStatus(matchId:string,status:'LIVE'|'COMPLETED'|'UPCOMING') {
-    return this.request('/football/matches/'+encodeURIComponent(matchId)+'/status',{method:'PATCH',body:JSON.stringify({status})});
-  }
-  public static async getFootballMarket(matchId:string) {
-    return this.request<{match:any;market:any|null}>(`/football/matches/${encodeURIComponent(matchId)}/market`);
-  }
-  public static async setFootballMarket(matchId:string,payload:{backOddsA:number;layOddsA:number;backOddsB:number;layOddsB:number;backOddsDraw:number;layOddsDraw:number;bettingOpen:boolean}) {
-    return this.request(`/football/matches/${encodeURIComponent(matchId)}/market`,{method:'PATCH',body:JSON.stringify(payload)});
-  }
-  public static async placeFootballBet(matchId:string,payload:{selection:'A'|'B'|'DRAW';side:'BACK'|'LAY';amount:string}) {
-    const user=this.requireCurrentUser();
-    const operation=`football-bet:${user.id}:${matchId}:${JSON.stringify(payload)}`;
-    const idempotencyKey=await this.pendingKey(operation,'FOOTBALL_BET');
-    const result=await this.request(`/football/matches/${encodeURIComponent(matchId)}/bets`,{
-      method:'POST',headers:{'Idempotency-Key':idempotencyKey},body:JSON.stringify(payload)});
-    this.clearPendingKey(operation);
-    return result;
-  }
-  public static async settleFootballBets(matchId:string,outcome:'A'|'B'|'DRAW'|'VOID') {
-    return this.request(`/football/matches/${encodeURIComponent(matchId)}/settle`,{method:'POST',body:JSON.stringify({outcome})});
-  }
 
   // Cricket — owner-only manual scoring tools
   public static async cricketAdminLogin(credentials: { username: string; password: string }) {

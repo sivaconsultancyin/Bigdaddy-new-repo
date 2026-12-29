@@ -81,7 +81,7 @@ exchangeRouter.get('/markets', authenticateJWT, async (req, res) => {
   try {
     const sport = String(req.query.sport || '').trim().toUpperCase();
     const eventId = String(req.query.eventId || '').trim();
-    if (sport && !['CRICKET','FOOTBALL'].includes(sport)) return res.status(400).json({ error: 'INVALID_EXCHANGE_SPORT' });
+    if (sport && sport !== 'CRICKET') return res.status(400).json({ error: 'INVALID_EXCHANGE_SPORT' });
     const markets = await supabaseRequest<any[]>('POST', 'rpc/exchange_read', {
       p_resource: 'markets', p_sport: sport || null, p_event_id: eventId || null,
     });

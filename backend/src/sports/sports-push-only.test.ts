@@ -8,7 +8,6 @@ const cricketProvider = await readFile(resolve(process.cwd(), 'backend/src/crick
 const cricketFixtureSync = await readFile(resolve(process.cwd(), 'backend/src/cricket/blacff07-fixture-sync.ts'), 'utf8');
 const cricketScoreSync = await readFile(resolve(process.cwd(), 'backend/src/cricket/blacff07-live-score-sync.ts'), 'utf8');
 const cricketWebhook = await readFile(resolve(process.cwd(), 'backend/src/cricket/blacff07-cricket.routes.ts'), 'utf8');
-const football = await readFile(resolve(process.cwd(), 'backend/src/football/football.routes.ts'), 'utf8');
 const exchange = await readFile(resolve(process.cwd(), 'backend/src/exchange/exchange.routes.ts'), 'utf8');
 const server = await readFile(resolve(process.cwd(), 'server.ts'), 'utf8');
 const migration = await readFile(resolve(process.cwd(), 'supabase/migrations/20261229110000_sports_push_only_rpc_reads.sql'), 'utf8');
@@ -23,13 +22,9 @@ test('Cricket backend has no provider pull call sites or database REST GET calls
   assert.doesNotMatch(cricketScoreSync, /fetch\(|requestBlacff07|syncBlacff07LiveScores/);
 });
 
-test('Football backend accepts signed provider pushes and performs no database REST GET calls', () => {
-  assert.doesNotMatch(football, /supabase[^\n]*\(['"]GET['"]/);
-  assert.ok(football.includes("footballRouter.post('/webhook'"));
-  assert.ok(football.includes('FOOTBALL_PROVIDER_WEBHOOK_SECRET'));
-});
 
-test('Exchange read views use POST RPCs rather than database GET requests', () => {
+test('Removed sport routes are not mounted; Exchange read views use POST RPCs rather than database GET requests', () => {
+  assert.doesNotMatch(server, /footballRouter|\/api\/football/);
   assert.doesNotMatch(exchange, /supabaseRequest[^\n]*\(['"]GET['"]/);
   assert.ok(exchange.includes('EXCHANGE_DATABASE_GET_DISABLED'));
   assert.ok(exchange.includes("p_resource: 'markets'"));

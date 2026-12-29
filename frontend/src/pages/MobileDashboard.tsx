@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { CricketAdminPanel } from '../components/owner/CricketAdminPanel';
-import { FootballAdminManagement } from '../components/owner/FootballAdminManagement';
 import { CricketAdminManagement } from '../components/owner/CricketAdminManagement';
 import { useAuth } from '../context/AuthContext';
 import { ApiClient } from '../api/client';
@@ -1755,10 +1754,9 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
         <div className="space-y-3">
           <section className="rounded-2xl border border-amber-500/30 bg-zinc-950 p-3.5 shadow-xl">
             <h2 className="text-sm font-black text-amber-200">Games Management</h2>
-            <p className="mt-1 text-[10px] text-zinc-500">Create and manage separate Cricket and Football Admin logins.</p>
+            <p className="mt-1 text-[10px] text-zinc-500">Create and manage Cricket Admin logins.</p>
           </section>
           <CricketAdminManagement />
-          <FootballAdminManagement />
         </div>
       )}
       {showOwnerManagementCard && (

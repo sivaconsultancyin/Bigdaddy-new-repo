@@ -20,7 +20,6 @@ import { postgresStore } from './backend/src/db/postgres';
 import { attachRealtimeWebSocketServer } from './backend/src/services/realtime-ws.service';
 import { cricketRouter } from './backend/src/cricket/cricket.routes';
 import { exchangeRouter } from './backend/src/exchange/exchange.routes';
-import { footballRouter } from './backend/src/football/football.routes';
 import { blacff07CricketRouter } from './backend/src/cricket/blacff07-cricket.routes';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -113,8 +112,8 @@ async function startServer() {
   assertValidConfiguration();
   await db.init();
   await initializeBackendGameEngines();
-  // Sports feeds are push-only. The backend never polls Cricket or Football
-  // providers and never reconciles provider match data from Supabase.
+  // Cricket feed is push-only. The backend never polls the provider or reconciles
+  // provider match data from Supabase.
   console.log('[sports-feed] push-only ingestion enabled; provider polling disabled');
 
   const routers = [
@@ -128,7 +127,6 @@ async function startServer() {
     cricketRouter,
     exchangeRouter,
     blacff07CricketRouter,
-    footballRouter,
     ...getBackendGameRouters(),
   ];
   routers.forEach(wrapAsyncRouter);
@@ -319,7 +317,6 @@ async function startServer() {
   app.use('/api/cricket', cricketRouter);
   app.use('/api/exchange', exchangeRouter);
   app.use('/api/cricket/providers/blacff07', blacff07CricketRouter);
-  app.use('/api/football', footballRouter);
 
   // Unknown /api routes must return JSON 404 rather than SPA index.html
   app.use('/api', (_req, res) => {

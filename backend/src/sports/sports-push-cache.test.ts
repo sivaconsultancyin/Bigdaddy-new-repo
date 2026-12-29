@@ -3,13 +3,8 @@ import { test } from 'node:test';
 import {
   getCricketFixture,
   getCricketFixtures,
-  getFootballMatch,
-  getFootballMatches,
-  getFootballMarket,
   resetSportsPushCacheForTests,
-  setFootballMarket,
   upsertCricketFixtures,
-  upsertFootballMatches,
 } from './sports-push-cache';
 
 test('Cricket fixtures are accepted into transient cache without persistence', () => {
@@ -30,23 +25,3 @@ test('Cricket fixtures are accepted into transient cache without persistence', (
   assert.equal(upsertCricketFixtures([{ id: 'bad', teamA: 'India', teamB: 'India' }]), 0);
 });
 
-test('Football provider pushes update the in-memory match and market snapshots', () => {
-  resetSportsPushCacheForTests();
-  const accepted = upsertFootballMatches([{
-    id: 'football-101',
-    teamA: 'Home FC',
-    teamB: 'Away FC',
-    matchDate: '2026-12-30',
-    startTime: '20:00',
-    status: 'LIVE',
-    teamAScore: 1,
-    teamBScore: 0,
-    market: { back_odds_a: 1.8, lay_odds_a: 1.9 },
-  }]);
-  assert.equal(accepted, 1);
-  assert.equal(getFootballMatch('football-101')?.team_a_score, 1);
-  assert.equal(getFootballMatches().length, 1);
-  assert.equal(getFootballMarket('football-101')?.back_odds_a, 1.8);
-  setFootballMarket('football-101', { back_odds_a: 1.7 });
-  assert.equal(getFootballMarket('football-101')?.back_odds_a, 1.7);
-});
