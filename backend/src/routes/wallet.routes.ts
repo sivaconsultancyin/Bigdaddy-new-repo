@@ -137,20 +137,25 @@ walletRouter.get('/my-tier', authenticateJWT, requireRole(UserRole.PLAYER), asyn
 
 // GET /api/wallet/ledger
 // Double-entry ledger audit trail
-walletRouter.get('/ledger', authenticateJWT, (req: AuthenticatedRequest, res: Response) => {
+walletRouter.get('/ledger', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  if (user.role === UserRole.OWNER) {
-    const allEntries = db.getLedgerEntries(undefined, 100);
-    return res.json({ entries: allEntries });
-  }
+  try {
+    if (user.role === UserRole.OWNER) {
+      const allEntries = await db.getLedgerEntriesAsync(undefined, 100);
+      return res.json({ entries: allEntries });
+    }
 
-  const wallet = db.getWalletByUserId(user.id);
-  if (!wallet) {
-    return res.json({ entries: [] });
-  }
+    const wallet = db.getWalletByUserId(user.id);
+    if (!wallet) {
+      return res.json({ entries: [] });
+    }
 
-  const userEntries = db.getLedgerEntries(wallet.id, 50);
-  return res.json({ entries: userEntries });
+    const userEntries = await db.getLedgerEntriesAsync(wallet.id, 50);
+    return res.json({ entries: userEntries });
+  } catch (err) {
+    console.error('[wallet] Failed to load ledger page:', err);
+    return res.status(503).json({ error: 'LEDGER_TEMPORARILY_UNAVAILABLE' });
+  }
 });
 
 // POST /api/wallet/transfer
