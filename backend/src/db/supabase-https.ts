@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   AuditLog,
   AviatorBet,
@@ -131,6 +132,7 @@ export class SupabaseHttpsStore {
   private connectionCheckAt = 0;
   private connectionCheckResult = false;
   private connectionCheckInFlight: Promise<boolean> | null = null;
+  private readonly durableRoundFingerprints = new Map<string, string>();
 
   public isConfigured(): boolean {
     return parseSupabaseHttpsConfig().configured;
@@ -300,7 +302,7 @@ export class SupabaseHttpsStore {
     // Coalesce concurrent probes and briefly reuse the last result; failed checks have
     // a shorter cache so database recovery is detected quickly.
     const now = Date.now();
-    const cacheTtlMs = this.connectionCheckResult ? 5_000 : 1_000;
+    const cacheTtlMs = this.connectionCheckResult ? 30_000 : 5_000;
     if (now - this.connectionCheckAt < cacheTtlMs) {
       return this.connectionCheckResult;
     }
@@ -762,9 +764,18 @@ export class SupabaseHttpsStore {
 
   public async persistAviatorRound(round: AviatorRoundRecord, workerId: string, fencingToken: number): Promise<void> {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const fingerprintKey = `aviator:${round.id}:${workerId}:${fencingToken}`;
+    const { createdAt: _createdAt, updatedAt: _updatedAt, ...durableState } = round;
+    const fingerprint = createHash('sha256').update(JSON.stringify(durableState)).digest('hex');
+    if (this.durableRoundFingerprints.get(fingerprintKey) === fingerprint) return;
     await this.request('POST','rpc/persist_aviator_round_fenced',{
       body:{p_round:round,p_worker_id:workerId,p_fencing_token:fencingToken},
     });
+    this.durableRoundFingerprints.set(fingerprintKey, fingerprint);
+    if (this.durableRoundFingerprints.size > 500) {
+      const oldestKey = this.durableRoundFingerprints.keys().next().value;
+      if (oldestKey) this.durableRoundFingerprints.delete(oldestKey);
+    }
   }
 
   private mapAviatorBetRow(row: any): AviatorBet {
@@ -797,9 +808,18 @@ export class SupabaseHttpsStore {
 
   public async persistGameRound(round: DurableGameRoundRecord, workerId: string, fencingToken: number): Promise<void> {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const fingerprintKey = `game:${round.id}:${workerId}:${fencingToken}`;
+    const { updatedAt: _updatedAt, ...durableState } = round;
+    const fingerprint = createHash('sha256').update(JSON.stringify(durableState)).digest('hex');
+    if (this.durableRoundFingerprints.get(fingerprintKey) === fingerprint) return;
     await this.request('POST','rpc/persist_game_round_fenced',{
       body:{p_round:round,p_worker_id:workerId,p_fencing_token:fencingToken},
     });
+    this.durableRoundFingerprints.set(fingerprintKey, fingerprint);
+    if (this.durableRoundFingerprints.size > 500) {
+      const oldestKey = this.durableRoundFingerprints.keys().next().value;
+      if (oldestKey) this.durableRoundFingerprints.delete(oldestKey);
+    }
   }
 
   public async fetchLatestGameRound(gameId: string): Promise<DurableGameRoundRecord | null> {
