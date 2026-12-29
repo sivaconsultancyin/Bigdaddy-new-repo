@@ -16,6 +16,8 @@ test('Removed sport is absent from application routes and player/admin UI', () =
 
 test('cleanup void-refunds open stakes and removes Football-only data', () => {
   assert.ok(migration.includes("football_settle_bets(v_match.id, 'VOID', NULL)"));
+  assert.ok(migration.includes("FOOTBALL_CLEANUP_CANNOT_REFUND_OPEN_BETS"));
+  assert.ok(migration.includes("EXISTS (SELECT 1 FROM public.football_bets WHERE status = 'OPEN')"));
   assert.ok(migration.includes('public.exchange_settle_market('));
   assert.ok(migration.includes("WHERE sport = 'FOOTBALL'"));
   assert.ok(migration.includes('DROP TABLE IF EXISTS public.football_bets'));
