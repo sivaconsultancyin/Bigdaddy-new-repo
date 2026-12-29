@@ -765,9 +765,8 @@ export class SupabaseHttpsStore {
   public async persistAviatorRound(round: AviatorRoundRecord, workerId: string, fencingToken: number): Promise<void> {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
     const fingerprintKey = `aviator:${round.id}:${workerId}:${fencingToken}`;
-    const durableState = { ...round };
-    delete durableState.createdAt;
-    delete durableState.updatedAt;
+    // Undefined timestamp values are omitted by JSON.stringify, without mutating the typed record.
+    const durableState = { ...round, createdAt: undefined, updatedAt: undefined };
     const fingerprint = createHash('sha256').update(JSON.stringify(durableState)).digest('hex');
     if (this.durableRoundFingerprints.get(fingerprintKey) === fingerprint) return;
     await this.request('POST','rpc/persist_aviator_round_fenced',{
