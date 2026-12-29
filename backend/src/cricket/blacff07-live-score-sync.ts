@@ -53,10 +53,6 @@ function titleTeamAliases(title: string): string[] {
 }
 
 
-function rowsOf(payload: any): Row[] {
-  const candidates = [payload?.data?.matches, payload?.matches, payload?.data?.data?.matches];
-  return candidates.find(Array.isArray) || [];
-}
 function unwrap(payload: any): Row {
   const data = payload?.data ?? payload;
   return (data?.match && typeof data.match === 'object') ? data.match : data || {};
