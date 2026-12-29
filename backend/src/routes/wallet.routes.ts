@@ -139,19 +139,42 @@ walletRouter.get('/my-tier', authenticateJWT, requireRole(UserRole.PLAYER), asyn
 // Double-entry ledger audit trail
 walletRouter.get('/ledger', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
+  const limit = user.role === UserRole.OWNER ? 100 : 50;
   try {
-    if (user.role === UserRole.OWNER) {
-      const allEntries = await db.getLedgerEntriesAsync(undefined, 100);
-      return res.json({ entries: allEntries });
+    let cursor: { timestamp: string; id: string } | undefined;
+    const rawCursor = typeof req.query.cursor === 'string' ? req.query.cursor : '';
+    if (rawCursor) {
+      if (rawCursor.length > 512) return res.status(400).json({ error: 'INVALID_LEDGER_CURSOR' });
+      try {
+        const decoded = Buffer.from(rawCursor, 'base64url').toString('utf8');
+        const separator = decoded.indexOf('\\n');
+        const timestamp = decoded.slice(0, separator);
+        const id = decoded.slice(separator + 1);
+        if (
+          separator <= 0 ||
+          !Number.isFinite(Date.parse(timestamp)) ||
+          !id ||
+          id.length > 200
+        ) {
+          return res.status(400).json({ error: 'INVALID_LEDGER_CURSOR' });
+        }
+        cursor = { timestamp, id };
+      } catch {
+        return res.status(400).json({ error: 'INVALID_LEDGER_CURSOR' });
+      }
     }
 
-    const wallet = db.getWalletByUserId(user.id);
-    if (!wallet) {
-      return res.json({ entries: [] });
+    const walletId = user.role === UserRole.OWNER ? undefined : db.getWalletByUserId(user.id)?.id;
+    if (user.role !== UserRole.OWNER && !walletId) {
+      return res.json({ entries: [], nextCursor: null });
     }
 
-    const userEntries = await db.getLedgerEntriesAsync(wallet.id, 50);
-    return res.json({ entries: userEntries });
+    const entries = await db.getLedgerEntriesAsync(walletId, limit, cursor);
+    const lastEntry = entries[entries.length - 1];
+    const nextCursor = entries.length === limit && lastEntry
+      ? Buffer.from(`${lastEntry.timestamp}\\n${lastEntry.id}`, 'utf8').toString('base64url')
+      : null;
+    return res.json({ entries, nextCursor });
   } catch (err) {
     console.error('[wallet] Failed to load ledger page:', err);
     return res.status(503).json({ error: 'LEDGER_TEMPORARILY_UNAVAILABLE' });
