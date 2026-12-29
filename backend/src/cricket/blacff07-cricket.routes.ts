@@ -2,7 +2,7 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { UserRole } from '../../../shared/src/types';
-import { fanOutCricketLiveScores, isStaleProviderScoreUpdate, mergeProviderScorecardDetails, normalizeBlacff07LiveScore } from './blacff07-live-score-sync';
+import { fanOutCricketLiveScores, normalizeBlacff07LiveScore } from './blacff07-live-score-sync';
 import { getCricketLiveScoreSnapshot } from './cricket-live-score-cache';
 import { buildCachedFullScorecardResponse, buildCachedLiveScoreResponse } from './blacff07-scorecard-view';
 import { getCricketFixtures, upsertCricketFixtures } from '../sports/sports-push-cache';
@@ -113,10 +113,8 @@ blacff07CricketRouter.post('/webhook', async (req, res) => {
   console.info('[cricket-webhook] payload validated', { requestId, matchId: normalizedRow.external_match_id });
 
   try {
-    const previousSnapshots = await getCricketLiveScoreSnapshot().catch(() => []);
-    const previous = previousSnapshots.find((item: any) =>
-      String(item.matchId ?? item.external_match_id ?? '') === String(normalizedRow.external_match_id));
-    if (isStaleProviderScoreUpdate(normalizedRow, previous)) {
+    const result = await fanOutCricketLiveScores([normalizedRow]);
+    if (result.staleIgnored) {
       console.info('[cricket-webhook] stale provider score ignored', {
         requestId, matchId: normalizedRow.external_match_id,
       });
@@ -125,8 +123,7 @@ blacff07CricketRouter.post('/webhook', async (req, res) => {
         requestId, matchId: normalizedRow.external_match_id,
       });
     }
-    const row = mergeProviderScorecardDetails(normalizedRow, previous);
-    const result = await fanOutCricketLiveScores([row]);
+    const row = normalizedRow;
     if (result.failures.length) {
       console.error('[cricket-webhook] score fanout failed', { requestId, matchId: normalizedRow.external_match_id, failures: result.failures });
       return res.status(503).json({ error: 'CRICKET_WEBHOOK_FANOUT_FAILED', failures: result.failures });
