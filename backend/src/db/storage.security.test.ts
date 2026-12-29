@@ -339,6 +339,17 @@ test('startup snapshot skips full financial-history hydration and ledger reads a
     assert.equal(ledgerUrl.searchParams.get('wallet_id'), 'eq.wallet-player-1');
     assert.equal(ledgerUrl.searchParams.get('limit'), '50');
     assert.equal(ledgerUrl.searchParams.get('order'), 'timestamp.desc,id.desc');
+
+    calls.length = 0;
+    const cursor = { timestamp: '2026-12-01T00:00:00.000Z', id: 'ledger-row-100' };
+    await store.fetchLedgerEntries('wallet-player-1', 25, cursor);
+    const cursorUrl = new URL(calls[0].url);
+    assert.equal(cursorUrl.searchParams.get('limit'), '25');
+    assert.equal(
+      cursorUrl.searchParams.get('or'),
+      '(timestamp.lt.2026-12-01T00:00:00.000Z,and(timestamp.eq.2026-12-01T00:00:00.000Z,id.lt.ledger-row-100))',
+      'the cursor must use a stable timestamp + id watermark',
+    );
   } finally {
     globalThis.fetch = originalFetch;
     if (oldUrl === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = oldUrl;
