@@ -40,7 +40,7 @@ test('provider match ID is reused as BigDaddy match ID for every API-fed match',
   assert.ok(routes.includes("const id = fixtureKey.slice('blacff07-'.length)"));
   assert.ok(routes.includes("id, source_name: 'blacff07/cricket-api', external_match_id: id"));
   assert.ok(routes.includes("const id = String(req.params.matchId)"));
-  assert.ok(routes.includes("matchId: id"));
+  assert.ok(routes.includes("external_match_id: id"));
   assert.ok(!routes.includes('feed-' + 'blacff07-'));
   assert.ok(liveSync.includes('matchId: String(row.external_match_id)'));
   assert.ok(!routes.includes('cricket_provider_live_scores'));
