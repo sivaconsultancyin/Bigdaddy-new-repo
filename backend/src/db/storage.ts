@@ -1766,13 +1766,18 @@ export class StorageEngine {
       if (!postgresStore.isReady()) throw new Error('LEDGER_DATABASE_NOT_READY');
       return postgresStore.fetchLedgerEntries(walletId, limit, cursor);
     }
-    const entries = this.getLedgerEntries(walletId, limit + (cursor ? 0 : 0));
-    return cursor
-      ? entries.filter((entry) =>
-          entry.timestamp < cursor.timestamp ||
-          (entry.timestamp === cursor.timestamp && entry.id < cursor.id)
-        )
-      : entries;
+    if (!cursor) return this.getLedgerEntries(walletId, limit);
+    const safeLimit = Math.min(100, Math.max(1, Math.trunc(limit) || 1));
+    return this.ledger
+      .filter((entry) =>
+        (!walletId || entry.walletId === walletId) &&
+        (entry.timestamp < cursor.timestamp ||
+          (entry.timestamp === cursor.timestamp && entry.id < cursor.id))
+      )
+      .sort((a, b) =>
+        b.timestamp.localeCompare(a.timestamp) || b.id.localeCompare(a.id)
+      )
+      .slice(0, safeLimit);
   }
 
   // --- GLOBAL PLAYER LEADERBOARD (TOP WINNINGS + RANK CHANGE TRACKING) ---
