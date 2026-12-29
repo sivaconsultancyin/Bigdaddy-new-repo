@@ -40,7 +40,7 @@ footballRouter.post('/webhook', async (req, res) => {
   const timestamp = String(req.get('x-football-timestamp') || '');
   const signature = String(req.get('x-football-signature') || '');
   const encoded = (req.body as { payload?: unknown } | null)?.payload;
-  if (!/^\\d{10}$/.test(timestamp) || !/^sha256=[a-f0-9]{64}$/i.test(signature) ||
+  if (!/^\d{10}$/.test(timestamp) || !/^sha256=[a-f0-9]{64}$/i.test(signature) ||
       typeof encoded !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
     return res.status(401).json({ error: 'FOOTBALL_WEBHOOK_SIGNATURE_INVALID' });
   }
