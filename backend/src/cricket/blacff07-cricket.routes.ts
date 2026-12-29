@@ -103,8 +103,6 @@ blacff07CricketRouter.post('/webhook', async (req, res) => {
     team_b: fixtureInput.team_b || fixtureInput.teamB || fixtureTeams[1],
   };
   const normalizedRow = normalizeBlacff07LiveScore(webhookFixture, { data: scoreInput });
-  upsertCricketFixtures([webhookFixture]);
-  broadcastCricketFixtures(getCricketFixtures());
   const expectedMatchId = String(payload.match_id || envelope.match_id || webhookFixture.id || '');
   if (!normalizedRow || String(normalizedRow.external_match_id) !== expectedMatchId) {
     return res.status(422).json({ error: 'CRICKET_WEBHOOK_MATCH_INVALID' });
@@ -124,6 +122,8 @@ blacff07CricketRouter.post('/webhook', async (req, res) => {
       });
     }
     const row = normalizedRow;
+    upsertCricketFixtures([webhookFixture]);
+    broadcastCricketFixtures(getCricketFixtures());
     if (result.failures.length) {
       console.error('[cricket-webhook] score fanout failed', { requestId, matchId: normalizedRow.external_match_id, failures: result.failures });
       return res.status(503).json({ error: 'CRICKET_WEBHOOK_FANOUT_FAILED', failures: result.failures });
