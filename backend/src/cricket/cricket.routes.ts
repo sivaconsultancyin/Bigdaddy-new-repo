@@ -153,8 +153,8 @@ async function autoSettleProviderMatch(row: any): Promise<boolean> {
     }, 'return=minimal');
   }
 
-  const marketTypes = Array.isArray(context?.marketTypes)
-    ? [...new Set(context.marketTypes.map((marketType: unknown) => String(marketType || '').toUpperCase()))]
+  const marketTypes: string[] = Array.isArray(context?.marketTypes)
+    ? [...new Set((context.marketTypes as unknown[]).map((marketType) => String(marketType || '').toUpperCase()))]
     : [];
   const tossWinnerKey = String(match.toss_winner || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const teamAKey = String(match.team_a || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -570,14 +570,6 @@ cricketRouter.post('/matches/from-feed', authenticateJWT, requireRole(UserRole.O
     return res.status(503).json({ error: error.message || 'CRICKET_FEED_MATCH_CREATE_FAILED' });
   }
 });
-
-const openBetProviderMatchCursor = new OpenBetMatchCursor(1000);
-// Keep an explicit final provider result in memory so a completed match is not
-// fetched from the upstream API every minute while score-line markets remain open.
-// On process restart, the result is fetched once again and repopulates this cache.
-
-const providerLiveMatchMetadataCache = new Map<string, { row: any; expiresAt: number }>();
-const PROVIDER_LIVE_MATCH_METADATA_TTL_MS = 5 * 60_000;
 
 cricketRouter.get('/matches', async (_req, res) => {
   const today = indiaDateKey();
