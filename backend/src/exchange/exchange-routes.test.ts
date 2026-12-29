@@ -92,7 +92,7 @@ test('provider odds update market freshness through an upsert RPC without resumi
   assert.ok(sportsMigration.includes('ON CONFLICT (sport,event_id,market_type) DO UPDATE'));
   assert.ok(sportsMigration.includes('event_status=EXCLUDED.event_status'));
   assert.ok(sportsMigration.includes('last_score_at=EXCLUDED.last_score_at'));
-  assert.ok(!/DO UPDATE\\s+SET[\\s\\S]{0,180}status=EXCLUDED.status/i.test(sportsMigration));
+  assert.ok(!/DO UPDATE\s+SET[\s\S]{0,180}status=EXCLUDED.status/i.test(sportsMigration));
 });
 
 test('generated Bookmaker odds are returned by the backend and consumed by the player card', () => {
