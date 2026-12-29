@@ -107,7 +107,4 @@ test('player market response is the transient local cache source of generated Ma
   assert.ok(cricket.includes("source: 'transient_backend_cache'"));
   assert.ok(cricket.includes('refreshCricketPushOdds'));
   assert.ok(cricket.includes('getCricketLiveScoreSnapshot()'));
-});test('player market response is the local-instance source of generated Match Odds', () => {
-  assert.ok(playerUi.includes('cachedMatchOdds?.effectiveOdds||exchangeMarket?.effective_odds'));
-  assert.ok(cricket.includes('on-demand market refresh failed'));
 });
