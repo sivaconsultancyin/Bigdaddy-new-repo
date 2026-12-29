@@ -1026,9 +1026,7 @@ cricketRouter.patch('/matches/:matchId/market', authenticateJWT, requireRole(Use
     });
     let exchangeMarket=null;
     if(marketType==='MATCH_ODDS'){
-      const matchRows=await supabaseRequest<any[]>('GET',
-        `cricket_matches?select=id,status& id=eq.${encodeURIComponent(String(req.params.matchId))}&limit=1`.replace('& id=','&id='));
-      const match=matchRows?.[0];
+      const match=getCricketFixture(String(req.params.matchId));
       if(!match)return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
       const cachedScores=await getCricketLiveScoreSnapshot();
       const liveScore:any=(cachedScores||[]).find((score:any)=>String(score.matchId)===String(match.id));
@@ -1039,16 +1037,12 @@ cricketRouter.patch('/matches/:matchId/market', authenticateJWT, requireRole(Use
       const exchangeEnabled=exchangeConfig.enabled;
       const isLive=effectiveStatus==='LIVE'||effectiveStatus==='INNINGS_BREAK';
       const scoreAt=Date.parse(String(liveScore?.updatedAt||''));
-      const existing=await supabaseRequest<any[]>('GET',
-        `exchange_markets?select=id&sport=eq.CRICKET&event_id=eq.${encodeURIComponent(String(match.id))}&market_type=eq.MATCH_ODDS&limit=1`);
-      const exchangePayload={...(existing?.[0]?.id?{}:{id:randomUUID()}),sport:'CRICKET',event_id:String(match.id),market_type:'MATCH_ODDS',selection_a:'A',selection_b:'B',
-        status:'SUSPENDED',enabled:false,event_status:effectiveStatus,
-        ...(isLive&&exchangeConfig.liveScoreFresh?{last_score_at:new Date(scoreAt).toISOString()}:{}),
-        max_order_stake:'10000000',max_market_liability:'50000000',created_by:req.user!.id,updated_at:new Date().toISOString()};
-      const saved=existing?.[0]?.id
-        ? await supabaseRequest<any[]>('PATCH',`exchange_markets?id=eq.${encodeURIComponent(String(existing[0].id))}&select=*`,exchangePayload,'return=representation')
-        : await supabaseRequest<any[]>('POST','exchange_markets?select=*',exchangePayload,'return=representation');
-      exchangeMarket=saved?.[0]||null;
+      exchangeMarket=await supabaseRequest<any>('POST','rpc/exchange_upsert_sport_market',{
+        p_market_id:randomUUID(),p_sport:'CRICKET',p_event_id:String(match.id),p_market_type:'MATCH_ODDS',
+        p_selection_a:'A',p_selection_b:'B',p_event_status:effectiveStatus,p_enabled:false,
+        p_last_score_at:isLive&&exchangeConfig.liveScoreFresh?new Date(scoreAt).toISOString():null,
+        p_actor_id:req.user!.id
+      });
       if(exchangeMarket?.id){
         if(exchangeEnabled&&isLive){
           exchangeMarket=await supabaseRequest<any>('POST','rpc/exchange_set_market_status',{
@@ -1077,8 +1071,8 @@ cricketRouter.post('/matches/:matchId/bets', authenticateJWT, async (req: Authen
     const playerWallet=await backendWalletService.getWalletByUserId(req.user!.id,UserRole.PLAYER);
     const escrowWallet=await backendWalletService.getWallet(SYSTEM_WALLETS.BET_ESCROW);
     if(!playerWallet||!escrowWallet)return res.status(503).json({error:'MAIN_WALLET_OR_ESCROW_UNAVAILABLE'});
-    const matchRows=await supabaseRequest<any[]>('GET',`cricket_matches?select=*&id=eq.${encodeURIComponent(String(req.params.matchId))}&limit=1`);
-    if(!matchRows?.[0])return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
+    const match=getCricketFixture(String(req.params.matchId));
+    if(!match)return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
     const marketType=String(req.body?.marketType||'').trim().toUpperCase();
     if(!['MATCH_ODDS','BOOKMAKER','TOSS','FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS'].includes(marketType))return res.status(400).json({error:'INVALID_OR_MISSING_CRICKET_MARKET_TYPE'});
     if(marketType==='MATCH_ODDS')return res.status(409).json({error:'MATCH_ODDS_USE_HYBRID_EXCHANGE_ENGINE'});
@@ -1108,9 +1102,10 @@ cricketRouter.post('/matches/:matchId/bets', authenticateJWT, async (req: Authen
 });
 cricketRouter.get('/matches/:matchId/bets', authenticateJWT, async(req:AuthenticatedRequest,res)=>{
   try{
-    const id=encodeURIComponent(String(req.params.matchId));
-    const own=(req.user!.role===UserRole.OWNER||req.user!.role===UserRole.CRICKET_ADMIN)?'':`&user_id=eq.${encodeURIComponent(req.user!.id)}`;
-    const rows=await supabaseRequest<any[]>('GET',`cricket_virtual_bets?select=id,match_id,user_id,selection,bet_side,market_type,odds,stake,liability,potential_return,status,created_at,settled_at&match_id=eq.${id}${own}&order=created_at.desc&limit=100`);
+    const includeAll=req.user!.role===UserRole.OWNER||req.user!.role===UserRole.CRICKET_ADMIN;
+    const rows=await supabaseRequest<any[]>('POST','rpc/cricket_list_bets',{
+      p_match_id:String(req.params.matchId),p_user_id:String(req.user!.id),p_include_all:includeAll
+    });
     return res.json({bets:rows||[]});
   }catch(error:any){return res.status(503).json({error:error.message||'CRICKET_BET_HISTORY_UNAVAILABLE'});}
 });
@@ -1126,15 +1121,12 @@ cricketRouter.post('/matches/:matchId/settle', authenticateJWT, requireRole(User
     });
     let exchangeSettlement=null;
     if(marketType==='MATCH_ODDS'){
-      const exchangeMarkets=await supabaseRequest<any[]>('GET',
-        `exchange_markets?select=id&sport=eq.CRICKET&event_id=eq.${encodeURIComponent(String(req.params.matchId))}&market_type=eq.MATCH_ODDS&limit=1`);
-      const exchangeMarketId=exchangeMarkets?.[0]?.id;
-      if(exchangeMarketId){
-        exchangeSettlement=await supabaseRequest<any>('POST','rpc/exchange_settle_market',{
-          p_market_id:String(exchangeMarketId),p_outcome:outcome,p_actor_id:req.user!.id,
-          p_idempotency_key:`CRICKET_EXCHANGE_SETTLE_${String(req.params.matchId)}_${outcome}`
-        });
-        broadcastExchangeEvent(String(exchangeMarketId),{
+      exchangeSettlement=await supabaseRequest<any>('POST','rpc/exchange_settle_sport_event',{
+        p_sport:'CRICKET',p_event_id:String(req.params.matchId),p_outcome:outcome,p_actor_id:req.user!.id,
+        p_idempotency_key:`CRICKET_EXCHANGE_SETTLE_${String(req.params.matchId)}_${outcome}`
+      });
+      if(exchangeSettlement?.marketId){
+        broadcastExchangeEvent(String(exchangeSettlement.marketId),{
           type:'exchange:update',event:'MARKET_SETTLED',sequence:null,outcome,settlement:exchangeSettlement,serverTime:Date.now()
         });
       }
