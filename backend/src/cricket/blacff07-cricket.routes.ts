@@ -7,6 +7,7 @@ import { fanOutCricketLiveScores, mergeProviderScorecardDetails, normalizeBlacff
 import { syncBlacff07Fixtures } from './blacff07-fixture-sync';
 import { getCricketLiveScoreSnapshot } from './cricket-live-score-cache';
 import { buildCachedFullScorecardResponse, buildCachedLiveScoreResponse } from './blacff07-scorecard-view';
+import { upsertCricketFixtures } from '../sports/sports-push-cache';
 
 export const blacff07CricketRouter = Router();
 
@@ -49,14 +50,31 @@ blacff07CricketRouter.post('/webhook', async (req, res) => {
   if (decoded.toString('base64') !== encodedPayload) {
     return res.status(400).json({ error: 'CRICKET_WEBHOOK_ENVELOPE_INVALID' });
   }
-  let payload: { fixture?: Record<string, any>; score?: Record<string, any>; match_id?: string };
+  let payload: { fixture?: Record<string, any>; score?: Record<string, any>; fixtures?: Record<string, any>[]; match_id?: string; type?: string };
   try {
     payload = JSON.parse(decoded.toString('utf8'));
   } catch {
     return res.status(400).json({ error: 'CRICKET_WEBHOOK_PAYLOAD_INVALID' });
   }
-  if (!payload || typeof payload !== 'object' || !payload.fixture || !payload.score ||
-      typeof payload.fixture !== 'object' || typeof payload.score !== 'object') {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return res.status(400).json({ error: 'CRICKET_WEBHOOK_PAYLOAD_INVALID' });
+  }
+
+  // Fixture publication is transient and push-only. It never writes fixtures
+  // or canonical match rows to Supabase.
+  if (Array.isArray(payload.fixtures)) {
+    const accepted = upsertCricketFixtures(payload.fixtures);
+    if (payload.fixtures.length && accepted === 0) {
+      return res.status(422).json({ error: 'CRICKET_WEBHOOK_FIXTURES_INVALID' });
+    }
+    return res.status(202).json({ accepted: true, fixturesAccepted: accepted, requestId });
+  }
+  if (payload.fixture && typeof payload.fixture === 'object' && !payload.score) {
+    const accepted = upsertCricketFixtures([payload.fixture]);
+    if (!accepted) return res.status(422).json({ error: 'CRICKET_WEBHOOK_FIXTURE_INVALID' });
+    return res.status(202).json({ accepted: true, fixturesAccepted: accepted, requestId });
+  }
+  if (!payload.fixture || !payload.score || typeof payload.fixture !== 'object' || typeof payload.score !== 'object') {
     return res.status(400).json({ error: 'CRICKET_WEBHOOK_PAYLOAD_INVALID' });
   }
 
@@ -74,6 +92,7 @@ blacff07CricketRouter.post('/webhook', async (req, res) => {
     team_b: payload.fixture.team_b || payload.fixture.teamB || fixtureTeams[1],
   };
   const normalizedRow = normalizeBlacff07LiveScore(webhookFixture, { data: payload.score });
+  upsertCricketFixtures([webhookFixture]);
   const expectedMatchId = String(payload.match_id || webhookFixture.id || '');
   if (!normalizedRow || String(normalizedRow.external_match_id) !== expectedMatchId) {
     return res.status(422).json({ error: 'CRICKET_WEBHOOK_MATCH_INVALID' });
