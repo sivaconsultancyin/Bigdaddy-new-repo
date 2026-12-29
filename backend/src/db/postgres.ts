@@ -624,11 +624,11 @@ class SupabasePostgresStore {
     const values: unknown[] = [];
     if (walletId) {
       values.push(walletId);
-      filters.push(`wallet_id = ${values.length}`);
+      filters.push(`wallet_id = $${values.length}`);
     }
     if (cursor) {
       values.push(cursor.timestamp, cursor.id);
-      filters.push(`(timestamp, id) < (${values.length - 1}::timestamptz, ${values.length})`);
+      filters.push(`(timestamp, id) < ($${values.length - 1}::timestamptz, $${values.length})`);
     }
     values.push(safeLimit);
     const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
@@ -637,7 +637,7 @@ class SupabasePostgresStore {
        FROM public.ledger_entries
        ${where}
        ORDER BY timestamp DESC, id DESC
-       LIMIT ${values.length}`,
+       LIMIT $${values.length}`,
       values
     );
     return result.rows.map(mapLedgerRow);
