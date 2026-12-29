@@ -128,6 +128,9 @@ class SupabaseHttpsApiError extends Error {
 export class SupabaseHttpsStore {
   private ready = false;
   private lastError: string | null = null;
+  private aviatorEngineConfigCache: { value: AviatorEngineConfig; expiresAt: number } | null = null;
+  private aviatorEngineConfigRequest: Promise<AviatorEngineConfig> | null = null;
+  private static readonly AVIATOR_ENGINE_CONFIG_CACHE_TTL_MS = 5 * 60_000;
   private writeQueue: Promise<void> = Promise.resolve();
   private connectionCheckAt = 0;
   private connectionCheckResult = false;
@@ -737,15 +740,34 @@ export class SupabaseHttpsStore {
 
   public async getAviatorEngineConfig(): Promise<AviatorEngineConfig> {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
-    const rows = await this.request<any[]>('GET', 'aviator_engine_config?select=active_engine,updated_by,updated_by_username,updated_at&id=eq.1&limit=1');
-    const row = Array.isArray(rows) ? rows[0] : null;
-    if (!row) throw new Error('AVIATOR_ENGINE_CONFIG_MISSING: apply 20261130165255_aviator_engine_switch.sql');
-    return {
-      activeEngine: String(row.active_engine) as AviatorEngineConfig['activeEngine'],
-      updatedBy: row.updated_by == null ? null : String(row.updated_by),
-      updatedByUsername: row.updated_by_username == null ? null : String(row.updated_by_username),
-      updatedAt: new Date(row.updated_at).toISOString(),
-    };
+    const now = Date.now();
+    if (this.aviatorEngineConfigCache && this.aviatorEngineConfigCache.expiresAt > now) {
+      return { ...this.aviatorEngineConfigCache.value };
+    }
+    if (this.aviatorEngineConfigRequest) return { ...(await this.aviatorEngineConfigRequest) };
+
+    const request = (async (): Promise<AviatorEngineConfig> => {
+      const rows = await this.request<any[]>('GET', 'aviator_engine_config?select=active_engine,updated_by,updated_by_username,updated_at&id=eq.1&limit=1');
+      const row = Array.isArray(rows) ? rows[0] : null;
+      if (!row) throw new Error('AVIATOR_ENGINE_CONFIG_MISSING: apply 20261130165255_aviator_engine_switch.sql');
+      return {
+        activeEngine: String(row.active_engine) as AviatorEngineConfig['activeEngine'],
+        updatedBy: row.updated_by == null ? null : String(row.updated_by),
+        updatedByUsername: row.updated_by_username == null ? null : String(row.updated_by_username),
+        updatedAt: new Date(row.updated_at).toISOString(),
+      };
+    })();
+    this.aviatorEngineConfigRequest = request;
+    try {
+      const value = await request;
+      this.aviatorEngineConfigCache = {
+        value,
+        expiresAt: Date.now() + SupabaseHttpsStore.AVIATOR_ENGINE_CONFIG_CACHE_TTL_MS,
+      };
+      return { ...value };
+    } finally {
+      if (this.aviatorEngineConfigRequest === request) this.aviatorEngineConfigRequest = null;
+    }
   }
 
   public async setAviatorEngineConfig(activeEngine: AviatorEngineConfig['activeEngine'], actorId: string, actorUsername: string): Promise<AviatorEngineConfig> {
@@ -755,12 +777,15 @@ export class SupabaseHttpsStore {
     });
     const config = Array.isArray(row) ? row[0] : row;
     if (!config?.activeEngine) throw new Error('AVIATOR_ENGINE_CONFIG_INVALID_RESPONSE');
-    return {
+    const updated: AviatorEngineConfig = {
       activeEngine: config.activeEngine,
       updatedBy: config.updatedBy ?? null,
       updatedByUsername: config.updatedByUsername ?? null,
       updatedAt: new Date(config.updatedAt).toISOString(),
     };
+    this.aviatorEngineConfigCache = null;
+    this.aviatorEngineConfigRequest = null;
+    return updated;
   }
 
   public async fetchLatestAviatorRound(): Promise<AviatorRoundRecord | null> {
