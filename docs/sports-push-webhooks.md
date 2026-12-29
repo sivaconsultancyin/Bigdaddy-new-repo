@@ -61,6 +61,7 @@ The decoded payload accepts a `matches` array, a single `match` object, or one m
 
 - Provider fixtures, scores, scorecards, and generated odds are not written to Supabase.
 - Backend match-list and market GET routes read only the transient cache; they do not issue database GET requests.
+- Exchange order-book/history and provider-settlement context reads use service-role POST RPCs (SQL reads inside the RPC), not Supabase REST GET requests.
 - Bet placement, wallet accounting, and settlement continue through atomic POST RPCs.
 - A process restart clears in-memory match catalogs. Providers must send a full fixture snapshot after reconnect/startup, then incremental updates.
 - The Football receiver is implemented, but an upstream Football provider must still be configured to send signed pushes to it. No Football provider is assumed or polled by this backend.
