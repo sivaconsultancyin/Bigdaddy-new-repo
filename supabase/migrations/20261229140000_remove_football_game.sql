@@ -8,6 +8,13 @@ DO $football_bets$
 DECLARE
   v_match record;
 BEGIN
+  -- Never drop Football bet rows while any OPEN stake cannot be refunded.
+  IF to_regclass('public.football_bets') IS NOT NULL
+     AND EXISTS (SELECT 1 FROM public.football_bets WHERE status = 'OPEN')
+     AND to_regprocedure('public.football_settle_bets(uuid,text,uuid)') IS NULL THEN
+    RAISE EXCEPTION 'FOOTBALL_CLEANUP_CANNOT_REFUND_OPEN_BETS: settlement function is missing';
+  END IF;
+
   IF to_regclass('public.football_matches') IS NOT NULL
      AND to_regprocedure('public.football_settle_bets(uuid,text,uuid)') IS NOT NULL THEN
     FOR v_match IN EXECUTE 'SELECT id FROM public.football_matches' LOOP
