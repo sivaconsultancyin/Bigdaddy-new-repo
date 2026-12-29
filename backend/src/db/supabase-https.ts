@@ -35,6 +35,7 @@ import type {
   ReferralCodeRecord,
   StorageSnapshot,
   StoredUserRecord,
+  LedgerHistoryCursor,
   AviatorRoundRecord,
   AviatorEngineConfig,
   DurableGameRoundRecord,
@@ -340,7 +341,25 @@ export class SupabaseHttpsStore {
     return Array.isArray(rows) && rows[0] ? mapWalletRow(rows[0]) : null;
   }
 
-  public async loadSnapshot(): Promise<StorageSnapshot | null> {
+  public async fetchLedgerEntries(
+    walletId?: string,
+    limit = 100,
+    cursor?: LedgerHistoryCursor
+  ): Promise<LedgerEntry[]> {
+    if (!this.isReady()) throw new Error('LEDGER_DATABASE_NOT_READY');
+    const safeLimit = Math.min(100, Math.max(1, Math.trunc(limit) || 1));
+    const walletFilter = walletId ? `&wallet_id=eq.${encodeURIComponent(walletId)}` : '';
+    const cursorFilter = cursor
+      ? `&or=${encodeURIComponent(`(timestamp.lt.${cursor.timestamp},and(timestamp.eq.${cursor.timestamp},id.lt.${cursor.id}))`)}`
+      : '';
+    const rows = await this.request<any[]>(
+      'GET',
+      `ledger_entries?select=*&order=timestamp.desc,id.desc${walletFilter}${cursorFilter}&limit=${safeLimit}`
+    );
+    return Array.isArray(rows) ? rows.map(mapLedgerRow) : [];
+  }
+
+  public async loadSnapshot(options: { includeFinancialHistory?: boolean } = {}): Promise<StorageSnapshot | null> {
     if (!this.isReady()) return null;
 
     const [usersRows, walletsRows] = await Promise.all([
@@ -348,10 +367,18 @@ export class SupabaseHttpsStore {
       this.selectAll('wallets', 'select=*&order=id.asc'),
     ]);
 
-    const [txRows, ledgerRows, tokenReqRows, wdReqRows, referralRows, gameRows, auditRows] =
+    const includeFinancialHistory = options.includeFinancialHistory !== false;
+    const [historyRows, tokenReqRows, wdReqRows, referralRows, gameRows, auditRows] =
       await Promise.all([
-        this.selectAll('wallet_transactions', 'select=*&order=created_at.asc,id.asc'),
-        this.selectAll('ledger_entries', 'select=*&order=timestamp.asc,id.asc'),
+        includeFinancialHistory
+          ? Promise.all([
+              this.selectAll('wallet_transactions', 'select=*&order=created_at.asc,id.asc'),
+              this.selectAll('ledger_entries', 'select=*&order=timestamp.asc,id.asc'),
+            ])
+          : Promise.all([
+              this.request<any[]>('GET', 'wallet_transactions?select=id&limit=1'),
+              this.request<any[]>('GET', 'ledger_entries?select=id&limit=1'),
+            ]),
         this.selectAll('token_requests', 'select=*&order=created_at.asc,id.asc'),
         this.selectAll('withdrawal_requests', 'select=*&order=created_at.asc,id.asc'),
         this.selectAll('referral_codes', 'select=*&order=code.asc'),
@@ -359,11 +386,18 @@ export class SupabaseHttpsStore {
         this.request<any[]>('GET', 'audit_logs?select=*&order=timestamp.desc,id.desc&limit=500'),
       ]);
 
+    const txRows = includeFinancialHistory ? historyRows[0] : [];
+    const ledgerRows = includeFinancialHistory ? historyRows[1] : [];
+    const hasFinancialHistory = includeFinancialHistory
+      ? txRows.length > 0 || ledgerRows.length > 0
+      : historyRows.some((rows) => Array.isArray(rows) && rows.length > 0);
+
     return {
       users: usersRows.map(mapUserRow),
       wallets: walletsRows.map(mapWalletRow),
       transactions: txRows.map(mapTransactionRow),
       ledger: ledgerRows.map(mapLedgerRow),
+      hasFinancialHistory,
       tokenRequests: tokenReqRows.map(mapTokenRequestRow),
       withdrawalRequests: wdReqRows.map(mapWithdrawalRequestRow),
       referralCodes: referralRows.map(mapReferralCodeRow),

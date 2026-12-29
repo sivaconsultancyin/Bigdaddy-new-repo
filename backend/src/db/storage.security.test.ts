@@ -294,3 +294,79 @@ test('leaderboard aggregates decimal rupee payouts exactly and returns rupee amo
   assert.equal(result.entries[0]?.winCount, 2);
   assert.equal(result.currentPlayerRank?.totalWinnings, '12.75');
 });
+
+test('startup snapshot skips full financial-history hydration and ledger reads are bounded', async () => {
+  const oldUrl = process.env.SUPABASE_URL;
+  const oldKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const originalFetch = globalThis.fetch;
+  const calls: Array<{ url: string; headers: Headers }> = [];
+
+  try {
+    process.env.SUPABASE_URL = 'https://example.supabase.co';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-role-key';
+    globalThis.fetch = (async (input: any, init?: any) => {
+      calls.push({ url: String(input), headers: new Headers(init?.headers || {}) });
+      return new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+
+    const store = new SupabaseHttpsStore();
+    assert.equal(await store.connectAndVerifySchema(), true);
+    calls.length = 0;
+
+    const snapshot = await store.loadSnapshot({ includeFinancialHistory: false });
+    assert.deepEqual(snapshot?.transactions, []);
+    assert.deepEqual(snapshot?.ledger, []);
+    assert.equal(snapshot?.hasFinancialHistory, false);
+
+    const historyChecks = calls.filter(({ url }) => {
+      const pathname = new URL(url).pathname;
+      return pathname.endsWith('/wallet_transactions') || pathname.endsWith('/ledger_entries');
+    });
+    assert.equal(historyChecks.length, 2, 'startup should only check whether financial history exists');
+    for (const call of historyChecks) {
+      const parsed = new URL(call.url);
+      assert.equal(parsed.searchParams.get('select'), 'id');
+      assert.equal(parsed.searchParams.get('limit'), '1');
+      assert.equal(call.headers.has('Range'), false, 'startup must not page through the full history tables');
+    }
+
+    calls.length = 0;
+    const entries = await store.fetchLedgerEntries('wallet-player-1', 50);
+    assert.deepEqual(entries, []);
+    assert.equal(calls.length, 1);
+    const ledgerUrl = new URL(calls[0].url);
+    assert.equal(ledgerUrl.pathname.endsWith('/ledger_entries'), true);
+    assert.equal(ledgerUrl.searchParams.get('wallet_id'), 'eq.wallet-player-1');
+    assert.equal(ledgerUrl.searchParams.get('limit'), '50');
+    assert.equal(ledgerUrl.searchParams.get('order'), 'timestamp.desc,id.desc');
+
+    calls.length = 0;
+    const cursor = { timestamp: '2026-12-01T00:00:00.000Z', id: 'ledger-row-100' };
+    await store.fetchLedgerEntries('wallet-player-1', 25, cursor);
+    const cursorUrl = new URL(calls[0].url);
+    assert.equal(cursorUrl.searchParams.get('limit'), '25');
+    assert.equal(
+      cursorUrl.searchParams.get('or'),
+      '(timestamp.lt.2026-12-01T00:00:00.000Z,and(timestamp.eq.2026-12-01T00:00:00.000Z,id.lt.ledger-row-100))',
+      'the cursor must use a stable timestamp + id watermark',
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (oldUrl === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = oldUrl;
+    if (oldKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY; else process.env.SUPABASE_SERVICE_ROLE_KEY = oldKey;
+  }
+});
+
+test('financial history prevents an empty-looking partial database from being treated as fresh genesis', () => {
+  const engine = new StorageEngine();
+  const snapshot = {
+    users: [], wallets: [], transactions: [], ledger: [], tokenRequests: [],
+    withdrawalRequests: [], referralCodes: [], games: [], auditLogs: [],
+    hasFinancialHistory: true,
+  };
+  assert.equal(
+    (engine as any).isRecoverableOwnerBootstrap(snapshot),
+    false,
+    'existing financial history must block automatic production genesis recovery',
+  );
+});

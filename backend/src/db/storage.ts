@@ -75,9 +75,13 @@ export class StorageEngine {
     }
 
     const transportLabel = postgresStore.isHttpsMode() ? 'Supabase HTTPS' : 'Supabase PostgreSQL';
-    const snapshot = await postgresStore.loadSnapshot();
+    const snapshot = await postgresStore.loadSnapshot({ includeFinancialHistory: false });
     const hasStoredData = snapshot
-      ? Object.values(snapshot).some((rows) => rows.length > 0)
+      ? Object.entries(snapshot).some(([key, value]) =>
+          key === 'hasFinancialHistory'
+            ? value === true
+            : Array.isArray(value) && value.length > 0
+        )
       : false;
 
     if (snapshot && hasStoredData) {
@@ -144,7 +148,8 @@ export class StorageEngine {
       snapshot.tokenRequests.length === 0 &&
       snapshot.withdrawalRequests.length === 0 &&
       snapshot.referralCodes.length === 0 &&
-      snapshot.auditLogs.length === 0
+      snapshot.auditLogs.length === 0 &&
+      snapshot.hasFinancialHistory !== true
     );
   }
 
@@ -874,7 +879,7 @@ export class StorageEngine {
         if (game) game.poolBalance = wallet.balance;
       }
     }
-    if (committed.transaction.type === TransactionType.BET_WIN_PAYOUT) {
+    if (committed.transaction.type === TransactionType.BET_WIN_PAYOUT && !postgresStore.isConfigured()) {
       this.refreshLeaderboardRankSnapshots(false);
     }
     return committed.transaction;
@@ -1750,6 +1755,29 @@ export class StorageEngine {
         .reverse();
     }
     return this.ledger.slice(-limit).reverse();
+  }
+
+  public async getLedgerEntriesAsync(
+    walletId?: string,
+    limit = 100,
+    cursor?: { timestamp: string; id: string }
+  ): Promise<LedgerEntry[]> {
+    if (postgresStore.isConfigured()) {
+      if (!postgresStore.isReady()) throw new Error('LEDGER_DATABASE_NOT_READY');
+      return postgresStore.fetchLedgerEntries(walletId, limit, cursor);
+    }
+    if (!cursor) return this.getLedgerEntries(walletId, limit);
+    const safeLimit = Math.min(100, Math.max(1, Math.trunc(limit) || 1));
+    return this.ledger
+      .filter((entry) =>
+        (!walletId || entry.walletId === walletId) &&
+        (entry.timestamp < cursor.timestamp ||
+          (entry.timestamp === cursor.timestamp && entry.id < cursor.id))
+      )
+      .sort((a, b) =>
+        b.timestamp.localeCompare(a.timestamp) || b.id.localeCompare(a.id)
+      )
+      .slice(0, safeLimit);
   }
 
   // --- GLOBAL PLAYER LEADERBOARD (TOP WINNINGS + RANK CHANGE TRACKING) ---
