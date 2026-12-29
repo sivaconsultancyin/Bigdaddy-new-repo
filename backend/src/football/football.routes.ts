@@ -91,6 +91,7 @@ footballRouter.patch('/matches/:matchId/market',authenticateJWT,requireRole(User
   try{const market=await supabase<any>('POST','rpc/football_set_market_odds',{
     p_match_id:String(req.params.matchId),p_back_a:values[0],p_lay_a:values[1],p_back_b:values[2],p_lay_b:values[3],
     p_back_draw:values[4],p_lay_draw:values[5],p_open:req.body?.bettingOpen===true,p_actor_id:uuidOrNull(req.user!.id)});
+    if (market) setFootballMarket(String(req.params.matchId), market);
     return res.json({market});
   }catch(error:any){return res.status(400).json({error:error.message||'FOOTBALL_ODDS_UPDATE_FAILED'});}
 });
@@ -133,13 +134,14 @@ footballRouter.post('/matches',authenticateJWT,requireRole(UserRole.OWNER,UserRo
   try{const id=randomUUID();const rows=await supabase<any[]>('POST','football_matches?select=*',{
     id,team_a:teamA,team_b:teamB,match_date:matchDate,start_time:startTime,duration_minutes:duration,status:'UPCOMING',
     team_a_score:0,team_b_score:0,created_by:uuidOrNull(req.user!.id),updated_by:uuidOrNull(req.user!.id)},'return=representation');
+    if (rows?.[0]) setFootballMatch(String(rows[0].id), rows[0]);
     return res.status(201).json({match:publicMatch(rows[0])});}
   catch(error:any){return res.status(400).json({error:error.message||'FOOTBALL_MATCH_CREATE_FAILED'});}
 });
 footballRouter.patch('/matches/:matchId/goal',authenticateJWT,requireRole(UserRole.OWNER,UserRole.FOOTBALL_ADMIN),async(req:AuthenticatedRequest,res)=>{
   const side=String(req.body?.team||'').toUpperCase();if(!['A','B'].includes(side))return res.status(400).json({error:'INVALID_GOAL_TEAM'});
   try{const rows=await supabase<any[]>('POST','rpc/football_record_goal',{p_match_id:String(req.params.matchId),p_team:side,p_actor_id:uuidOrNull(req.user!.id)});
-    if(!rows?.[0])return res.status(404).json({error:'FOOTBALL_MATCH_NOT_FOUND'});return res.json({match:publicMatch(rows[0])});}
+    if(!rows?.[0])return res.status(404).json({error:'FOOTBALL_MATCH_NOT_FOUND'});setFootballMatch(String(rows[0].id),rows[0]);return res.json({match:publicMatch(rows[0])});}
   catch(error:any){return res.status(400).json({error:error.message||'FOOTBALL_GOAL_UPDATE_FAILED'});}
 });
 footballRouter.patch('/matches/:matchId/status',authenticateJWT,requireRole(UserRole.OWNER,UserRole.FOOTBALL_ADMIN),async(req:AuthenticatedRequest,res)=>{
