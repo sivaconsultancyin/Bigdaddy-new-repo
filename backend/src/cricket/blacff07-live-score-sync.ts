@@ -393,6 +393,64 @@ export interface CricketLiveScoreFanoutSinks {
   broadcast: (rows: Row[]) => number | Promise<number>;
 }
 
+/**
+ * Reject delayed provider deliveries before they can replace the transient score
+ * snapshot or reach WebSocket clients. Prefer provider sequence/timestamps when
+ * present; otherwise use cricket's monotonic innings/ball/score progression.
+ */
+export function isStaleProviderScoreUpdate(incoming: Row, previous: Row | undefined): boolean {
+  if (!previous) return false;
+  const incomingRaw = incoming?.raw_payload?.score;
+  const previousRaw = previous?.raw_payload?.score;
+  const unwrapSource = (value: any): Row => {
+    const data = value?.data ?? value;
+    return data?.match && typeof data.match === 'object' ? data.match : data || {};
+  };
+  const nextSource = unwrapSource(incomingRaw);
+  const oldSource = unwrapSource(previousRaw);
+  const readSequence = (source: Row): number => {
+    const value = source?.event_sequence ?? source?.sequence ?? source?.revision ?? source?.version;
+    const parsed = Number(value);
+    return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : Number.NaN;
+  };
+  const nextSequence = readSequence(nextSource);
+  const oldSequence = readSequence(oldSource);
+  if (Number.isFinite(nextSequence) && Number.isFinite(oldSequence)) return nextSequence <= oldSequence;
+
+  const readTimestamp = (source: Row, fallback: unknown): number => {
+    const value = source?.source_updated_at ?? source?.updated_at ?? source?.last_updated
+      ?? source?.captured_at ?? source?.timestamp ?? source?.updatedAt ?? fallback;
+    const parsed = Date.parse(String(value ?? ''));
+    return Number.isFinite(parsed) ? parsed : Number.NaN;
+  };
+  const nextTimestamp = readTimestamp(nextSource, incoming?.source_updated_at);
+  const oldTimestamp = readTimestamp(oldSource, previous?.sourceUpdatedAt);
+  if (Number.isFinite(nextTimestamp) && Number.isFinite(oldTimestamp)) return nextTimestamp <= oldTimestamp;
+
+  const nextInnings = Number(incoming?.current_innings ?? incoming?.currentInnings);
+  const oldInnings = Number(previous?.currentInnings ?? previous?.current_innings);
+  if (Number.isInteger(nextInnings) && Number.isInteger(oldInnings) && nextInnings < oldInnings) return true;
+  if (Number.isInteger(nextInnings) && Number.isInteger(oldInnings) && nextInnings > oldInnings) return false;
+
+  const nextBalls = Number(incoming?.legal_balls ?? incoming?.legalBalls);
+  const oldBalls = Number(previous?.legalBalls ?? previous?.legal_balls);
+  if (Number.isInteger(nextBalls) && Number.isInteger(oldBalls) && nextBalls < oldBalls) return true;
+  if (Number.isInteger(nextBalls) && Number.isInteger(oldBalls) && nextBalls > oldBalls) return false;
+
+  const nextRuns = Number(incoming?.runs);
+  const oldRuns = Number(previous?.runs);
+  const nextWickets = Number(incoming?.wickets);
+  const oldWickets = Number(previous?.wickets);
+  if (Number.isInteger(nextRuns) && Number.isInteger(oldRuns) && nextRuns < oldRuns) return true;
+  if (Number.isInteger(nextWickets) && Number.isInteger(oldWickets) && nextWickets < oldWickets) return true;
+
+  const oldStatus = String(previous?.status ?? '').toUpperCase();
+  const nextStatus = String(incoming?.status ?? '').toUpperCase();
+  if (['COMPLETED', 'CANCELLED', 'ABANDONED'].includes(oldStatus)
+      && !['COMPLETED', 'CANCELLED', 'ABANDONED'].includes(nextStatus)) return true;
+  return false;
+}
+
 /** Scores are transient only: cache in memory/Redis and broadcast, never write score rows to Supabase. */
 export async function fanOutCricketLiveScores(
   rows: Row[], sinks: CricketLiveScoreFanoutSinks = { broadcast: broadcastCricketLiveScores },
