@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cricketScoreEndpointForCycle, fanOutCricketLiveScores, hasProviderScoreEvidence, isProviderScorePersistenceStatus, isSuccessfulProviderScorePayload, mergeProviderScorecardDetails, normalizeBlacff07LiveScore, normalizePlayerMatchInnings, providerCanonicalMatchMetadata, shouldRequestProviderSync } from './blacff07-live-score-sync';
+import { fanOutCricketLiveScores, hasProviderScoreEvidence, isProviderScorePersistenceStatus, isSuccessfulProviderScorePayload, mergeProviderScorecardDetails, normalizeBlacff07LiveScore, normalizePlayerMatchInnings, providerCanonicalMatchMetadata, shouldRequestProviderSync } from './blacff07-live-score-sync';
 import { resolveProviderMatchSettlement } from './provider-match-settlement';
 
 test('normalizes an available live score without changing team identity', () => {
@@ -228,14 +228,6 @@ test('only reconciles DB-only matches when the provider returns real score or re
   assert.equal(hasProviderScoreEvidence({ data: { innings: [{ innings_number: 1 }] } }), false);
   assert.equal(hasProviderScoreEvidence({ data: { innings: [{ innings_number: 1, runs: 221, wickets: 10 }] } }), true);
 });
-test('alternates live and score endpoints on successive polling cycles', () => {
-  assert.deepEqual(
-    [0, 1, 2, 3, 4, 5].map(cricketScoreEndpointForCycle),
-    ['match/live', 'match/score', 'match/live', 'match/score', 'match/live', 'match/score'],
-  );
-});
-
-
 test('preserves full provider batting, bowling, extras and fall-of-wickets inside each innings', () => {
   const batting = [{ name: 'Nikin Jose', runs: 101, balls: 137, fours: 7, sixes: 2, sr: 73.72, dismissal: 'st Mohammed Azharuddeen b Sijomon Joseph' }];
   const bowling = [{ name: 'Sijomon Joseph', overs: 9, maidens: 1, runs: 53, wickets: 2, econ: 5.9 }];
@@ -502,4 +494,12 @@ test('normalizes the dedicated post-live final-result API response for durable f
   assert.deepEqual(resolveProviderMatchSettlement(row), {
     kind: 'WINNER', selection: 'A', winner: 'India', providerResult: 'India won by 30 runs',
   });
+});
+
+test('live score sync module exposes cache fanout only and contains no provider polling client', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { resolve } = await import('node:path');
+  const source = await readFile(resolve(process.cwd(), 'backend/src/cricket/blacff07-live-score-sync.ts'), 'utf8');
+  assert.ok(source.includes('fanOutCricketLiveScores'));
+  assert.doesNotMatch(source, /requestBlacff07|fetch\(|syncBlacff07LiveScores/);
 });
