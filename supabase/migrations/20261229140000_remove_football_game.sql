@@ -16,8 +16,11 @@ BEGIN
   END IF;
 
   IF to_regclass('public.football_matches') IS NOT NULL
+     AND to_regclass('public.football_bets') IS NOT NULL
      AND to_regprocedure('public.football_settle_bets(uuid,text,uuid)') IS NOT NULL THEN
-    FOR v_match IN EXECUTE 'SELECT id FROM public.football_matches' LOOP
+    FOR v_match IN EXECUTE
+      'SELECT DISTINCT match_id AS id FROM public.football_bets WHERE status = ''OPEN'' ORDER BY match_id'
+    LOOP
       PERFORM public.football_settle_bets(v_match.id, 'VOID', NULL);
     END LOOP;
   END IF;
