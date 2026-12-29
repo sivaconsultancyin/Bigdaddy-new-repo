@@ -139,6 +139,22 @@ export class SupabaseHttpsStore {
   private readonly durableRoundFingerprints = new Map<string, string>();
   // Share concurrent reads without caching balances across requests.
   private readonly walletFetchesInFlight = new Map<string, Promise<Wallet | null>>();
+  private readonly walletReadCache = new Map<string, { value: Wallet | null; expiresAt: number }>();
+  private walletReadGeneration = 0;
+  private static readonly WALLET_READ_CACHE_TTL_MS = 1_000;
+
+  private invalidateWalletReadCache(walletIds?: string[]): void {
+    this.walletReadGeneration += 1;
+    if (!walletIds?.length) {
+      this.walletReadCache.clear();
+      this.walletFetchesInFlight.clear();
+      return;
+    }
+    for (const walletId of walletIds) {
+      this.walletReadCache.delete(walletId);
+      this.walletFetchesInFlight.delete(walletId);
+    }
+  }
 
   public isConfigured(): boolean {
     return parseSupabaseHttpsConfig().configured;
@@ -311,7 +327,10 @@ export class SupabaseHttpsStore {
     // Readiness probes are frequent on hosted instances. Reuse a successful
     // probe for at most one minute; failed probes still retry quickly so recovery
     // is detected without delaying financial writes (which always use live RPCs).
-    const cacheTtlMs = this.connectionCheckResult ? 60_000 : 5_000;
+    // This is a connectivity probe against the users table, not a per-request
+    // authentication lookup. Successful probes can safely be reused for 5 min;
+    // failed probes retry quickly so database recovery is detected promptly.
+    const cacheTtlMs = this.connectionCheckResult ? 5 * 60_000 : 5_000;
     if (now - this.connectionCheckAt < cacheTtlMs) {
       return this.connectionCheckResult;
     }
@@ -346,17 +365,28 @@ export class SupabaseHttpsStore {
   public async fetchWalletById(walletId: string): Promise<Wallet | null> {
     if (!this.isReady()) return null;
 
-    // Concurrent /my-wallet requests for one user share one authoritative read.
-    // No TTL cache: game bets, settlements, and transfers can change balances
-    // outside this process, so later requests must still read fresh state.
+    // Reuse a very recent balance for UI reads. The 1-second TTL bounds staleness
+    // across multiple backend instances; local wallet mutations invalidate it.
+    const cached = this.walletReadCache.get(walletId);
+    if (cached && cached.expiresAt > Date.now()) return cached.value ? { ...cached.value } : null;
+    if (cached) this.walletReadCache.delete(walletId);
     const existing = this.walletFetchesInFlight.get(walletId);
     if (existing) return existing;
 
+    const readGeneration = this.walletReadGeneration;
     const fetchPromise = this.request<any[]>(
       'GET',
       `wallets?select=*&id=eq.${encodeURIComponent(walletId)}&limit=1`
     )
-      .then((rows) => (Array.isArray(rows) && rows[0] ? mapWalletRow(rows[0]) : null))
+      .then((rows) => {
+        const wallet = Array.isArray(rows) && rows[0] ? mapWalletRow(rows[0]) : null;
+        // Do not repopulate a stale cache if a bet/settlement committed while
+        // this GET was still in flight.
+        if (readGeneration === this.walletReadGeneration) {
+          this.walletReadCache.set(walletId, { value: wallet, expiresAt: Date.now() + SupabaseHttpsStore.WALLET_READ_CACHE_TTL_MS });
+        }
+        return wallet ? { ...wallet } : null;
+      })
       .finally(() => {
         if (this.walletFetchesInFlight.get(walletId) === fetchPromise) {
           this.walletFetchesInFlight.delete(walletId);
@@ -528,6 +558,7 @@ export class SupabaseHttpsStore {
     if (!payload?.transaction || !payload?.targetWallet || !payload?.creditEntry) {
       throw new Error('ATOMIC_WALLET_RPC_INVALID_RESPONSE');
     }
+    this.invalidateWalletReadCache([tx.sourceWalletId, tx.targetWalletId].filter((id): id is string => Boolean(id)));
 
     return {
       transaction: mapTransactionRow(payload.transaction),
@@ -546,6 +577,7 @@ export class SupabaseHttpsStore {
     creditEntry: LedgerEntry;
     updatedGames: GameInfo[];
   }) {
+    this.invalidateWalletReadCache([params.sourceWallet?.id, params.targetWallet.id].filter((id): id is string => Boolean(id)));
     const snapshot = {
       transaction: { ...params.transaction },
       sourceWallet: params.sourceWallet ? { ...params.sourceWallet } : undefined,
@@ -608,6 +640,7 @@ export class SupabaseHttpsStore {
     wallet?: Wallet;
     referral?: ReferralCodeRecord;
   }) {
+    if (params.wallet) this.invalidateWalletReadCache([params.wallet.id]);
     const snapshot = {
       user: { ...params.user },
       wallet: params.wallet ? { ...params.wallet } : undefined,
@@ -970,7 +1003,7 @@ export class SupabaseHttpsStore {
 
   public async placeDurableGameBet(input: DurableGameBetInput): Promise<any> {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
-    return this.request('POST','rpc/place_game_bet_atomic',{
+    const result = await this.request('POST','rpc/place_game_bet_atomic',{
       body:{
         p_bet_id:input.id,p_game_id:input.gameId,p_round_id:input.roundId,p_user_id:input.userId,
         p_source_wallet_id:input.sourceWalletId,p_escrow_wallet_id:input.escrowWalletId,
@@ -978,6 +1011,8 @@ export class SupabaseHttpsStore {
         p_worker_id:input.workerId,p_fencing_token:input.fencingToken,
       },
     });
+    this.invalidateWalletReadCache([input.sourceWalletId, input.escrowWalletId]);
+    return result;
   }
 
   public async placeDurableGameBets(inputs: DurableGameBetInput[]): Promise<any[]> {
@@ -991,18 +1026,21 @@ export class SupabaseHttpsStore {
         workerId:input.workerId,fencingToken:input.fencingToken,
       }))},
     });
+    this.invalidateWalletReadCache();
     return Array.isArray(result) ? result : [];
   }
 
   public async settleDurableGameBet(input: DurableGameSettlementInput): Promise<any> {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
-    return this.request('POST','rpc/settle_game_bet_atomic',{
+    const result = await this.request('POST','rpc/settle_game_bet_atomic',{
       body:{
         p_settlement_id:input.id,p_bet_id:input.betId,p_idempotency_key:input.idempotencyKey,
         p_outcome:input.outcome,p_payout:input.payout,p_result_data:input.resultData,
         p_worker_id:input.workerId,p_fencing_token:input.fencingToken,
       },
     });
+    this.invalidateWalletReadCache();
+    return result;
   }
 
   public async acquireGameWorkerLease(key:string,workerId:string,leaseSeconds=15):Promise<number | null> {

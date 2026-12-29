@@ -330,9 +330,9 @@ export class AndarBaharEngine {
       const isMatch = nextCardItem.card.rank === this.currentRound.jokerCard!.rank;
 
       // The complete deterministic deal queue is already durable. Checkpoint every
-      // third card (and always the winning/final card); after a crash, recovery can
-      // safely replay at most two already-dealt cards from the last checkpoint.
-      if ((dealIndex + 1) % 3 === 0 || isMatch || dealIndex === totalToDeal - 1) {
+      // fourth card (and always the winning/final card); after a crash, recovery can
+      // safely replay at most three already-dealt cards from the last checkpoint.
+      if ((dealIndex + 1) % 4 === 0 || isMatch || dealIndex === totalToDeal - 1) {
         void this.persistDurableRound('RUNNING',false).catch((error)=>console.error('Andar Bahar card checkpoint failed:',error));
       }
 

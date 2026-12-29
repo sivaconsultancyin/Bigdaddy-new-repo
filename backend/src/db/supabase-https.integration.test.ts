@@ -114,6 +114,31 @@ test('Supabase HTTPS adapter authenticates and maps durable round and bet reads'
   });
 });
 
+test('Supabase HTTPS readiness probe reuses successful users-table checks for five minutes', async () => {
+  await withMockedSupabase(async (_store, requests) => {
+    const originalNow = Date.now;
+    let now = originalNow() + 10 * 60_000;
+    const countProbeReads = () => requests.filter((request) =>
+      new URL(request.url).pathname.endsWith('/users') && request.method === 'GET'
+    ).length;
+    const before = countProbeReads();
+    try {
+      Date.now = () => now;
+      await _store.checkConnection();
+      const afterFirstProbe = countProbeReads();
+      assert.equal(afterFirstProbe, before + 1);
+      now += 2 * 60_000;
+      await _store.checkConnection();
+      assert.equal(countProbeReads(), afterFirstProbe, 'successful connectivity result should be reused before 5 minutes');
+      now += 4 * 60_000;
+      await _store.checkConnection();
+      assert.equal(countProbeReads(), afterFirstProbe + 1, 'connectivity probe should refresh after 5 minutes');
+    } finally {
+      Date.now = originalNow;
+    }
+  });
+});
+
 test('Supabase HTTPS adapter reads the latest authoritative wallet balance by id', async () => {
   await withMockedSupabase(async (store, requests) => {
     const wallet = await store.fetchWalletById('wallet-player-http-1');
@@ -125,6 +150,38 @@ test('Supabase HTTPS adapter reads the latest authoritative wallet balance by id
     assert.ok(request);
     assert.match(request!.url, /id=eq\.wallet-player-http-1/);
     assert.equal(request!.method, 'GET');
+  });
+});
+
+test('Supabase HTTPS wallet reads are briefly cached and invalidated after a durable bet', async () => {
+  await withMockedSupabase(async (store, requests) => {
+    const first = await store.fetchWalletById('wallet-player-http-1');
+    const second = await store.fetchWalletById('wallet-player-http-1');
+    assert.equal(first?.balance, '75');
+    assert.equal(second?.balance, '75');
+    const walletReadsBeforeBet = requests.filter((request) =>
+      new URL(request.url).pathname.endsWith('/wallets') && request.method === 'GET'
+    ).length;
+    assert.equal(walletReadsBeforeBet, 1, 'same-wallet reads inside the cache window should share one GET');
+
+    await store.placeDurableGameBet({
+      id: 'bet-cache-invalidation',
+      gameId: 'game-roulette',
+      roundId: 'round-http-1',
+      userId: 'player-http-1',
+      sourceWalletId: 'wallet-player-http-1',
+      escrowWalletId: 'wallet-escrow',
+      amount: '10',
+      idempotencyKey: 'bet-cache-invalidation-key',
+      betData: { selection: 'red' },
+      workerId: 'worker-http',
+      fencingToken: 11,
+    });
+    await store.fetchWalletById('wallet-player-http-1');
+    const walletReadsAfterBet = requests.filter((request) =>
+      new URL(request.url).pathname.endsWith('/wallets') && request.method === 'GET'
+    ).length;
+    assert.equal(walletReadsAfterBet, 2, 'a committed bet must invalidate the displayed wallet balance');
   });
 });
 
