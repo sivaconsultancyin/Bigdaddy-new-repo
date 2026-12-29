@@ -219,6 +219,61 @@ test('Supabase HTTPS health checks coalesce concurrent probes and reuse a short 
   });
 });
 
+test('Supabase HTTPS adapter caches Aviator config, coalesces reads, and refreshes after admin updates', async () => {
+  await withMockedSupabase(async (store, requests) => {
+    const configReads = () => requests.filter((request) =>
+      new URL(request.url).pathname.endsWith('/aviator_engine_config')
+    ).length;
+    const configRow = {
+      active_engine: 'HMAC_V1',
+      updated_by: null,
+      updated_by_username: null,
+      updated_at: '2026-12-29T00:00:00.000Z',
+    };
+
+    const [first, concurrent] = await Promise.all([
+      store.getAviatorEngineConfig(),
+      store.getAviatorEngineConfig(),
+    ]);
+    assert.equal(first.activeEngine, 'HMAC_V1');
+    assert.equal(concurrent.activeEngine, 'HMAC_V1');
+    assert.equal(configReads(), 1);
+
+    await store.getAviatorEngineConfig();
+    assert.equal(configReads(), 1, 'cached config should avoid another Supabase GET');
+
+    const updated = await store.setAviatorEngineConfig('NONE', 'owner-1', 'owner');
+    assert.equal(updated.activeEngine, 'NONE');
+    const refreshed = await store.getAviatorEngineConfig();
+    assert.equal(refreshed.activeEngine, 'NONE');
+    assert.equal(configReads(), 1, 'successful admin update should refresh the cache without another GET');
+
+    const updateRequest = requests.find((request) =>
+      new URL(request.url).pathname.endsWith('/rpc/set_aviator_engine_config')
+    );
+    assert.ok(updateRequest);
+    assert.equal(updateRequest!.method, 'POST');
+  }, (url) => {
+    if (url.pathname.endsWith('/aviator_engine_config')) {
+      return { payload: [{
+        active_engine: 'HMAC_V1',
+        updated_by: null,
+        updated_by_username: null,
+        updated_at: '2026-12-29T00:00:00.000Z',
+      }] };
+    }
+    if (url.pathname.endsWith('/set_aviator_engine_config')) {
+      return { payload: {
+        activeEngine: 'NONE',
+        updatedBy: 'owner-1',
+        updatedByUsername: 'owner',
+        updatedAt: '2026-12-29T00:01:00.000Z',
+      } };
+    }
+    return undefined as any;
+  });
+});
+
 test('Supabase HTTPS credentials reject anon and generic keys for privileged server access', () => {
   const names = ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SECRET_KEY', 'SUPABASE_KEY', 'SUPABASE_ANON_KEY'] as const;
   const saved = Object.fromEntries(names.map((name) => [name, process.env[name]]));
