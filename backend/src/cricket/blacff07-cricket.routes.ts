@@ -146,16 +146,16 @@ blacff07CricketRouter.post('/webhook', async (req, res) => {
   }
 });
 
-// Provider ingestion is OFF unless explicitly enabled. Provider scores are cached for read-only score display
-// and are the only permitted probability source for the existing automatic odds engine. They never settle bets.
+// Provider ingestion is signed-webhook push-only. Scores and generated odds stay transient;
+// final result pushes may be used by the separate settlement workflow.
 blacff07CricketRouter.get('/status', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), (_req, res) => {
   const config = getBlacff07Config();
   return res.json({
     provider: 'blacff07/cricket-api',
     enabled: config.enabled,
     configured: Boolean(config.baseUrl),
-    mode: 'PROVIDER_SCORE_DISPLAY_AND_NATIVE_PROBABILITY_ODDS',
-    persistence: config.enabled ? 'PROVIDER_LIVE_SCORE_CACHE' : 'DISABLED',
+    mode: 'SIGNED_WEBHOOK_PUSH_ONLY',
+    persistence: config.enabled ? 'TRANSIENT_MEMORY_OR_REDIS_CACHE' : 'DISABLED',
     playerDisplay: config.enabled ? 'READ_ONLY' : 'DISABLED',
     productionBettingUse: 'PROVIDER_WIN_PROBABILITY_ONLY',
     webhookConfigured: Boolean(String(process.env.CRICKET_BLACFF07_WEBHOOK_SECRET || '').trim()),
@@ -197,9 +197,8 @@ async function sendCachedMatchScore(matchId: string, res: import('express').Resp
   }
 }
 
-// Admin scorecard reads the shared Redis/memory/DB snapshot. It must not make
-// an additional provider GET on every UI refresh; the background synchronizer
-// owns provider polling and updates this cache.
+// Admin scorecard reads the transient Redis/memory snapshot populated only by
+// signed provider pushes. This route never contacts the provider or Supabase.
 blacff07CricketRouter.get('/matches/:matchId/live', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (req: AuthenticatedRequest, res) => {
   return sendCachedMatchScore(String(req.params.matchId), res, 'live');
 });
