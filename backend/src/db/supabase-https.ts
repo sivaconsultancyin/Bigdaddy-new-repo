@@ -35,6 +35,7 @@ import type {
   ReferralCodeRecord,
   StorageSnapshot,
   StoredUserRecord,
+  LedgerHistoryCursor,
   AviatorRoundRecord,
   AviatorEngineConfig,
   DurableGameRoundRecord,
@@ -340,13 +341,20 @@ export class SupabaseHttpsStore {
     return Array.isArray(rows) && rows[0] ? mapWalletRow(rows[0]) : null;
   }
 
-  public async fetchLedgerEntries(walletId?: string, limit = 100): Promise<LedgerEntry[]> {
+  public async fetchLedgerEntries(
+    walletId?: string,
+    limit = 100,
+    cursor?: LedgerHistoryCursor
+  ): Promise<LedgerEntry[]> {
     if (!this.isReady()) throw new Error('LEDGER_DATABASE_NOT_READY');
     const safeLimit = Math.min(100, Math.max(1, Math.trunc(limit) || 1));
     const walletFilter = walletId ? `&wallet_id=eq.${encodeURIComponent(walletId)}` : '';
+    const cursorFilter = cursor
+      ? `&or=${encodeURIComponent(`(timestamp.lt.${cursor.timestamp},and(timestamp.eq.${cursor.timestamp},id.lt.${cursor.id}))`)}`
+      : '';
     const rows = await this.request<any[]>(
       'GET',
-      `ledger_entries?select=*&order=timestamp.desc,id.desc${walletFilter}&limit=${safeLimit}`
+      `ledger_entries?select=*&order=timestamp.desc,id.desc${walletFilter}${cursorFilter}&limit=${safeLimit}`
     );
     return Array.isArray(rows) ? rows.map(mapLedgerRow) : [];
   }
