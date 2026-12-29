@@ -60,6 +60,8 @@ export interface StorageSnapshot {
   referralCodes: ReferralCodeRecord[];
   games: GameInfo[];
   auditLogs: AuditLog[];
+  /** True when durable transaction or ledger history exists, even if not hydrated. */
+  hasFinancialHistory?: boolean;
 }
 
 export interface AviatorRoundRecord {
@@ -606,7 +608,29 @@ class SupabasePostgresStore {
     return result.rows[0] ? mapWalletRow(result.rows[0]) : null;
   }
 
-  public async loadSnapshot(): Promise<StorageSnapshot | null> {
+  public async fetchLedgerEntries(walletId?: string, limit = 100): Promise<LedgerEntry[]> {
+    if (!this.isReady()) throw new Error('LEDGER_DATABASE_NOT_READY');
+    const safeLimit = Math.min(100, Math.max(1, Math.trunc(limit) || 1));
+    const result = walletId
+      ? await this.getPool().query(
+          `SELECT id, transaction_id, wallet_id, direction, amount, balance_after, description, timestamp
+           FROM public.ledger_entries
+           WHERE wallet_id = $1
+           ORDER BY timestamp DESC, id DESC
+           LIMIT $2`,
+          [walletId, safeLimit]
+        )
+      : await this.getPool().query(
+          `SELECT id, transaction_id, wallet_id, direction, amount, balance_after, description, timestamp
+           FROM public.ledger_entries
+           ORDER BY timestamp DESC, id DESC
+           LIMIT $1`,
+          [safeLimit]
+        );
+    return result.rows.map(mapLedgerRow);
+  }
+
+  public async loadSnapshot(options: { includeFinancialHistory?: boolean } = {}): Promise<StorageSnapshot | null> {
     if (!this.isReady()) return null;
     const pool = this.getPool();
 
@@ -620,7 +644,9 @@ class SupabasePostgresStore {
        FROM wallets`
     );
 
+    const includeFinancialHistory = options.includeFinancialHistory !== false;
     const [
+      historyExistsRes,
       txRes,
       ledgerRes,
       tokenReqRes,
@@ -630,15 +656,24 @@ class SupabasePostgresStore {
       auditRes,
     ] = await Promise.all([
       pool.query(
-        `SELECT id, idempotency_key, type, amount, source_wallet_id, target_wallet_id, status, metadata, created_at
-         FROM wallet_transactions
-         ORDER BY created_at ASC`
+        `SELECT
+           EXISTS (SELECT 1 FROM public.wallet_transactions) OR
+           EXISTS (SELECT 1 FROM public.ledger_entries) AS has_financial_history`
       ),
-      pool.query(
-        `SELECT id, transaction_id, wallet_id, direction, amount, balance_after, description, timestamp
-         FROM ledger_entries
-         ORDER BY timestamp ASC`
-      ),
+      includeFinancialHistory
+        ? pool.query(
+            `SELECT id, idempotency_key, type, amount, source_wallet_id, target_wallet_id, status, metadata, created_at
+             FROM wallet_transactions
+             ORDER BY created_at ASC`
+          )
+        : Promise.resolve({ rows: [] }),
+      includeFinancialHistory
+        ? pool.query(
+            `SELECT id, transaction_id, wallet_id, direction, amount, balance_after, description, timestamp
+             FROM ledger_entries
+             ORDER BY timestamp ASC`
+          )
+        : Promise.resolve({ rows: [] }),
       pool.query(
         `SELECT id, requester_id, requester_username, requester_role, approver_id, approver_username,
                 amount, status, note, proof_screenshot, decision_note, transaction_id, created_at, resolved_at
@@ -675,6 +710,7 @@ class SupabasePostgresStore {
       referralCodes: referralRes.rows.map(mapReferralCodeRow),
       games: gamesRes.rows.map(mapGameRow),
       auditLogs: auditRes.rows.map(mapAuditLogRow),
+      hasFinancialHistory: Boolean(historyExistsRes.rows[0]?.has_financial_history),
     };
   }
 
@@ -1634,11 +1670,17 @@ class UnifiedSupabaseStore {
       : this.pgStore.fetchWalletById(walletId);
   }
 
-  public async loadSnapshot(): Promise<StorageSnapshot | null> {
+  public async fetchLedgerEntries(walletId?: string, limit = 100): Promise<LedgerEntry[]> {
+    return this.useHttps()
+      ? this.httpsStore.fetchLedgerEntries(walletId, limit)
+      : this.pgStore.fetchLedgerEntries(walletId, limit);
+  }
+
+  public async loadSnapshot(options: { includeFinancialHistory?: boolean } = {}): Promise<StorageSnapshot | null> {
     if (this.useHttps()) {
-      return this.httpsStore.loadSnapshot();
+      return this.httpsStore.loadSnapshot(options);
     }
-    return this.pgStore.loadSnapshot();
+    return this.pgStore.loadSnapshot(options);
   }
 
   public async seedInitialState(snapshot: StorageSnapshot): Promise<void> {
