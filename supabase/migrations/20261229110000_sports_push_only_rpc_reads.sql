@@ -171,3 +171,93 @@ $$;
 
 REVOKE ALL ON FUNCTION public.cricket_get_provider_settlement_context(text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.cricket_get_provider_settlement_context(text) TO service_role;
+
+-- Exchange read APIs use POST RPC transport; no PostgREST GET requests.
+CREATE OR REPLACE FUNCTION public.exchange_read(
+  p_resource text,
+  p_market_id text DEFAULT NULL,
+  p_sport text DEFAULT NULL,
+  p_event_id text DEFAULT NULL,
+  p_user_id text DEFAULT NULL,
+  p_after_sequence bigint DEFAULT 0
+) RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path=public,pg_temp
+AS $$
+DECLARE
+  v_result jsonb;
+  v_market public.exchange_markets%ROWTYPE;
+BEGIN
+  CASE p_resource
+    WHEN 'markets' THEN
+      SELECT COALESCE(jsonb_agg(to_jsonb(m) ORDER BY m.updated_at DESC),'[]'::jsonb)
+        INTO v_result FROM (
+          SELECT * FROM public.exchange_markets
+           WHERE (p_sport IS NULL OR sport=p_sport)
+             AND (p_event_id IS NULL OR event_id=p_event_id)
+           ORDER BY updated_at DESC LIMIT 200
+        ) m;
+      RETURN v_result;
+    WHEN 'market_lookup' THEN
+      SELECT to_jsonb(m) INTO v_result FROM public.exchange_markets m
+       WHERE m.sport=p_sport AND m.event_id=p_event_id AND m.market_type='MATCH_ODDS'
+       LIMIT 1;
+      RETURN COALESCE(v_result,'null'::jsonb);
+    WHEN 'book' THEN
+      SELECT * INTO v_market FROM public.exchange_markets WHERE id=p_market_id LIMIT 1;
+      IF NOT FOUND THEN RETURN jsonb_build_object('market',NULL,'orders','[]'::jsonb,'matches','[]'::jsonb); END IF;
+      SELECT jsonb_build_object(
+        'market',to_jsonb(v_market),
+        'orders',COALESCE((SELECT jsonb_agg(to_jsonb(o) ORDER BY o.sequence ASC)
+          FROM public.exchange_orders o
+          WHERE o.market_id=p_market_id AND o.status IN ('OPEN','PARTIAL')),'[]'::jsonb),
+        'matches',COALESCE((SELECT jsonb_agg(jsonb_build_object('stake',x.stake) ORDER BY x.sequence ASC)
+          FROM public.exchange_matches x WHERE x.market_id=p_market_id),'[]'::jsonb)
+      ) INTO v_result;
+      RETURN v_result;
+    WHEN 'events' THEN
+      SELECT COALESCE(jsonb_agg(jsonb_build_object(
+        'sequence',e.sequence,'event_type',e.event_type,'payload',e.payload,'created_at',e.created_at
+      ) ORDER BY e.sequence ASC),'[]'::jsonb)
+        INTO v_result FROM (
+          SELECT sequence,event_type,payload,created_at
+            FROM public.exchange_events
+           WHERE market_id=p_market_id AND sequence>COALESCE(p_after_sequence,0)
+           ORDER BY sequence ASC LIMIT 500
+        ) e;
+      RETURN v_result;
+    WHEN 'order_history' THEN
+      SELECT status INTO v_market.status FROM public.exchange_markets WHERE id=p_market_id LIMIT 1;
+      SELECT jsonb_build_object(
+        'marketStatus',COALESCE(v_market.status,''),
+        'orders',COALESCE((SELECT jsonb_agg(to_jsonb(o) ORDER BY o.created_at DESC)
+          FROM (SELECT id,market_id,selection,side,odds,stake,matched_stake,remaining_stake,remaining_reserve,
+                       status,liquidity_source,sequence,created_at,updated_at
+                  FROM public.exchange_orders
+                 WHERE market_id=p_market_id AND user_id=p_user_id
+                 ORDER BY created_at DESC LIMIT 200) o),'[]'::jsonb),
+        'matches',COALESCE((SELECT jsonb_agg(jsonb_build_object(
+            'back_order_id',x.back_order_id,'lay_order_id',x.lay_order_id,
+            'back_user_id',x.back_user_id,'lay_user_id',x.lay_user_id,
+            'odds',x.odds,'stake',x.stake,'lay_liability',x.lay_liability
+          )) FROM public.exchange_matches x
+          WHERE x.market_id=p_market_id AND (x.back_user_id=p_user_id OR x.lay_user_id=p_user_id)
+          LIMIT 2000),'[]'::jsonb)
+      ) INTO v_result;
+      RETURN v_result;
+    WHEN 'providers' THEN
+      SELECT COALESCE(jsonb_agg(to_jsonb(p) ORDER BY p.created_at DESC),'[]'::jsonb)
+        INTO v_result FROM (
+          SELECT * FROM public.exchange_liquidity_providers ORDER BY created_at DESC LIMIT 500
+        ) p;
+      RETURN v_result;
+    ELSE
+      RAISE EXCEPTION 'EXCHANGE_READ_RESOURCE_UNSUPPORTED';
+  END CASE;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.exchange_read(text,text,text,text,text,bigint) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.exchange_read(text,text,text,text,text,bigint) TO service_role;
