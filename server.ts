@@ -341,19 +341,19 @@ async function startServer() {
 
   let realtimeHub: ReturnType<typeof attachRealtimeWebSocketServer> | null = null;
 
-  app.get('/api/health', async (_req, res) => {
+  app.get('/api/health', (_req, res) => {
     const usingSupabase = postgresStore.isConfigured();
     const transportMode = postgresStore.getTransportMode();
     const isHttps = postgresStore.isHttpsMode();
-    const dbOk = usingSupabase ? await postgresStore.checkConnection() : true;
-    res.status(dbOk ? 200 : 503).json({
-      status: dbOk ? 'ok' : 'degraded',
+    // Liveness must not issue a Supabase request. Database reachability belongs to /api/ready.
+    res.status(200).json({
+      status: 'ok',
       service: 'BigDaddy Casino Render Game Engine Server',
       mode: config.mode,
       databaseProvider: transportMode,
       supabaseTransport: isHttps ? 'https' : usingSupabase ? 'postgresql' : 'none',
-      supabaseHttpsLinked: isHttps && dbOk,
-      databaseConnected: dbOk,
+      supabaseHttpsLinked: false,
+      databaseConnected: null,
       businessDataPersistence: isHttps
         ? 'SUPABASE_HTTPS'
         : usingSupabase
