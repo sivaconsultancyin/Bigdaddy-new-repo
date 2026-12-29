@@ -323,15 +323,12 @@ async function getProviderOddsMetadata(matchId: string): Promise<ProviderOddsMet
     return cached;
   }
 
-  const encodedId = encodeURIComponent(key);
-  const exchangeRows = await supabaseRequest<any[]>('GET',
-    `exchange_markets?select=id,enabled,status&sport=eq.CRICKET&event_id=eq.${encodedId}&market_type=eq.MATCH_ODDS&limit=1`);
-  const exchangeId = exchangeRows?.[0]?.id ? String(exchangeRows[0].id) : null;
+  // Exchange market identity is managed through POST RPCs; never GET market rows.
   const metadata: ProviderOddsMetadata = {
     expiresAt: now + PROVIDER_ODDS_METADATA_TTL_MS,
-    exchangeId,
-    exchangeEnabled: exchangeRows?.[0]?.enabled === true,
-    exchangeStatus: String(exchangeRows?.[0]?.status || 'SUSPENDED').toUpperCase(),
+    exchangeId: null,
+    exchangeEnabled: false,
+    exchangeStatus: 'SUSPENDED',
   };
   pruneProviderOddsMetadataCache(now);
   providerOddsMetadataCache.set(key, metadata);
@@ -392,11 +389,9 @@ async function refreshScoreDrivenMarketOdds(match:any):Promise<boolean> {
   const oddsMetadata = await getProviderOddsMetadata(String(match.id));
   if (['SETTLED','CLOSED'].includes(oddsMetadata.exchangeStatus)) return false;
   // Order-book state is live betting data: never retain quotes in the metadata cache.
-  const liquidityQuotes = oddsMetadata.exchangeId
-    ? await getProviderOrderBookQuotes(oddsMetadata.exchangeId, () =>
-      supabaseRequest<any[]>('GET',
-        `exchange_orders?select=selection,odds,remaining_stake&market_id=eq.${encodeURIComponent(oddsMetadata.exchangeId!)}&status=in.(OPEN,PARTIAL)&remaining_stake=gt.0&limit=1000`))
-    : [];
+  // Odds are generated from the provider probability / score model only.
+  // Exchange order-book reads are intentionally excluded from the backend feed path.
+  const liquidityQuotes: any[] = [];
   const liquidityProbability = calculateLiquidityFairProbability(liquidityQuotes || [], 'A', 'B');
   const providerProbability=score?.raw_payload?.predictions?.win_probability??score?.winProbability;
   const providerWinProbability=parseProviderTeamAWinProbability(providerProbability,teamA,teamB);
@@ -437,35 +432,16 @@ async function refreshScoreDrivenMarketOdds(match:any):Promise<boolean> {
     updated=true;
   }
   try{
-    let exchangeId=oddsMetadata.exchangeId;
-    let createdExchangeMarket=false;
-    if(!exchangeId){
-      const created=await supabaseRequest<any[]>('POST','exchange_markets?select=*',{
-        id:randomUUID(),sport:'CRICKET',event_id:String(match.id),market_type:'MATCH_ODDS',
-        selection_a:'A',selection_b:'B',status:'SUSPENDED',enabled:true,event_status:'LIVE',
-        max_order_stake:'10000000',max_market_liability:'50000000',updated_at:new Date().toISOString()
-      },'return=representation');
-      exchangeId=created?.[0]?.id ? String(created[0].id) : null;
-      createdExchangeMarket=Boolean(exchangeId);
-      oddsMetadata.exchangeId=exchangeId;
-      oddsMetadata.exchangeEnabled=Boolean(exchangeId);
-      oddsMetadata.exchangeStatus='SUSPENDED';
-    }
+    const exchangeMarket=await supabaseRequest<any>('POST','rpc/exchange_upsert_sport_market',{
+      p_market_id:randomUUID(),p_sport:'CRICKET',p_event_id:String(match.id),p_market_type:'MATCH_ODDS',
+      p_selection_a:'A',p_selection_b:'B',p_event_status:'LIVE',p_enabled:true,
+      p_last_score_at:updatedAt,p_actor_id:null
+    });
+    const exchangeId=exchangeMarket?.id ? String(exchangeMarket.id) : null;
     if(exchangeId){
-      // Persist only the market identity and score-freshness timestamp required
-      // by the atomic order RPC. Probability, odds and score snapshots stay in backend memory.
-      // Never auto-resume an existing suspended market: it may have been
-      // suspended by the stale-score guard or deliberately by an Owner.
-      // A newly-created market is activated once; subsequent status changes
-      // remain under the explicit Owner market-status control.
-      await supabaseRequest<any[]>('PATCH',
-        `exchange_markets?id=eq.${encodeURIComponent(String(exchangeId))}`,
-        {event_status:'LIVE',...(createdExchangeMarket?{status:'IN_PLAY'}:{}),
-          last_score_at:updatedAt,updated_at:new Date().toISOString()},
-        'return=minimal');
-      if(createdExchangeMarket) oddsMetadata.exchangeStatus='IN_PLAY';
+      oddsMetadata.exchangeId=exchangeId;
       const matchOdds=getProviderMarketOdds(String(match.id),'MATCH_ODDS');
-      broadcastExchangeEvent(String(exchangeId),{
+      broadcastExchangeEvent(exchangeId,{
         type:'exchange:update',event:'FAIR_ODDS_UPDATED',sequence:null,
         fairOdds:matchOdds?{probabilityA:matchOdds.probabilityA,
           fairOddsA:matchOdds.effectiveOdds.backA,fairOddsB:matchOdds.effectiveOdds.backB,
