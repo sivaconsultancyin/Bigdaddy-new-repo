@@ -10,6 +10,7 @@ const ownerUi = await readFile(resolve(process.cwd(), 'frontend/src/components/o
 const ownerPage = await readFile(resolve(process.cwd(), 'frontend/src/pages/OwnerDashboard.tsx'), 'utf8');
 const server = await readFile(resolve(process.cwd(), 'server.ts'), 'utf8');
 const realtime = await readFile(resolve(process.cwd(), 'backend/src/services/realtime-ws.service.ts'), 'utf8');
+const sportsMigration = await readFile(resolve(process.cwd(), 'supabase/migrations/20261229110000_sports_push_only_rpc_reads.sql'), 'utf8');
 
 test('API converts rupee inputs to integer paise and returns paise values as rupees', () => {
   assert.ok(route.includes('function toPaise(value: string): bigint { return BigInt(value); }'));
@@ -85,21 +86,28 @@ test('server mounts exchange API and WebSocket broadcasts market-scoped events',
   assert.ok(realtime.includes("message?.type === 'exchange:subscribe'"));
 });
 
-test('provider odds never auto-resume an existing suspended or owner-disabled exchange market', () => {
-  assert.ok(cricket.includes('createdExchangeMarket=false'));
-  assert.ok(cricket.includes("...(createdExchangeMarket?{status:'IN_PLAY'}:{})"));
-  assert.ok(cricket.includes('Never auto-resume an existing suspended market'));
-  assert.ok(!cricket.includes("status:oddsMetadata.exchangeEnabled?'IN_PLAY':'SUSPENDED'"));
+test('provider odds update market freshness through an upsert RPC without resuming existing suspended markets', () => {
+  assert.ok(cricket.includes("rpc/exchange_upsert_sport_market"));
+  assert.ok(cricket.includes("p_enabled:true"));
+  assert.ok(sportsMigration.includes('ON CONFLICT (sport,event_id,market_type) DO UPDATE'));
+  assert.ok(sportsMigration.includes('event_status=EXCLUDED.event_status'));
+  assert.ok(sportsMigration.includes('last_score_at=EXCLUDED.last_score_at'));
+  assert.ok(!/DO UPDATE\\s+SET[\\s\\S]{0,180}status=EXCLUDED.status/i.test(sportsMigration));
 });
 
 test('generated Bookmaker odds are returned by the backend and consumed by the player card', () => {
-  assert.ok(cricket.includes("pricing:listProviderMarketOdds(String(req.params.matchId))"));
+  assert.ok(cricket.includes('pricing: listProviderMarketOdds(id)'));
   assert.ok(playerUi.includes("providerPricing:Array.isArray(m.pricing)?m.pricing:[]"));
   assert.ok(playerUi.includes("marketType).toUpperCase()==='BOOKMAKER'"));
   assert.ok(playerUi.includes('generated?.backA??get(\'back\',\'a\')'));
 });
 
-test('player market response is the local-instance source of generated Match Odds', () => {
+test('player market response is the transient local cache source of generated Match Odds', () => {
+  assert.ok(playerUi.includes('cachedMatchOdds?.effectiveOdds||exchangeMarket?.effective_odds'));
+  assert.ok(cricket.includes("source: 'transient_backend_cache'"));
+  assert.ok(cricket.includes('refreshCricketPushOdds'));
+  assert.ok(cricket.includes('getCricketLiveScoreSnapshot()'));
+});test('player market response is the local-instance source of generated Match Odds', () => {
   assert.ok(playerUi.includes('cachedMatchOdds?.effectiveOdds||exchangeMarket?.effective_odds'));
   assert.ok(cricket.includes('on-demand market refresh failed'));
 });
