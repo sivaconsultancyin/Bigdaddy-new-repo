@@ -130,6 +130,7 @@ export class SupabaseHttpsStore {
   private lastError: string | null = null;
   private aviatorEngineConfigCache: { value: AviatorEngineConfig; expiresAt: number } | null = null;
   private aviatorEngineConfigRequest: Promise<AviatorEngineConfig> | null = null;
+  private aviatorEngineConfigGeneration = 0;
   private static readonly AVIATOR_ENGINE_CONFIG_CACHE_TTL_MS = 5 * 60_000;
   private writeQueue: Promise<void> = Promise.resolve();
   private connectionCheckAt = 0;
@@ -746,6 +747,7 @@ export class SupabaseHttpsStore {
     }
     if (this.aviatorEngineConfigRequest) return { ...(await this.aviatorEngineConfigRequest) };
 
+    const generation = this.aviatorEngineConfigGeneration;
     const request = (async (): Promise<AviatorEngineConfig> => {
       const rows = await this.request<any[]>('GET', 'aviator_engine_config?select=active_engine,updated_by,updated_by_username,updated_at&id=eq.1&limit=1');
       const row = Array.isArray(rows) ? rows[0] : null;
@@ -760,10 +762,12 @@ export class SupabaseHttpsStore {
     this.aviatorEngineConfigRequest = request;
     try {
       const value = await request;
-      this.aviatorEngineConfigCache = {
-        value,
-        expiresAt: Date.now() + SupabaseHttpsStore.AVIATOR_ENGINE_CONFIG_CACHE_TTL_MS,
-      };
+      if (generation === this.aviatorEngineConfigGeneration) {
+        this.aviatorEngineConfigCache = {
+          value,
+          expiresAt: Date.now() + SupabaseHttpsStore.AVIATOR_ENGINE_CONFIG_CACHE_TTL_MS,
+        };
+      }
       return { ...value };
     } finally {
       if (this.aviatorEngineConfigRequest === request) this.aviatorEngineConfigRequest = null;
@@ -783,7 +787,11 @@ export class SupabaseHttpsStore {
       updatedByUsername: config.updatedByUsername ?? null,
       updatedAt: new Date(config.updatedAt).toISOString(),
     };
-    this.aviatorEngineConfigCache = null;
+    this.aviatorEngineConfigGeneration += 1;
+    this.aviatorEngineConfigCache = {
+      value: updated,
+      expiresAt: Date.now() + SupabaseHttpsStore.AVIATOR_ENGINE_CONFIG_CACHE_TTL_MS,
+    };
     this.aviatorEngineConfigRequest = null;
     return updated;
   }
