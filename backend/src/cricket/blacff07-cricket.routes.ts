@@ -102,7 +102,13 @@ blacff07CricketRouter.post('/webhook', async (req, res) => {
     team_a: fixtureInput.team_a || fixtureInput.teamA || fixtureTeams[0],
     team_b: fixtureInput.team_b || fixtureInput.teamB || fixtureTeams[1],
   };
-  const normalizedRow = normalizeBlacff07LiveScore(webhookFixture, { data: scoreInput });
+  const scoreWithOrdering = { ...scoreInput };
+  for (const key of ['event_sequence', 'sequence', 'revision', 'version', 'source_updated_at', 'updated_at', 'last_updated', 'captured_at', 'timestamp']) {
+    if (scoreWithOrdering[key] === undefined || scoreWithOrdering[key] === null) {
+      scoreWithOrdering[key] = payload[key] ?? envelope[key];
+    }
+  }
+  const normalizedRow = normalizeBlacff07LiveScore(webhookFixture, { data: scoreWithOrdering });
   const expectedMatchId = String(payload.match_id || envelope.match_id || webhookFixture.id || '');
   if (!normalizedRow || String(normalizedRow.external_match_id) !== expectedMatchId) {
     return res.status(422).json({ error: 'CRICKET_WEBHOOK_MATCH_INVALID' });
