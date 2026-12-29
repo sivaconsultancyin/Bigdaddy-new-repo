@@ -133,6 +133,8 @@ export class SupabaseHttpsStore {
   private connectionCheckResult = false;
   private connectionCheckInFlight: Promise<boolean> | null = null;
   private readonly durableRoundFingerprints = new Map<string, string>();
+  // Share concurrent reads without caching balances across requests.
+  private readonly walletFetchesInFlight = new Map<string, Promise<Wallet | null>>();
 
   public isConfigured(): boolean {
     return parseSupabaseHttpsConfig().configured;
@@ -336,11 +338,26 @@ export class SupabaseHttpsStore {
 
   public async fetchWalletById(walletId: string): Promise<Wallet | null> {
     if (!this.isReady()) return null;
-    const rows = await this.request<any[]>(
+
+    // Concurrent /my-wallet requests for one user share one authoritative read.
+    // No TTL cache: game bets, settlements, and transfers can change balances
+    // outside this process, so later requests must still read fresh state.
+    const existing = this.walletFetchesInFlight.get(walletId);
+    if (existing) return existing;
+
+    const fetchPromise = this.request<any[]>(
       'GET',
       `wallets?select=*&id=eq.${encodeURIComponent(walletId)}&limit=1`
-    );
-    return Array.isArray(rows) && rows[0] ? mapWalletRow(rows[0]) : null;
+    )
+      .then((rows) => (Array.isArray(rows) && rows[0] ? mapWalletRow(rows[0]) : null))
+      .finally(() => {
+        if (this.walletFetchesInFlight.get(walletId) === fetchPromise) {
+          this.walletFetchesInFlight.delete(walletId);
+        }
+      });
+
+    this.walletFetchesInFlight.set(walletId, fetchPromise);
+    return fetchPromise;
   }
 
   public async fetchLedgerEntries(
