@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 
 const migration = await readFile(resolve(process.cwd(), 'supabase/migrations/20261220150000_cricket_provider_only_fixtures.sql'), 'utf8');
+const pushMigration = await readFile(resolve(process.cwd(), 'supabase/migrations/20261229110000_sports_push_only_rpc_reads.sql'), 'utf8');
 const routes = await readFile(resolve(process.cwd(), 'backend/src/cricket/cricket.routes.ts'), 'utf8');
 const format = await readFile(resolve(process.cwd(), 'backend/src/cricket/cricket-format.ts'), 'utf8');
 const liveSync = await readFile(resolve(process.cwd(), 'backend/src/cricket/blacff07-live-score-sync.ts'), 'utf8');
@@ -18,8 +19,11 @@ test('provider-only fixture migration preserves unrelated and historical fixture
   assert.doesNotMatch(migration, /\\bTRUNCATE\\s+TABLE\\s+public\\.cricket_fixtures\\b/i);
 });
 
-test('admin fixture endpoints only read API-imported scheduled fixtures', () => {
-  assert.ok(routes.includes('source_name=eq.blacff07%2Fcricket-api'));
+test('admin fixture endpoints read only the transient provider-push cache', () => {
+  assert.ok(routes.includes("source: 'provider_push_cache'"));
+  assert.ok(routes.includes('getCricketFixtures()'));
+  assert.ok(!routes.includes("supabaseRequest<any[]>('GET'"));
+  assert.ok(!routes.includes('requestBlacff07('));
   assert.ok(!routes.includes('format=neq.TEST'));
   assert.ok(!routes.includes("String(row.format || '').toUpperCase() !== 'TEST'"));
 });
@@ -53,12 +57,11 @@ test('live scores are delivered to player and admin using the provider match ID'
   assert.ok(adminUi.includes('String(s.matchId)===String(item.matchId'));
 });
 
-test('player fixture publication is limited to the next 24 hours while admin sees provider feed', () => {
-  assert.ok(routes.includes('async function autoPublishPlayerWindowFixtures'));
-  assert.ok(routes.includes('const end = now + 24 * 60 * 60 * 1000'));
-  assert.ok(routes.includes('await autoPublishPlayerWindowFixtures()'));
+test('provider fixtures enter the player and admin feeds only through signed pushes', () => {
   assert.ok(routes.includes('playerWindowHours: 24'));
-  assert.ok(routes.includes('source_name=eq.blacff07%2Fcricket-api'));
+  assert.ok(routes.includes("source: 'provider_push_cache'"));
+  assert.ok(!routes.includes('autoPublishPlayerWindowFixtures'));
+  assert.ok(!routes.includes('syncCricketProviderLiveMatches'));
   assert.ok(adminUi.includes('Provider Upcoming Matches'));
   assert.ok(!adminUi.includes('Create Selected Match'));
   assert.ok(!adminUi.includes('createCricketMatchFromFeed'));
@@ -103,6 +106,8 @@ test('cricket score persistence is disabled while market and bet tables remain i
   assert.ok(transientScoreMigration.includes('REVOKE ALL ON FUNCTION public.cricket_place_virtual_token_bet(text,text,text,text,numeric,text,text)'));
   assert.ok(transientScoreMigration.includes('REVOKE ALL ON FUNCTION public.cricket_place_virtual_token_bet(text,text,text,text,numeric,text,text,jsonb)'));
   assert.ok(routes.includes('getCricketLiveScoreSnapshot()'));
+  assert.ok(!routes.includes("supabaseRequest<any[]>('GET'"));
+  assert.ok(!pushMigration.includes('cricket_provider_live_scores'));
   assert.ok(routes.includes('p_live_score_snapshot:liveScoreSnapshot'));
   assert.equal((transientScoreMigration.match(/END; \$function\$;/g) || []).length, 3);
   assert.doesNotMatch(transientScoreMigration, /END \$function\$;/);
