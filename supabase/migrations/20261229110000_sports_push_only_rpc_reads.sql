@@ -134,10 +134,6 @@ BEGIN
     FROM public.cricket_matches
    WHERE id=p_match_id
    LIMIT 1;
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('match',NULL,'marketTypes','[]'::jsonb,'exchangeMarket',NULL,'actorId',NULL);
-  END IF;
-
   SELECT COALESCE(jsonb_agg(DISTINCT upper(COALESCE(b.market_type,'MATCH_ODDS'))),'[]'::jsonb)
     INTO v_market_types
     FROM public.cricket_virtual_bets b
@@ -151,16 +147,16 @@ BEGIN
   SELECT u.id INTO v_actor_id
     FROM public.users u
    WHERE u.is_active=true
-     AND (u.id=v_match.created_by OR u.role='OWNER')
-   ORDER BY CASE WHEN u.id=v_match.created_by THEN 0 ELSE 1 END, u.created_at ASC
+     AND ((v_match.id IS NOT NULL AND u.id=v_match.created_by) OR u.role='OWNER')
+   ORDER BY CASE WHEN v_match.id IS NOT NULL AND u.id=v_match.created_by THEN 0 ELSE 1 END, u.created_at ASC
    LIMIT 1;
 
   RETURN jsonb_build_object(
-    'match',jsonb_build_object(
+    'match',CASE WHEN v_match.id IS NULL THEN NULL ELSE jsonb_build_object(
       'id',v_match.id,'status',v_match.status,'team_a',v_match.team_a,
       'team_b',v_match.team_b,'toss_winner',v_match.toss_winner,
       'created_by',v_match.created_by,'result_confirmed_at',v_match.result_confirmed_at
-    ),
+    ) END,
     'marketTypes',v_market_types,
     'exchangeMarket',CASE WHEN v_exchange.id IS NULL THEN NULL
       ELSE jsonb_build_object('id',v_exchange.id,'created_by',v_exchange.created_by) END,
