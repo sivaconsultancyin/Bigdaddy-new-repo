@@ -1757,12 +1757,22 @@ export class StorageEngine {
     return this.ledger.slice(-limit).reverse();
   }
 
-  public async getLedgerEntriesAsync(walletId?: string, limit = 100): Promise<LedgerEntry[]> {
+  public async getLedgerEntriesAsync(
+    walletId?: string,
+    limit = 100,
+    cursor?: { timestamp: string; id: string }
+  ): Promise<LedgerEntry[]> {
     if (postgresStore.isConfigured()) {
       if (!postgresStore.isReady()) throw new Error('LEDGER_DATABASE_NOT_READY');
-      return postgresStore.fetchLedgerEntries(walletId, limit);
+      return postgresStore.fetchLedgerEntries(walletId, limit, cursor);
     }
-    return this.getLedgerEntries(walletId, limit);
+    const entries = this.getLedgerEntries(walletId, limit + (cursor ? 0 : 0));
+    return cursor
+      ? entries.filter((entry) =>
+          entry.timestamp < cursor.timestamp ||
+          (entry.timestamp === cursor.timestamp && entry.id < cursor.id)
+        )
+      : entries;
   }
 
   // --- GLOBAL PLAYER LEADERBOARD (TOP WINNINGS + RANK CHANGE TRACKING) ---
