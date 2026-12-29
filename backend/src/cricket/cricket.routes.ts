@@ -489,9 +489,9 @@ async function refreshScoreDrivenMarketOdds(match:any):Promise<boolean> {
 cricketRouter.get('/fixtures', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (req, res) => {
   const fromDate = String(req.query.from_date || '').trim();
   const month = String(req.query.month || new Date().toISOString().slice(0, 7));
-  const validDate = (value: string) => /^\\d{4}-\\d{2}-\\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T00:00:00Z'));
+  const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T00:00:00Z'));
   if (fromDate && !validDate(fromDate)) return res.status(400).json({ error: 'INVALID_FIXTURE_FROM_DATE' });
-  if (!fromDate && !/^\\d{4}-\\d{2}$/.test(month)) return res.status(400).json({ error: 'INVALID_FIXTURE_MONTH' });
+  if (!fromDate && !/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ error: 'INVALID_FIXTURE_MONTH' });
   const fixtures = getCricketFixtures()
     .filter((row: any) => String(row.status).toUpperCase() === 'SCHEDULED')
     .filter((row: any) => fromDate ? String(row.match_date || '') >= fromDate : String(row.match_date || '').startsWith(month))
