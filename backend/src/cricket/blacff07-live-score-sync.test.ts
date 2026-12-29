@@ -229,6 +229,38 @@ test('uses provider sequence and source timestamps when available for cricket ev
   }), true);
 });
 
+test('serializes concurrent cricket score fanout and never rebroadcasts a regressed score', async () => {
+  const previousRedisUrl = process.env.REDIS_URL;
+  delete process.env.REDIS_URL;
+  const broadcastScores: number[] = [];
+  const sink = {
+    broadcast: async (rows: Array<Record<string, any>>) => {
+      broadcastScores.push(Number(rows[0]?.runs));
+      return 1;
+    },
+  };
+  try {
+    await fanOutCricketLiveScores([{
+      external_match_id: 'fanout-order-test', status: 'LIVE', current_innings: 1,
+      runs: 40, wickets: 1, legal_balls: 30,
+    }], sink);
+    await Promise.all([
+      fanOutCricketLiveScores([{
+        external_match_id: 'fanout-order-test', status: 'LIVE', current_innings: 1,
+        runs: 48, wickets: 1, legal_balls: 36,
+      }], sink),
+      fanOutCricketLiveScores([{
+        external_match_id: 'fanout-order-test', status: 'LIVE', current_innings: 1,
+        runs: 42, wickets: 1, legal_balls: 32,
+      }], sink),
+    ]);
+    assert.deepEqual(broadcastScores, [40, 48]);
+  } finally {
+    if (previousRedisUrl === undefined) delete process.env.REDIS_URL;
+    else process.env.REDIS_URL = previousRedisUrl;
+  }
+});
+
 test('fans out transient scores without any database persistence sink', async () => {
   const previousRedisUrl = process.env.REDIS_URL;
   delete process.env.REDIS_URL;
