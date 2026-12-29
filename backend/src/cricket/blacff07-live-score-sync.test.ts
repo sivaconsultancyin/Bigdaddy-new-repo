@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fanOutCricketLiveScores, hasProviderScoreEvidence, isProviderScorePersistenceStatus, isSuccessfulProviderScorePayload, mergeProviderScorecardDetails, normalizeBlacff07LiveScore, normalizePlayerMatchInnings, providerCanonicalMatchMetadata, shouldRequestProviderSync } from './blacff07-live-score-sync';
+import { fanOutCricketLiveScores, isStaleProviderScoreUpdate, hasProviderScoreEvidence, isProviderScorePersistenceStatus, isSuccessfulProviderScorePayload, mergeProviderScorecardDetails, normalizeBlacff07LiveScore, normalizePlayerMatchInnings, providerCanonicalMatchMetadata, shouldRequestProviderSync } from './blacff07-live-score-sync';
 import { resolveProviderMatchSettlement } from './provider-match-settlement';
 
 test('normalizes an available live score without changing team identity', () => {
@@ -196,6 +196,38 @@ test('uses the active innings teams when provider top-level team fields are stal
   assert.equal(result?.innings_scores[1].bowling_team, 'India');
 });
 
+
+test('rejects delayed cricket score events before cache or websocket fanout', () => {
+  const previous = {
+    matchId: 'match-order-1', status: 'LIVE', currentInnings: 1,
+    runs: 48, wickets: 2, legalBalls: 42,
+  };
+  assert.equal(isStaleProviderScoreUpdate({
+    external_match_id: 'match-order-1', status: 'LIVE', current_innings: 1,
+    runs: 42, wickets: 2, legal_balls: 38,
+  }, previous), true);
+  assert.equal(isStaleProviderScoreUpdate({
+    external_match_id: 'match-order-1', status: 'LIVE', current_innings: 2,
+    runs: 1, wickets: 0, legal_balls: 1,
+  }, previous), false);
+});
+
+test('uses provider sequence and source timestamps when available for cricket event ordering', () => {
+  assert.equal(isStaleProviderScoreUpdate({
+    external_match_id: 'sequence-1', status: 'LIVE', runs: 50, wickets: 2,
+    raw_payload: { score: { data: { sequence: 7 } } },
+  }, {
+    matchId: 'sequence-1', status: 'LIVE', runs: 48, wickets: 2,
+    raw_payload: { score: { data: { sequence: 8 } } },
+  }), true);
+  assert.equal(isStaleProviderScoreUpdate({
+    external_match_id: 'timestamp-1', status: 'LIVE', runs: 50, wickets: 2,
+    raw_payload: { score: { data: { updated_at: '2026-12-29T08:00:00.000Z' } } },
+  }, {
+    matchId: 'timestamp-1', status: 'LIVE', runs: 48, wickets: 2,
+    raw_payload: { score: { data: { updated_at: '2026-12-29T08:00:05.000Z' } } },
+  }), true);
+});
 
 test('fans out transient scores without any database persistence sink', async () => {
   const previousRedisUrl = process.env.REDIS_URL;
