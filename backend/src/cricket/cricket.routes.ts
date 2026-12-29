@@ -118,17 +118,23 @@ async function autoSettleProviderMatch(row: any): Promise<boolean> {
   const context = await supabaseRequest<any>('POST', 'rpc/cricket_get_provider_settlement_context', {
     p_match_id: matchId,
   });
-  const match = context?.match;
-  if (!match) {
-    console.info('[cricket-auto-settlement] no persisted bet reference exists for provider match; skipped', { matchId });
+  const match = context?.match || {};
+  const teamA = String(match.team_a || row.team_a || row.teamA || '');
+  const teamB = String(match.team_b || row.team_b || row.teamB || '');
+  const marketTypes: string[] = Array.isArray(context?.marketTypes)
+    ? [...new Set((context.marketTypes as unknown[]).map((marketType) => String(marketType || '').toUpperCase()))]
+    : [];
+  const exchangeMarket = context?.exchangeMarket || null;
+  if (!teamA || !teamB || (!match.id && !exchangeMarket && marketTypes.length === 0)) {
+    console.info('[cricket-auto-settlement] no durable bet or exchange market reference exists; skipped', { matchId });
     return false;
   }
 
   let outcome: 'A' | 'B' | 'VOID' = 'VOID';
   if (resolution.kind === 'WINNER') {
     const winnerKey = resolution.winner.toLowerCase().replace(/[^a-z0-9]/g, '');
-    const teamAKey = String(match.team_a || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    const teamBKey = String(match.team_b || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const teamAKey = teamA.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const teamBKey = teamB.toLowerCase().replace(/[^a-z0-9]/g, '');
     if (winnerKey === teamAKey) outcome = 'A';
     else if (winnerKey === teamBKey) outcome = 'B';
     else {
@@ -142,7 +148,7 @@ async function autoSettleProviderMatch(row: any): Promise<boolean> {
   const canonicalStatus = resolution.kind === 'VOID'
     && ['ABANDONED', 'NO_RESULT'].includes(resolution.reason) ? 'ABANDONED' : 'COMPLETED';
   const encodedId = encodeURIComponent(matchId);
-  if (!match.result_confirmed_at) {
+  if (match.id && !match.result_confirmed_at) {
     await supabaseRequest<any>('PATCH', `cricket_matches?id=eq.${encodedId}&result_confirmed_at=is.null`, {
       status: canonicalStatus,
       winner_team: resolution.kind === 'WINNER' ? resolution.winner : null,
@@ -153,12 +159,9 @@ async function autoSettleProviderMatch(row: any): Promise<boolean> {
     }, 'return=minimal');
   }
 
-  const marketTypes: string[] = Array.isArray(context?.marketTypes)
-    ? [...new Set((context.marketTypes as unknown[]).map((marketType) => String(marketType || '').toUpperCase()))]
-    : [];
   const tossWinnerKey = String(match.toss_winner || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const teamAKey = String(match.team_a || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const teamBKey = String(match.team_b || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const teamAKey = teamA.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const teamBKey = teamB.toLowerCase().replace(/[^a-z0-9]/g, '');
   const canSettleToss = resolution.kind === 'VOID'
     || (Boolean(tossWinnerKey) && (tossWinnerKey === teamAKey || tossWinnerKey === teamBKey));
   const hasSettleableVirtualWinnerBets = marketTypes.some((marketType) =>
@@ -173,7 +176,7 @@ async function autoSettleProviderMatch(row: any): Promise<boolean> {
   }
 
   const virtualSettlement = await executeProviderWinnerMarketSettlements({
-    resolution, teamA: String(match.team_a || ''), teamB: String(match.team_b || ''),
+    resolution, teamA, teamB,
     marketTypes, tossWinner: match.toss_winner,
     settle: async (marketType, marketOutcome) => {
       await supabaseRequest<any>('POST', 'rpc/cricket_settle_virtual_token_bets', {
@@ -185,7 +188,6 @@ async function autoSettleProviderMatch(row: any): Promise<boolean> {
   const fancyPending = virtualSettlement.fancyPending;
   let settlementExecuted = virtualSettlement.executed;
 
-  const exchangeMarket = context?.exchangeMarket || null;
   const exchangeMarketId = exchangeMarket?.id;
   if (exchangeMarketId) {
     // The context RPC resolves a valid active user ID; provider/system IDs
