@@ -304,7 +304,10 @@ export class SupabaseHttpsStore {
     // Coalesce concurrent probes and briefly reuse the last result; failed checks have
     // a shorter cache so database recovery is detected quickly.
     const now = Date.now();
-    const cacheTtlMs = this.connectionCheckResult ? 30_000 : 5_000;
+    // Readiness probes are frequent on hosted instances. Reuse a successful
+    // probe for at most one minute; failed probes still retry quickly so recovery
+    // is detected without delaying financial writes (which always use live RPCs).
+    const cacheTtlMs = this.connectionCheckResult ? 60_000 : 5_000;
     if (now - this.connectionCheckAt < cacheTtlMs) {
       return this.connectionCheckResult;
     }
