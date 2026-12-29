@@ -109,11 +109,13 @@ footballRouter.post('/matches/:matchId/bets',authenticateJWT,async(req:Authentic
   }catch(error:any){return res.status(400).json({error:error.message||'FOOTBALL_BET_FAILED'});}
 });
 footballRouter.get('/matches/:matchId/bets',authenticateJWT,async(req:AuthenticatedRequest,res)=>{
-  try{const id=encodeURIComponent(String(req.params.matchId));
-    const own=[UserRole.OWNER,UserRole.FOOTBALL_ADMIN].includes(req.user!.role)?'':`&user_id=eq.${encodeURIComponent(req.user!.id)}`;
-    const rows=await supabase<any[]>('GET',`football_bets?select=id,match_id,user_id,selection,bet_side,odds,stake,liability,potential_return,status,created_at,settled_at&match_id=eq.${id}${own}&order=created_at.desc&limit=100`);
-    return res.json({bets:rows||[]});}
-  catch(error:any){return res.status(503).json({error:error.message||'FOOTBALL_BET_HISTORY_UNAVAILABLE'});}
+  try{
+    const includeAll=[UserRole.OWNER,UserRole.FOOTBALL_ADMIN].includes(req.user!.role);
+    const rows=await supabase<any[]>('POST','rpc/football_list_bets',{
+      p_match_id:String(req.params.matchId),p_user_id:String(req.user!.id),p_include_all:includeAll
+    });
+    return res.json({bets:rows||[]});
+  }catch(error:any){return res.status(503).json({error:error.message||'FOOTBALL_BET_HISTORY_UNAVAILABLE'});}
 });
 footballRouter.post('/matches/:matchId/settle',authenticateJWT,requireRole(UserRole.OWNER,UserRole.FOOTBALL_ADMIN),async(req:AuthenticatedRequest,res)=>{
   const outcome=String(req.body?.outcome||'').toUpperCase();
