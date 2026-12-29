@@ -542,45 +542,42 @@ cricketRouter.get('/admin-feed', authenticateJWT, requireRole(UserRole.OWNER, Us
   return res.json({ matches, source: 'provider_push_cache' });
 });
 
-cricketRouter.post('/matches/from-feed', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (req:AuthenticatedRequest, res) => {
+cricketRouter.post('/matches/from-feed', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async (req: AuthenticatedRequest, res) => {
   const fixtureKey = String(req.body?.fixtureKey || '').trim();
-  if (!/^blacff07-[A-Za-z0-9_-]{1,80}$/.test(fixtureKey)) return res.status(400).json({error:'INVALID_CRICKET_FEED_FIXTURE'});
+  if (!/^blacff07-[A-Za-z0-9_-]{1,80}$/.test(fixtureKey)) return res.status(400).json({ error: 'INVALID_CRICKET_FEED_FIXTURE' });
   const id = fixtureKey.slice('blacff07-'.length);
+  const fixture = getCricketFixture(id);
+  if (!fixture) return res.status(404).json({ error: 'CRICKET_FEED_MATCH_NOT_FOUND' });
+  const live: any = (await getCricketLiveScoreSnapshot()).find((row: any) => String(row.matchId) === id) || null;
+  const teamA = String(fixture.team_a || live?.teamA || '').trim();
+  const teamB = String(fixture.team_b || live?.teamB || '').trim();
+  if (!teamA || !teamB || teamA.toLowerCase() === teamB.toLowerCase()) {
+    return res.status(400).json({ error: 'CRICKET_FEED_TEAMS_INVALID' });
+  }
+  const tournament = String(fixture.tournament || live?.tournament || 'Cricket').slice(0, 120);
+  const format = cricketFeedFormat(fixture.format || live?.matchFormat, tournament) || 'UNKNOWN';
+  const row = {
+    id, source_name: 'blacff07/cricket-api', external_match_id: id, tournament, format,
+    match_category: ['DOMESTIC', 'LEAGUE'].includes(String(fixture.category || '').toUpperCase()) ? 'DOMESTIC' : 'INTERNATIONAL',
+    team_a: teamA, team_b: teamB, venue: String(fixture.venue || live?.venue || 'To be confirmed').slice(0, 160),
+    match_date: fixture.match_date || live?.matchDate || indiaDateKey(),
+    start_time: fixture.start_time || null, overs_limit: cricketFormatOversLimit(format, tournament),
+    team_a_squad: [], team_b_squad: [], team_a_players: [], team_b_players: [],
+    status: String(fixture.status || 'SCHEDULED').toUpperCase(),
+    created_by: req.user!.id, updated_by: req.user!.id,
+  };
   try {
-    const existing = await supabaseRequest<any[]>('GET', `cricket_matches?select=*&id=eq.${encodeURIComponent(id)}&limit=1`);
-    if (existing?.[0]) return res.json({match:publicMatch(existing[0]), alreadyCreated:true});
-    const [fixtureRows, cachedScores] = await Promise.all([
-      supabaseRequest<any[]>('GET', `cricket_fixtures?select=*&fixture_key=eq.${encodeURIComponent(fixtureKey)}&limit=1`),
-      getCricketLiveScoreSnapshot(),
-    ]);
-    const fixture = fixtureRows?.[0] || null;
-    const live:any = (cachedScores || []).find((row:any) => String(row.matchId) === id) || null;
-    if (!fixture && !live) return res.status(404).json({error:'CRICKET_FEED_MATCH_NOT_FOUND'});
-    const teamA = String(fixture?.team_a || live?.teamA || '').trim();
-    const teamB = String(fixture?.team_b || live?.teamB || '').trim();
-    if (!teamA || !teamB || teamA.toLowerCase()===teamB.toLowerCase()) return res.status(400).json({error:'CRICKET_FEED_TEAMS_INVALID'});
-    const tournament = String(fixture?.tournament || live?.tournament || 'Cricket').slice(0,120);
-    const format = cricketFeedFormat(fixture?.format || live?.matchFormat, tournament) || 'UNKNOWN';
-    const row = {
-      id, source_name:'blacff07/cricket-api', external_match_id:id, tournament, format,
-      match_category:['DOMESTIC','LEAGUE'].includes(String(fixture?.category || '').toUpperCase())?'DOMESTIC':'INTERNATIONAL',
-      team_a:teamA, team_b:teamB, venue:String(fixture?.venue || live?.venue || 'To be confirmed').slice(0,160),
-      match_date:fixture?.match_date || live?.matchDate || indiaDateKey(),
-      start_time:fixture?.start_time || null, overs_limit:cricketFormatOversLimit(format,tournament),
-      team_a_squad:[], team_b_squad:[], team_a_players:[], team_b_players:[],
-      status:'SCHEDULED', created_by:req.user!.id, updated_by:req.user!.id,
-    };
-    const saved = await supabaseRequest<any[]>('POST','cricket_matches?select=*',row,'return=representation');
-    db.logAudit({actorId:req.user!.id,actorUsername:req.user!.username,actorRole:req.user!.role,
-      action:'CRICKET_FEED_MATCH_CREATED',targetType:'CRICKET_MATCH',targetId:id,
-      details:{fixtureKey,teamA,teamB,format,status:row.status}});
-    return res.status(201).json({match:publicMatch(saved[0]),alreadyCreated:false});
-  } catch (error:any) {
-    if (Number(error?.status)===409) {
-      const existing = await supabaseRequest<any[]>('GET', `cricket_matches?select=*&id=eq.${encodeURIComponent(id)}&limit=1`);
-      if (existing?.[0]) return res.json({match:publicMatch(existing[0]),alreadyCreated:true});
-    }
-    return res.status(503).json({error:error.message || 'CRICKET_FEED_MATCH_CREATE_FAILED'});
+    await supabaseRequest<any>('POST', 'cricket_matches?on_conflict=id', row, 'resolution=ignore-duplicates,return=minimal');
+    upsertCricketFixtures([fixture]);
+    db.logAudit({
+      actorId: req.user!.id, actorUsername: req.user!.username, actorRole: req.user!.role,
+      action: 'CRICKET_FEED_MATCH_LINKED', targetType: 'CRICKET_MATCH', targetId: id,
+      details: { fixtureKey, teamA, teamB, format, status: row.status },
+    });
+    return res.status(201).json({ match: publicMatch(row, live), alreadyCreated: false });
+  } catch (error: any) {
+    if (Number(error?.status) === 409) return res.json({ match: publicMatch(row, live), alreadyCreated: true });
+    return res.status(503).json({ error: error.message || 'CRICKET_FEED_MATCH_CREATE_FAILED' });
   }
 });
 
