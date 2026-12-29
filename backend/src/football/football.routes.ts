@@ -31,21 +31,21 @@ function publicMatch(row:any){return{id:row.id,teamA:row.team_a,teamB:row.team_b
   durationMinutes:row.duration_minutes,status:row.status,teamAScore:row.team_a_score,teamBScore:row.team_b_score,
   result:row.result,updatedAt:row.updated_at};}
 async function promoteDueMatches(){try{await supabase<any>('POST','rpc/football_start_due_matches',{});}catch{/* retry on next poll */}}
-const kickoffTimer=setInterval(()=>{void promoteDueMatches();},5000);
+const kickoffTimer=setInterval(()=>{void promoteDueMatches();},30_000);
 if(typeof kickoffTimer.unref==='function')kickoffTimer.unref();
 
 footballRouter.get('/matches',async(_req,res)=>{
-  try{await promoteDueMatches();const rows=await supabase<any[]>('GET','football_matches?select=*&order=match_date.asc,start_time.asc&limit=200');
+  try{const rows=await supabase<any[]>('GET','football_matches?select=*&order=match_date.asc,start_time.asc&limit=200');
     return res.json({matches:(rows||[]).map(publicMatch)});}
   catch(error:any){return res.status(503).json({error:error.message||'FOOTBALL_MATCHES_UNAVAILABLE'});}
 });
 footballRouter.get('/matches/:matchId',async(req,res)=>{
-  try{await promoteDueMatches();const rows=await supabase<any[]>('GET',`football_matches?select=*&id=eq.${encodeURIComponent(String(req.params.matchId))}&limit=1`);
+  try{const rows=await supabase<any[]>('GET',`football_matches?select=*&id=eq.${encodeURIComponent(String(req.params.matchId))}&limit=1`);
     if(!rows?.[0])return res.status(404).json({error:'FOOTBALL_MATCH_NOT_FOUND'});return res.json({match:publicMatch(rows[0])});}
   catch(error:any){return res.status(503).json({error:error.message||'FOOTBALL_MATCH_UNAVAILABLE'});}
 });
 footballRouter.get('/matches/:matchId/market',authenticateJWT,async(req,res)=>{
-  try{await promoteDueMatches();const id=encodeURIComponent(String(req.params.matchId));
+  try{const id=encodeURIComponent(String(req.params.matchId));
     const [matches,markets]=await Promise.all([
       supabase<any[]>('GET',`football_matches?select=*&id=eq.${id}&limit=1`),
       supabase<any[]>('GET',`football_betting_markets?select=*&match_id=eq.${id}&limit=1`)]);
