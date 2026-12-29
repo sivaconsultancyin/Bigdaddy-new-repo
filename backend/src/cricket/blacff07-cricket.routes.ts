@@ -2,7 +2,6 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { UserRole } from '../../../shared/src/types';
-import { getBlacff07Config } from './blacff07-cricket-provider';
 import { fanOutCricketLiveScores, mergeProviderScorecardDetails, normalizeBlacff07LiveScore } from './blacff07-live-score-sync';
 import { getCricketLiveScoreSnapshot } from './cricket-live-score-cache';
 import { buildCachedFullScorecardResponse, buildCachedLiveScoreResponse } from './blacff07-scorecard-view';
@@ -149,16 +148,16 @@ blacff07CricketRouter.post('/webhook', async (req, res) => {
 // Provider ingestion is signed-webhook push-only. Scores and generated odds stay transient;
 // final result pushes may be used by the separate settlement workflow.
 blacff07CricketRouter.get('/status', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), (_req, res) => {
-  const config = getBlacff07Config();
+  const webhookConfigured = Boolean(String(process.env.CRICKET_BLACFF07_WEBHOOK_SECRET || '').trim());
   return res.json({
     provider: 'blacff07/cricket-api',
-    enabled: config.enabled,
-    configured: Boolean(config.baseUrl),
+    enabled: webhookConfigured,
+    configured: webhookConfigured,
     mode: 'SIGNED_WEBHOOK_PUSH_ONLY',
-    persistence: config.enabled ? 'TRANSIENT_MEMORY_OR_REDIS_CACHE' : 'DISABLED',
-    playerDisplay: config.enabled ? 'READ_ONLY' : 'DISABLED',
+    persistence: webhookConfigured ? 'TRANSIENT_MEMORY_OR_REDIS_CACHE' : 'DISABLED',
+    playerDisplay: webhookConfigured ? 'READ_ONLY' : 'DISABLED',
     productionBettingUse: 'PROVIDER_WIN_PROBABILITY_ONLY',
-    webhookConfigured: Boolean(String(process.env.CRICKET_BLACFF07_WEBHOOK_SECRET || '').trim()),
+    webhookConfigured,
     sourceNotice: 'Unofficial Cricbuzz-scraping project; confirm source permissions and terms before use.',
   });
 });
