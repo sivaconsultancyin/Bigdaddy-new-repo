@@ -400,19 +400,22 @@ export interface CricketLiveScoreFanoutSinks {
  */
 export function isStaleProviderScoreUpdate(incoming: Row, previous: Row | undefined): boolean {
   if (!previous) return false;
-  const incomingRaw = incoming?.raw_payload?.score;
-  const previousRaw = previous?.raw_payload?.score;
   const unwrapSource = (value: any): Row => {
     const data = value?.data ?? value;
     return data?.match && typeof data.match === 'object' ? data.match : data || {};
   };
-  const nextSource = unwrapSource(incomingRaw);
-  const oldSource = unwrapSource(previousRaw);
-  const readSequence = (source: Row): number => {
-    const value = source?.event_sequence ?? source?.sequence ?? source?.revision ?? source?.version;
-    const parsed = Number(value);
-    return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : Number.NaN;
+  const nextSource = unwrapSource(incoming?.raw_payload?.score);
+  const oldSource = unwrapSource(previous?.raw_payload?.score);
+  const readInteger = (...values: unknown[]): number => {
+    for (const value of values) {
+      if (value === null || value === undefined || value === '') continue;
+      const parsed = Number(value);
+      if (Number.isSafeInteger(parsed) && parsed >= 0) return parsed;
+    }
+    return Number.NaN;
   };
+  const readSequence = (source: Row): number =>
+    readInteger(source?.event_sequence, source?.sequence, source?.revision, source?.version);
   const nextSequence = readSequence(nextSource);
   const oldSequence = readSequence(oldSource);
   if (Number.isFinite(nextSequence) && Number.isFinite(oldSequence)) return nextSequence <= oldSequence;
@@ -427,27 +430,27 @@ export function isStaleProviderScoreUpdate(incoming: Row, previous: Row | undefi
   const oldTimestamp = readTimestamp(oldSource, previous?.sourceUpdatedAt);
   if (Number.isFinite(nextTimestamp) && Number.isFinite(oldTimestamp)) return nextTimestamp <= oldTimestamp;
 
-  const nextInnings = Number(incoming?.current_innings ?? incoming?.currentInnings);
-  const oldInnings = Number(previous?.currentInnings ?? previous?.current_innings);
-  if (Number.isInteger(nextInnings) && Number.isInteger(oldInnings) && nextInnings < oldInnings) return true;
-  if (Number.isInteger(nextInnings) && Number.isInteger(oldInnings) && nextInnings > oldInnings) return false;
-
-  const nextBalls = Number(incoming?.legal_balls ?? incoming?.legalBalls);
-  const oldBalls = Number(previous?.legalBalls ?? previous?.legal_balls);
-  if (Number.isInteger(nextBalls) && Number.isInteger(oldBalls) && nextBalls < oldBalls) return true;
-  if (Number.isInteger(nextBalls) && Number.isInteger(oldBalls) && nextBalls > oldBalls) return false;
-
-  const nextRuns = Number(incoming?.runs);
-  const oldRuns = Number(previous?.runs);
-  const nextWickets = Number(incoming?.wickets);
-  const oldWickets = Number(previous?.wickets);
-  if (Number.isInteger(nextRuns) && Number.isInteger(oldRuns) && nextRuns < oldRuns) return true;
-  if (Number.isInteger(nextWickets) && Number.isInteger(oldWickets) && nextWickets < oldWickets) return true;
-
   const oldStatus = String(previous?.status ?? '').toUpperCase();
   const nextStatus = String(incoming?.status ?? '').toUpperCase();
   if (['COMPLETED', 'CANCELLED', 'ABANDONED'].includes(oldStatus)
       && !['COMPLETED', 'CANCELLED', 'ABANDONED'].includes(nextStatus)) return true;
+
+  const nextInnings = readInteger(incoming?.current_innings, incoming?.currentInnings);
+  const oldInnings = readInteger(previous?.currentInnings, previous?.current_innings);
+  if (Number.isFinite(nextInnings) && Number.isFinite(oldInnings) && nextInnings < oldInnings) return true;
+  if (Number.isFinite(nextInnings) && Number.isFinite(oldInnings) && nextInnings > oldInnings) return false;
+
+  const nextBalls = readInteger(incoming?.legal_balls, incoming?.legalBalls);
+  const oldBalls = readInteger(previous?.legalBalls, previous?.legal_balls);
+  if (Number.isFinite(nextBalls) && Number.isFinite(oldBalls) && nextBalls < oldBalls) return true;
+  if (Number.isFinite(nextBalls) && Number.isFinite(oldBalls) && nextBalls > oldBalls) return false;
+
+  const nextRuns = readInteger(incoming?.runs);
+  const oldRuns = readInteger(previous?.runs);
+  const nextWickets = readInteger(incoming?.wickets);
+  const oldWickets = readInteger(previous?.wickets);
+  if (Number.isFinite(nextRuns) && Number.isFinite(oldRuns) && nextRuns < oldRuns) return true;
+  if (Number.isFinite(nextWickets) && Number.isFinite(oldWickets) && nextWickets < oldWickets) return true;
   return false;
 }
 
