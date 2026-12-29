@@ -345,3 +345,17 @@ test('startup snapshot skips full financial-history hydration and ledger reads a
     if (oldKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY; else process.env.SUPABASE_SERVICE_ROLE_KEY = oldKey;
   }
 });
+
+test('financial history prevents an empty-looking partial database from being treated as fresh genesis', () => {
+  const engine = new StorageEngine();
+  const snapshot = {
+    users: [], wallets: [], transactions: [], ledger: [], tokenRequests: [],
+    withdrawalRequests: [], referralCodes: [], games: [], auditLogs: [],
+    hasFinancialHistory: true,
+  };
+  assert.equal(
+    (engine as any).isRecoverableOwnerBootstrap(snapshot),
+    false,
+    'existing financial history must block automatic production genesis recovery',
+  );
+});
