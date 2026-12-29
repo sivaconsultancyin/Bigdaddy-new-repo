@@ -459,7 +459,7 @@ let cricketScoreFanoutQueue: Promise<void> = Promise.resolve();
 /** Scores are transient only: cache in memory/Redis and broadcast, never write score rows to Supabase. */
 export async function fanOutCricketLiveScores(
   rows: Row[], sinks: CricketLiveScoreFanoutSinks = { broadcast: broadcastCricketLiveScores },
-): Promise<{ uiClientsReached: number; playerMatchesUpdated: number; failures: string[] }> {
+): Promise<{ uiClientsReached: number; playerMatchesUpdated: number; failures: string[]; staleIgnored?: boolean }> {
   // Serialize the freshness check, cache mutation and broadcast within this
   // backend process so two concurrent webhook deliveries cannot pass the
   // same old snapshot and then broadcast out of order.
@@ -469,13 +469,14 @@ export async function fanOutCricketLiveScores(
   await previousQueue.catch(() => undefined);
   try {
     const previousSnapshots = await getCricketLiveScoreSnapshot().catch(() => []);
-    const acceptedRows = rows.filter((row) => {
+    const acceptedRows = rows.flatMap((row) => {
       const previous = previousSnapshots.find((item: any) =>
         String(item.matchId ?? item.external_match_id ?? '') === String(row.external_match_id));
-      return !isStaleProviderScoreUpdate(row, previous);
+      if (isStaleProviderScoreUpdate(row, previous)) return [];
+      return [mergeProviderScorecardDetails(row, previous)];
     });
     if (!acceptedRows.length) {
-      return { uiClientsReached: 0, playerMatchesUpdated: 0, failures: [] };
+      return { uiClientsReached: 0, playerMatchesUpdated: 0, failures: [], staleIgnored: rows.length > 0 };
     }
     try {
       await setCricketLiveScoreSnapshot(acceptedRows.map((row) => ({
