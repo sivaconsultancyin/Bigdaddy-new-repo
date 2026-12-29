@@ -2,7 +2,7 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { UserRole } from '../../../shared/src/types';
-import { fanOutCricketLiveScores, mergeProviderScorecardDetails, normalizeBlacff07LiveScore } from './blacff07-live-score-sync';
+import { fanOutCricketLiveScores, isStaleProviderScoreUpdate, mergeProviderScorecardDetails, normalizeBlacff07LiveScore } from './blacff07-live-score-sync';
 import { getCricketLiveScoreSnapshot } from './cricket-live-score-cache';
 import { buildCachedFullScorecardResponse, buildCachedLiveScoreResponse } from './blacff07-scorecard-view';
 import { getCricketFixtures, upsertCricketFixtures } from '../sports/sports-push-cache';
@@ -116,6 +116,15 @@ blacff07CricketRouter.post('/webhook', async (req, res) => {
     const previousSnapshots = await getCricketLiveScoreSnapshot().catch(() => []);
     const previous = previousSnapshots.find((item: any) =>
       String(item.matchId ?? item.external_match_id ?? '') === String(normalizedRow.external_match_id));
+    if (isStaleProviderScoreUpdate(normalizedRow, previous)) {
+      console.info('[cricket-webhook] stale provider score ignored', {
+        requestId, matchId: normalizedRow.external_match_id,
+      });
+      return res.status(202).json({
+        accepted: true, stale: true, ignored: true,
+        requestId, matchId: normalizedRow.external_match_id,
+      });
+    }
     const row = mergeProviderScorecardDetails(normalizedRow, previous);
     const result = await fanOutCricketLiveScores([row]);
     if (result.failures.length) {
