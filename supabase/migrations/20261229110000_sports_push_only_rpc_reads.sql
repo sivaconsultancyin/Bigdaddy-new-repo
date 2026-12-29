@@ -66,7 +66,7 @@ BEGIN
     last_score_at,max_order_stake,max_market_liability,created_by,updated_at
   ) VALUES (
     p_market_id,p_sport,p_event_id,p_market_type,p_selection_a,p_selection_b,
-    'SUSPENDED',false,COALESCE(p_event_status,'SCHEDULED'),p_last_score_at,
+    CASE WHEN p_enabled THEN 'IN_PLAY' ELSE 'SUSPENDED' END,p_enabled,COALESCE(p_event_status,'SCHEDULED'),p_last_score_at,
     10000000,50000000,p_actor_id,now()
   )
   ON CONFLICT (sport,event_id,market_type) DO UPDATE
