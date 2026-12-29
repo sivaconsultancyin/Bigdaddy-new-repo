@@ -22,12 +22,14 @@ test('API converts rupee inputs to integer paise and returns paise values as rup
 test('order book exposes opposite-side executable quotes and price-time order levels', () => {
   assert.ok(route.includes("exchangeRouter.get('/markets/:marketId/book'"));
   assert.ok(route.includes('bestBack: lay[0] || null, bestLay: back[0] || null'));
-  assert.ok(route.includes('supabaseRequestAll<any>('));
-  assert.ok(route.includes('offset=${offset}'));
-  assert.ok(route.includes('EXCHANGE_ORDER_BOOK_RESULT_LIMIT_EXCEEDED'));
+  assert.ok(route.includes("p_resource: 'book'"));
+  assert.ok(route.includes("p_resource: 'events'"));
+  assert.ok(route.includes("p_resource: 'order_history'"));
+  assert.ok(!route.includes("supabaseRequest<any[]>('GET'"));
+  assert.ok(route.includes('EXCHANGE_DATABASE_GET_DISABLED'));
   assert.ok(route.includes(".filter(x => x.side === 'LAY')\n        .sort((a,b) => Number(b.odds)-Number(a.odds))"));
-  assert.ok(route.includes('exchange_events?select=sequence,event_type,payload,created_at'));
-  assert.ok(route.includes('select=status&id=eq.'));
+  assert.ok(route.includes("p_resource: 'events'"));
+  assert.ok(route.includes("p_resource: 'order_history'"));
   assert.ok(!route.includes('select=status,outcome&id=eq.'));
   assert.ok(route.includes('payload:publicExchangePayload(event.payload)'));
 });
@@ -105,6 +107,8 @@ test('generated Bookmaker odds are returned by the backend and consumed by the p
 test('player market response is the transient local cache source of generated Match Odds', () => {
   assert.ok(playerUi.includes('cachedMatchOdds?.effectiveOdds||exchangeMarket?.effective_odds'));
   assert.ok(cricket.includes("source: 'transient_backend_cache'"));
-  assert.ok(cricket.includes('refreshCricketPushOdds'));
+  assert.ok(cricket.includes('processCricketProviderPush'));
   assert.ok(cricket.includes('getCricketLiveScoreSnapshot()'));
+  assert.ok(route.includes('EXCHANGE_DATABASE_GET_DISABLED'));
+  assert.ok(sportsMigration.includes('CREATE OR REPLACE FUNCTION public.exchange_read('));
 });
