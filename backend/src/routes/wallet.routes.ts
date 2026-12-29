@@ -147,7 +147,7 @@ walletRouter.get('/ledger', authenticateJWT, async (req: AuthenticatedRequest, r
       if (rawCursor.length > 512) return res.status(400).json({ error: 'INVALID_LEDGER_CURSOR' });
       try {
         const decoded = Buffer.from(rawCursor, 'base64url').toString('utf8');
-        const separator = decoded.indexOf('\\n');
+        const separator = decoded.indexOf('\n');
         const timestamp = decoded.slice(0, separator);
         const id = decoded.slice(separator + 1);
         if (
@@ -172,7 +172,7 @@ walletRouter.get('/ledger', authenticateJWT, async (req: AuthenticatedRequest, r
     const entries = await db.getLedgerEntriesAsync(walletId, limit, cursor);
     const lastEntry = entries[entries.length - 1];
     const nextCursor = entries.length === limit && lastEntry
-      ? Buffer.from(`${lastEntry.timestamp}\\n${lastEntry.id}`, 'utf8').toString('base64url')
+      ? Buffer.from(`${lastEntry.timestamp}\n${lastEntry.id}`, 'utf8').toString('base64url')
       : null;
     return res.json({ entries, nextCursor });
   } catch (err) {
