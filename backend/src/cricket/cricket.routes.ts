@@ -11,16 +11,14 @@ import { effectivePlayerCricketStatus, isCompletedByProviderInnings, resolveCric
 import { requestBlacff07 } from './blacff07-cricket-provider';
 import { fanOutCricketLiveScores, mergeProviderScorecardDetails, normalizeBlacff07LiveScore } from './blacff07-live-score-sync';
 import { getCricketLiveScoreSnapshot } from './cricket-live-score-cache';
-import { hasProviderLiveScoreEvidence, isScheduledFixtureDueForProviderPoll, isScheduledFixtureVisibleDuringStartGrace, scheduledFixtureStartAt } from './scheduled-match-poller';
+import { hasProviderLiveScoreEvidence, isScheduledFixtureDueForProviderPoll, scheduledFixtureStartAt } from './scheduled-match-poller';
 import { broadcastExchangeEvent } from '../services/realtime-ws.service';
-import { hasCricketMarketActivity } from './provider-match-reconciliation';
 import { getProviderMarketOdds, listProviderMarketOdds, setProviderMarketOdds } from './provider-market-odds-cache';
 import { cricketFormatOversLimit, normalizeCricketFeedFormat } from './cricket-format';
 import { executeProviderWinnerMarketSettlements, resolveProviderMatchSettlement } from './provider-match-settlement';
 import { resolveSettlementActorId } from './settlement-actor';
 import { OpenBetMatchCursor } from './open-bet-match-cursor';
 import { ScoreDrivenOddsRefreshGate } from './score-driven-odds-refresh-gate';
-import { getProviderOrderBookQuotes } from './provider-order-book-cache';
 import { retryCachedProviderFinalResult } from './provider-final-result-cache';
 import { buildProviderLiveMatchLookupPath, buildProviderLiveMatchMetadataRows } from './provider-live-match-publication';
 import { getCricketFixture, getCricketFixtures, upsertCricketFixtures } from '../sports/sports-push-cache';
