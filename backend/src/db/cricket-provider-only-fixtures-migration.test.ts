@@ -34,7 +34,7 @@ test('provider match ID is reused as BigDaddy match ID for every API-fed match',
   assert.ok(migration.includes('ADD COLUMN IF NOT EXISTS external_match_id TEXT'));
   assert.ok(migration.includes('cricket_matches_provider_external_id_uidx'));
   assert.ok(routes.includes("const id = fixtureKey.slice('blacff07-'.length)"));
-  assert.ok(routes.includes("id, source_name:'blacff07/cricket-api', external_match_id:id"));
+  assert.ok(routes.includes("id, source_name: 'blacff07/cricket-api', external_match_id: id"));
   assert.ok(routes.includes("const id = String(row.id)"));
   assert.ok(routes.includes("matchId: id"));
   assert.ok(!routes.includes('feed-' + 'blacff07-'));
