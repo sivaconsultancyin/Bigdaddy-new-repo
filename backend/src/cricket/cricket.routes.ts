@@ -141,6 +141,7 @@ async function autoSettleProviderMatch(row: any): Promise<boolean> {
 
   const canonicalStatus = resolution.kind === 'VOID'
     && ['ABANDONED', 'NO_RESULT'].includes(resolution.reason) ? 'ABANDONED' : 'COMPLETED';
+  const encodedId = encodeURIComponent(matchId);
   if (!match.result_confirmed_at) {
     await supabaseRequest<any>('PATCH', `cricket_matches?id=eq.${encodedId}&result_confirmed_at=is.null`, {
       status: canonicalStatus,
