@@ -75,7 +75,7 @@ export class StorageEngine {
     }
 
     const transportLabel = postgresStore.isHttpsMode() ? 'Supabase HTTPS' : 'Supabase PostgreSQL';
-    const snapshot = await postgresStore.loadSnapshot();
+    const snapshot = await postgresStore.loadSnapshot({ includeFinancialHistory: false });
     const hasStoredData = snapshot
       ? Object.values(snapshot).some((rows) => rows.length > 0)
       : false;
@@ -144,7 +144,8 @@ export class StorageEngine {
       snapshot.tokenRequests.length === 0 &&
       snapshot.withdrawalRequests.length === 0 &&
       snapshot.referralCodes.length === 0 &&
-      snapshot.auditLogs.length === 0
+      snapshot.auditLogs.length === 0 &&
+      snapshot.hasFinancialHistory !== true
     );
   }
 
@@ -874,7 +875,7 @@ export class StorageEngine {
         if (game) game.poolBalance = wallet.balance;
       }
     }
-    if (committed.transaction.type === TransactionType.BET_WIN_PAYOUT) {
+    if (committed.transaction.type === TransactionType.BET_WIN_PAYOUT && !postgresStore.isConfigured()) {
       this.refreshLeaderboardRankSnapshots(false);
     }
     return committed.transaction;
@@ -1750,6 +1751,14 @@ export class StorageEngine {
         .reverse();
     }
     return this.ledger.slice(-limit).reverse();
+  }
+
+  public async getLedgerEntriesAsync(walletId?: string, limit = 100): Promise<LedgerEntry[]> {
+    if (postgresStore.isConfigured()) {
+      if (!postgresStore.isReady()) throw new Error('LEDGER_DATABASE_NOT_READY');
+      return postgresStore.fetchLedgerEntries(walletId, limit);
+    }
+    return this.getLedgerEntries(walletId, limit);
   }
 
   // --- GLOBAL PLAYER LEADERBOARD (TOP WINNINGS + RANK CHANGE TRACKING) ---
