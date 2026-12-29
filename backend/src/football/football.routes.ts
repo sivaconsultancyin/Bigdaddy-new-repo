@@ -134,14 +134,14 @@ footballRouter.post('/matches',authenticateJWT,requireRole(UserRole.OWNER,UserRo
   try{const id=randomUUID();const rows=await supabase<any[]>('POST','football_matches?select=*',{
     id,team_a:teamA,team_b:teamB,match_date:matchDate,start_time:startTime,duration_minutes:duration,status:'UPCOMING',
     team_a_score:0,team_b_score:0,created_by:uuidOrNull(req.user!.id),updated_by:uuidOrNull(req.user!.id)},'return=representation');
-    if (rows?.[0]) setFootballMatch(String(rows[0].id), rows[0]);
+    if (rows?.[0]) { setFootballMatch(String(rows[0].id), rows[0]); broadcastFootballMatches(getFootballMatches()); }
     return res.status(201).json({match:publicMatch(rows[0])});}
   catch(error:any){return res.status(400).json({error:error.message||'FOOTBALL_MATCH_CREATE_FAILED'});}
 });
 footballRouter.patch('/matches/:matchId/goal',authenticateJWT,requireRole(UserRole.OWNER,UserRole.FOOTBALL_ADMIN),async(req:AuthenticatedRequest,res)=>{
   const side=String(req.body?.team||'').toUpperCase();if(!['A','B'].includes(side))return res.status(400).json({error:'INVALID_GOAL_TEAM'});
   try{const rows=await supabase<any[]>('POST','rpc/football_record_goal',{p_match_id:String(req.params.matchId),p_team:side,p_actor_id:uuidOrNull(req.user!.id)});
-    if(!rows?.[0])return res.status(404).json({error:'FOOTBALL_MATCH_NOT_FOUND'});setFootballMatch(String(rows[0].id),rows[0]);return res.json({match:publicMatch(rows[0])});}
+    if(!rows?.[0])return res.status(404).json({error:'FOOTBALL_MATCH_NOT_FOUND'});setFootballMatch(String(rows[0].id),rows[0]);broadcastFootballMatches(getFootballMatches());return res.json({match:publicMatch(rows[0])});}
   catch(error:any){return res.status(400).json({error:error.message||'FOOTBALL_GOAL_UPDATE_FAILED'});}
 });
 footballRouter.patch('/matches/:matchId/status',authenticateJWT,requireRole(UserRole.OWNER,UserRole.FOOTBALL_ADMIN),async(req:AuthenticatedRequest,res)=>{
@@ -149,6 +149,6 @@ footballRouter.patch('/matches/:matchId/status',authenticateJWT,requireRole(User
   if(!['LIVE','COMPLETED','UPCOMING'].includes(status))return res.status(400).json({error:'INVALID_FOOTBALL_STATUS'});
   try{const id=encodeURIComponent(String(req.params.matchId));
     const rows=await supabase<any[]>('PATCH',`football_matches?id=eq.${id}&select=*`,{status,updated_by:uuidOrNull(req.user!.id),updated_at:new Date().toISOString()},'return=representation');
-    if(!rows?.[0])return res.status(404).json({error:'FOOTBALL_MATCH_NOT_FOUND'});return res.json({match:publicMatch(rows[0])});}
+    if(!rows?.[0])return res.status(404).json({error:'FOOTBALL_MATCH_NOT_FOUND'});setFootballMatch(String(rows[0].id),rows[0]);broadcastFootballMatches(getFootballMatches());return res.json({match:publicMatch(rows[0])});}
   catch(error:any){return res.status(400).json({error:error.message||'FOOTBALL_STATUS_UPDATE_FAILED'});}
 });
