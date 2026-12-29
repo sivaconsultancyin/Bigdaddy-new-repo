@@ -189,6 +189,7 @@ AS $$
 DECLARE
   v_result jsonb;
   v_market public.exchange_markets%ROWTYPE;
+  v_market_status text;
 BEGIN
   CASE p_resource
     WHEN 'markets' THEN
@@ -229,9 +230,9 @@ BEGIN
         ) e;
       RETURN v_result;
     WHEN 'order_history' THEN
-      SELECT status INTO v_market.status FROM public.exchange_markets WHERE id=p_market_id LIMIT 1;
+      SELECT status INTO v_market_status FROM public.exchange_markets WHERE id=p_market_id LIMIT 1;
       SELECT jsonb_build_object(
-        'marketStatus',COALESCE(v_market.status,''),
+        'marketStatus',COALESCE(v_market_status,''),
         'orders',COALESCE((SELECT jsonb_agg(to_jsonb(o) ORDER BY o.created_at DESC)
           FROM (SELECT id,market_id,selection,side,odds,stake,matched_stake,remaining_stake,remaining_reserve,
                        status,liquidity_source,sequence,created_at,updated_at
@@ -242,9 +243,12 @@ BEGIN
             'back_order_id',x.back_order_id,'lay_order_id',x.lay_order_id,
             'back_user_id',x.back_user_id,'lay_user_id',x.lay_user_id,
             'odds',x.odds,'stake',x.stake,'lay_liability',x.lay_liability
-          )) FROM public.exchange_matches x
-          WHERE x.market_id=p_market_id AND (x.back_user_id=p_user_id OR x.lay_user_id=p_user_id)
-          LIMIT 2000),'[]'::jsonb)
+          )) FROM (
+            SELECT back_order_id,lay_order_id,back_user_id,lay_user_id,odds,stake,lay_liability
+              FROM public.exchange_matches
+             WHERE market_id=p_market_id AND (back_user_id=p_user_id OR lay_user_id=p_user_id)
+             ORDER BY sequence DESC LIMIT 2000
+          ) x),'[]'::jsonb)
       ) INTO v_result;
       RETURN v_result;
     WHEN 'providers' THEN
