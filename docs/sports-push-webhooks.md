@@ -14,7 +14,9 @@ The backend is a webhook receiver. It does not poll either sports provider and d
 - HMAC: SHA-256 using the configured secret.
 - Maximum accepted clock skew: 5 minutes.
 
-Supported event payloads:
+Supported event payloads use the same base64 `payload` envelope emitted by the Cricket API outbox. A fixture event has `event_type: "fixture"`, a `fixture` object, and an empty `score` object; live-score and scorecard events use `event_type: "live_score"` or `"scorecard"` with the same `fixture` plus a populated `score` object.
+
+A batch fixture snapshot is also accepted:
 
 ```json
 {
