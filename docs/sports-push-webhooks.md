@@ -5,7 +5,9 @@ The backend is a webhook receiver. It does not poll either sports provider and d
 ## Cricket
 
 - Receiver: `POST /api/cricket/providers/blacff07/webhook`
-- Secret: `CRICKET_BLACFF07_WEBHOOK_SECRET`
+- BigDaddy receiver secret: `CRICKET_BLACFF07_WEBHOOK_SECRET`
+- Cricket API sender must use the same secret as `BIGDADDY_WEBHOOK_SECRET`, with `BIGDADDY_WEBHOOK_ENABLED=1` and `BIGDADDY_WEBHOOK_URL` set to the receiver URL.
+- The sender's outbox emits `fixture`, `live_score`, and `scorecard` events; fixture events carry an empty `score` object and are handled as fixture-only updates.
 - Headers:
   - `x-cricket-timestamp`: Unix seconds
   - `x-cricket-signature`: `sha256=<hex HMAC>`
