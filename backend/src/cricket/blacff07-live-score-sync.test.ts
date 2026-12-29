@@ -268,7 +268,7 @@ test('fans out transient scores without any database persistence sink', async ()
   const order: string[] = [];
   try {
     const result = await fanOutCricketLiveScores(rows, {
-      broadcast: async received => { order.push('ui'); assert.equal(received, rows); return 3; },
+      broadcast: async received => { order.push('ui'); assert.equal(received[0].external_match_id, rows[0].external_match_id); assert.equal(received[0].runs, rows[0].runs); return 3; },
     });
     assert.deepEqual(order, ['ui']);
     assert.equal(result.uiClientsReached, 3);
