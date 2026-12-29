@@ -34,6 +34,7 @@ function getCredentials() {
 }
 
 async function supabaseRequest<T>(method: 'GET'|'POST'|'PATCH', path: string, body?: unknown, prefer?: string): Promise<T> {
+  if (method === 'GET') throw new Error('CRICKET_DATABASE_GET_DISABLED');
   const credentials = getCredentials();
   const response = await fetch(`${credentials.url}/rest/v1/${path}`, {
     method,
