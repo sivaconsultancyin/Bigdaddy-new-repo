@@ -8,6 +8,7 @@ import { getCricketLiveScoreSnapshot } from './cricket-live-score-cache';
 import { buildCachedFullScorecardResponse, buildCachedLiveScoreResponse } from './blacff07-scorecard-view';
 import { getCricketFixtures, upsertCricketFixtures } from '../sports/sports-push-cache';
 import { broadcastCricketFixtures } from '../services/realtime-ws.service';
+import { refreshCricketPushOdds } from './cricket.routes';
 
 export const blacff07CricketRouter = Router();
 
@@ -124,6 +125,14 @@ blacff07CricketRouter.post('/webhook', async (req, res) => {
       uiClientsReached: result.uiClientsReached,
       playerMatchesUpdated: result.playerMatchesUpdated,
     });
+    try {
+      await refreshCricketPushOdds(String(row.external_match_id));
+    } catch (error) {
+      console.warn('[cricket-webhook] automatic odds refresh skipped', {
+        requestId, matchId: row.external_match_id,
+        reason: error instanceof Error ? error.message : String(error),
+      });
+    }
     return res.status(202).json({
       accepted: true,
       requestId,
