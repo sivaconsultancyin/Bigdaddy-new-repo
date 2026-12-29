@@ -5,6 +5,8 @@ import { test } from 'node:test';
 
 const cricket = await readFile(resolve(process.cwd(), 'backend/src/cricket/cricket.routes.ts'), 'utf8');
 const cricketProvider = await readFile(resolve(process.cwd(), 'backend/src/cricket/blacff07-cricket-provider.ts'), 'utf8');
+const cricketFixtureSync = await readFile(resolve(process.cwd(), 'backend/src/cricket/blacff07-fixture-sync.ts'), 'utf8');
+const cricketScoreSync = await readFile(resolve(process.cwd(), 'backend/src/cricket/blacff07-live-score-sync.ts'), 'utf8');
 const cricketWebhook = await readFile(resolve(process.cwd(), 'backend/src/cricket/blacff07-cricket.routes.ts'), 'utf8');
 const football = await readFile(resolve(process.cwd(), 'backend/src/football/football.routes.ts'), 'utf8');
 const exchange = await readFile(resolve(process.cwd(), 'backend/src/exchange/exchange.routes.ts'), 'utf8');
@@ -17,6 +19,8 @@ test('Cricket backend has no provider pull call sites or database REST GET calls
   assert.ok(cricketProvider.includes("throw new Error('CRICKET_PROVIDER_PULL_DISABLED')"));
   assert.ok(cricketWebhook.includes("blacff07CricketRouter.post('/webhook'"));
   assert.ok(cricketWebhook.includes('processCricketProviderPush'));
+  assert.doesNotMatch(cricketFixtureSync, /fetch\\(|requestBlacff07|parseSupabaseHttpsConfig/);
+  assert.doesNotMatch(cricketScoreSync, /fetch\\(|requestBlacff07|syncBlacff07LiveScores/);
 });
 
 test('Football backend accepts signed provider pushes and performs no database REST GET calls', () => {
