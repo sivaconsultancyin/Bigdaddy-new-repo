@@ -77,7 +77,11 @@ export class StorageEngine {
     const transportLabel = postgresStore.isHttpsMode() ? 'Supabase HTTPS' : 'Supabase PostgreSQL';
     const snapshot = await postgresStore.loadSnapshot({ includeFinancialHistory: false });
     const hasStoredData = snapshot
-      ? Object.values(snapshot).some((rows) => rows.length > 0)
+      ? Object.entries(snapshot).some(([key, value]) =>
+          key === 'hasFinancialHistory'
+            ? value === true
+            : Array.isArray(value) && value.length > 0
+        )
       : false;
 
     if (snapshot && hasStoredData) {
