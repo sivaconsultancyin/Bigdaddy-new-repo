@@ -1,9 +1,11 @@
 import { Router } from 'express';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { parseSupabaseHttpsConfig } from '../db/supabase-https';
 import { UserRole } from '../../../shared/src/types';
 import { backendWalletService } from '../services/wallet.service';
+import { broadcastFootballMatches } from '../services/realtime-ws.service';
+import { getFootballMatch, getFootballMatches, getFootballMarket, setFootballMatch, setFootballMarket, upsertFootballMatches } from '../sports/sports-push-cache';
 
 export const footballRouter = Router();
 
@@ -30,28 +32,56 @@ function uuidOrNull(value:unknown):string|null{
 function publicMatch(row:any){return{id:row.id,teamA:row.team_a,teamB:row.team_b,matchDate:row.match_date,startTime:row.start_time,
   durationMinutes:row.duration_minutes,status:row.status,teamAScore:row.team_a_score,teamBScore:row.team_b_score,
   result:row.result,updatedAt:row.updated_at};}
-async function promoteDueMatches(){try{await supabase<any>('POST','rpc/football_start_due_matches',{});}catch{/* retry on next poll */}}
-const kickoffTimer=setInterval(()=>{void promoteDueMatches();},30_000);
-if(typeof kickoffTimer.unref==='function')kickoffTimer.unref();
+// Provider-to-backend football feed. All match snapshots remain in transient memory.
+const MAX_WEBHOOK_CLOCK_SKEW_SECONDS = 300;
+footballRouter.post('/webhook', async (req, res) => {
+  const secret = String(process.env.FOOTBALL_PROVIDER_WEBHOOK_SECRET || '').trim();
+  if (!secret) return res.status(503).json({ error: 'FOOTBALL_WEBHOOK_NOT_CONFIGURED' });
+  const timestamp = String(req.get('x-football-timestamp') || '');
+  const signature = String(req.get('x-football-signature') || '');
+  const encoded = (req.body as { payload?: unknown } | null)?.payload;
+  if (!/^\\d{10}$/.test(timestamp) || !/^sha256=[a-f0-9]{64}$/i.test(signature) ||
+      typeof encoded !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+    return res.status(401).json({ error: 'FOOTBALL_WEBHOOK_SIGNATURE_INVALID' });
+  }
+  const seconds = Number(timestamp);
+  if (!Number.isSafeInteger(seconds) || Math.abs(Math.floor(Date.now() / 1000) - seconds) > MAX_WEBHOOK_CLOCK_SKEW_SECONDS) {
+    return res.status(401).json({ error: 'FOOTBALL_WEBHOOK_TIMESTAMP_EXPIRED' });
+  }
+  const expected = createHmac('sha256', secret).update(timestamp + '.' + encoded, 'ascii').digest();
+  const supplied = Buffer.from(signature.slice('sha256='.length), 'hex');
+  if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+    return res.status(401).json({ error: 'FOOTBALL_WEBHOOK_SIGNATURE_INVALID' });
+  }
+  const decoded = Buffer.from(encoded, 'base64');
+  if (decoded.toString('base64') !== encoded) return res.status(400).json({ error: 'FOOTBALL_WEBHOOK_PAYLOAD_INVALID' });
+  let payload: any;
+  try { payload = JSON.parse(decoded.toString('utf8')); } catch {
+    return res.status(400).json({ error: 'FOOTBALL_WEBHOOK_PAYLOAD_INVALID' });
+  }
+  const matches = Array.isArray(payload?.matches) ? payload.matches
+    : payload?.match && typeof payload.match === 'object' ? [payload.match]
+    : payload && typeof payload === 'object' && payload.id ? [payload] : [];
+  if (!matches.length) return res.status(400).json({ error: 'FOOTBALL_WEBHOOK_PAYLOAD_INVALID' });
+  const accepted = upsertFootballMatches(matches);
+  if (!accepted) return res.status(422).json({ error: 'FOOTBALL_WEBHOOK_MATCHES_INVALID' });
+  const snapshot = getFootballMatches();
+  const delivered = broadcastFootballMatches(snapshot);
+  return res.status(202).json({ accepted: true, matchesAccepted: accepted, uiClientsReached: delivered });
+});
 
-footballRouter.get('/matches',async(_req,res)=>{
-  try{const rows=await supabase<any[]>('GET','football_matches?select=*&order=match_date.asc,start_time.asc&limit=200');
-    return res.json({matches:(rows||[]).map(publicMatch)});}
-  catch(error:any){return res.status(503).json({error:error.message||'FOOTBALL_MATCHES_UNAVAILABLE'});}
+footballRouter.get('/matches',(_req,res)=>{
+  return res.json({ matches: getFootballMatches().map(publicMatch), source: 'provider_push_cache' });
 });
-footballRouter.get('/matches/:matchId',async(req,res)=>{
-  try{const rows=await supabase<any[]>('GET',`football_matches?select=*&id=eq.${encodeURIComponent(String(req.params.matchId))}&limit=1`);
-    if(!rows?.[0])return res.status(404).json({error:'FOOTBALL_MATCH_NOT_FOUND'});return res.json({match:publicMatch(rows[0])});}
-  catch(error:any){return res.status(503).json({error:error.message||'FOOTBALL_MATCH_UNAVAILABLE'});}
+footballRouter.get('/matches/:matchId',(req,res)=>{
+  const match = getFootballMatch(String(req.params.matchId));
+  if (!match) return res.status(404).json({ error: 'FOOTBALL_MATCH_NOT_FOUND' });
+  return res.json({ match: publicMatch(match) });
 });
-footballRouter.get('/matches/:matchId/market',authenticateJWT,async(req,res)=>{
-  try{const id=encodeURIComponent(String(req.params.matchId));
-    const [matches,markets]=await Promise.all([
-      supabase<any[]>('GET',`football_matches?select=*&id=eq.${id}&limit=1`),
-      supabase<any[]>('GET',`football_betting_markets?select=*&match_id=eq.${id}&limit=1`)]);
-    if(!matches?.[0])return res.status(404).json({error:'FOOTBALL_MATCH_NOT_FOUND'});
-    return res.json({match:publicMatch(matches[0]),market:markets?.[0]||null});
-  }catch(error:any){return res.status(503).json({error:error.message||'FOOTBALL_MARKET_UNAVAILABLE'});}
+footballRouter.get('/matches/:matchId/market',authenticateJWT,(req,res)=>{
+  const match = getFootballMatch(String(req.params.matchId));
+  if (!match) return res.status(404).json({ error: 'FOOTBALL_MATCH_NOT_FOUND' });
+  return res.json({ match: publicMatch(match), market: getFootballMarket(String(req.params.matchId)) });
 });
 footballRouter.patch('/matches/:matchId/market',authenticateJWT,requireRole(UserRole.OWNER,UserRole.FOOTBALL_ADMIN),async(req:AuthenticatedRequest,res)=>{
   const n=(key:string)=>Number(req.body?.[key]);
