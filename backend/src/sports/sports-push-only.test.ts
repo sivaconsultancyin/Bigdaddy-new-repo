@@ -19,8 +19,8 @@ test('Cricket backend has no provider pull call sites or database REST GET calls
   assert.ok(cricketProvider.includes("throw new Error('CRICKET_PROVIDER_PULL_DISABLED')"));
   assert.ok(cricketWebhook.includes("blacff07CricketRouter.post('/webhook'"));
   assert.ok(cricketWebhook.includes('processCricketProviderPush'));
-  assert.doesNotMatch(cricketFixtureSync, /fetch\\(|requestBlacff07|parseSupabaseHttpsConfig/);
-  assert.doesNotMatch(cricketScoreSync, /fetch\\(|requestBlacff07|syncBlacff07LiveScores/);
+  assert.doesNotMatch(cricketFixtureSync, /fetch\(|requestBlacff07|parseSupabaseHttpsConfig/);
+  assert.doesNotMatch(cricketScoreSync, /fetch\(|requestBlacff07|syncBlacff07LiveScores/);
 });
 
 test('Football backend accepts signed provider pushes and performs no database REST GET calls', () => {
