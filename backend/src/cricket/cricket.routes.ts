@@ -16,6 +16,7 @@ import { cricketFormatOversLimit, normalizeCricketFeedFormat } from './cricket-f
 import { executeProviderWinnerMarketSettlements, resolveProviderMatchSettlement } from './provider-match-settlement';
 import { resolveSettlementActorId } from './settlement-actor';
 import { ScoreDrivenOddsRefreshGate } from './score-driven-odds-refresh-gate';
+import { ExchangeScoreHeartbeatGate } from './exchange-score-heartbeat-gate';
 import { getCricketFixture, getCricketFixtures, upsertCricketFixtures } from '../sports/sports-push-cache';
 
 export const cricketRouter = Router();
@@ -322,6 +323,10 @@ async function getProviderOddsMetadata(matchId: string): Promise<ProviderOddsMet
 
 // Keep the exchange's 20-second stale-score guard fresh while avoiding per-ball repricing churn.
 const scoreDrivenOddsRefreshGate = new ScoreDrivenOddsRefreshGate(10_000);
+// The exchange rejects orders when its persisted score timestamp is older than
+// 20 seconds. Keep a 15-second heartbeat while avoiding one metadata write per
+// provider score push (normally every 3 seconds).
+const exchangeScoreHeartbeatGate = new ExchangeScoreHeartbeatGate(15_000);
 
 async function refreshScoreDrivenMarketOdds(match:any):Promise<boolean> {
   if(!match)return false;
@@ -416,29 +421,32 @@ async function refreshScoreDrivenMarketOdds(match:any):Promise<boolean> {
     });
     updated=true;
   }
-  try{
-    const exchangeMarket=await supabaseRequest<any>('POST','rpc/exchange_upsert_sport_market',{
-      p_market_id:randomUUID(),p_sport:'CRICKET',p_event_id:String(match.id),p_market_type:'MATCH_ODDS',
-      p_selection_a:'A',p_selection_b:'B',p_event_status:'LIVE',p_enabled:true,
-      p_last_score_at:updatedAt,p_actor_id:null
-    });
-    const exchangeId=exchangeMarket?.id ? String(exchangeMarket.id) : null;
-    if(exchangeId){
-      oddsMetadata.exchangeId=exchangeId;
-      oddsMetadata.exchangeEnabled=exchangeMarket?.enabled===true;
-      oddsMetadata.exchangeStatus=String(exchangeMarket?.status||'SUSPENDED').toUpperCase();
-      const matchOdds=getProviderMarketOdds(String(match.id),'MATCH_ODDS');
-      broadcastExchangeEvent(exchangeId,{
-        type:'exchange:update',event:'FAIR_ODDS_UPDATED',sequence:null,
-        fairOdds:matchOdds?{probabilityA:matchOdds.probabilityA,
-          fairOddsA:matchOdds.effectiveOdds.backA,fairOddsB:matchOdds.effectiveOdds.backB,
-          source:matchOdds.source}:null,
-        serverTime:Date.now()
+  if(exchangeScoreHeartbeatGate.shouldRefresh(String(match.id),Date.now())){
+    try{
+      const exchangeMarket=await supabaseRequest<any>('POST','rpc/exchange_upsert_sport_market',{
+        p_market_id:randomUUID(),p_sport:'CRICKET',p_event_id:String(match.id),p_market_type:'MATCH_ODDS',
+        p_selection_a:'A',p_selection_b:'B',p_event_status:'LIVE',p_enabled:true,
+        p_last_score_at:updatedAt,p_actor_id:null
       });
+      const exchangeId=exchangeMarket?.id ? String(exchangeMarket.id) : null;
+      if(exchangeId){
+        oddsMetadata.exchangeId=exchangeId;
+        oddsMetadata.exchangeEnabled=exchangeMarket?.enabled===true;
+        oddsMetadata.exchangeStatus=String(exchangeMarket?.status||'SUSPENDED').toUpperCase();
+        const matchOdds=getProviderMarketOdds(String(match.id),'MATCH_ODDS');
+        broadcastExchangeEvent(exchangeId,{
+          type:'exchange:update',event:'FAIR_ODDS_UPDATED',sequence:null,
+          fairOdds:matchOdds?{probabilityA:matchOdds.probabilityA,
+            fairOddsA:matchOdds.effectiveOdds.backA,fairOddsB:matchOdds.effectiveOdds.backB,
+            source:matchOdds.source}:null,
+          serverTime:Date.now()
+        });
+      }
+    }catch(error:any){
+      exchangeScoreHeartbeatGate.clear(String(match.id));
+      console.error('[cricket-odds] backend pricing generated but exchange market metadata update failed; retrying next provider tick:',error?.message||String(error));
+      throw error;
     }
-  }catch(error:any){
-    console.error('[cricket-odds] backend pricing generated but exchange market metadata update failed; retrying next provider tick:',error?.message||String(error));
-    throw error;
   }
   console.info('[cricket-odds] backend odds cache refreshed', {
     matchId:String(match.id),probabilityA:rawProbabilityA,source:pricingSource,marketTypes:['MATCH_ODDS','BOOKMAKER'],
