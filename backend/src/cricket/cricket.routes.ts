@@ -440,6 +440,8 @@ async function refreshScoreDrivenMarketOdds(match:any):Promise<boolean> {
     const exchangeId=exchangeMarket?.id ? String(exchangeMarket.id) : null;
     if(exchangeId){
       oddsMetadata.exchangeId=exchangeId;
+      oddsMetadata.exchangeEnabled=exchangeMarket?.enabled===true;
+      oddsMetadata.exchangeStatus=String(exchangeMarket?.status||'SUSPENDED').toUpperCase();
       const matchOdds=getProviderMarketOdds(String(match.id),'MATCH_ODDS');
       broadcastExchangeEvent(exchangeId,{
         type:'exchange:update',event:'FAIR_ODDS_UPDATED',sequence:null,
@@ -458,6 +460,13 @@ async function refreshScoreDrivenMarketOdds(match:any):Promise<boolean> {
     updatedAt
   });
   return updated;
+}
+
+/** Reprice a single match immediately after its signed provider score push. */
+export async function refreshCricketPushOdds(matchId: string): Promise<boolean> {
+  const match = getCricketFixture(matchId);
+  if (!match) return false;
+  return refreshScoreDrivenMarketOdds(match);
 }
 
 // Cricket Admin identities authenticate through the standard username/password login.
