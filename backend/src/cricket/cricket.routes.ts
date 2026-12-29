@@ -445,11 +445,33 @@ async function refreshScoreDrivenMarketOdds(match:any):Promise<boolean> {
   return updated;
 }
 
-/** Reprice a single match immediately after its signed provider score push. */
-export async function refreshCricketPushOdds(matchId: string): Promise<boolean> {
+/** Process a signed provider push without polling either the provider or Supabase. */
+export async function processCricketProviderPush(matchId: string): Promise<boolean> {
   const match = getCricketFixture(matchId);
   if (!match) return false;
-  return refreshScoreDrivenMarketOdds(match);
+  const scores = await getCricketLiveScoreSnapshot();
+  const score: any = scores.find((row: any) => String(row.matchId || row.external_match_id || '') === String(matchId));
+  if (!score) return false;
+  const status = String(score.status || '').toUpperCase();
+  if (['COMPLETED', 'CANCELLED', 'ABANDONED', 'NO_RESULT'].includes(status)) {
+    return autoSettleProviderMatch({
+      ...score,
+      external_match_id: String(matchId),
+      team_a: match.team_a || score.teamA,
+      team_b: match.team_b || score.teamB,
+      innings_scores: score.inningsScores || score.innings_scores || [],
+      score_text: score.scoreText || score.score_text || null,
+      last_synced_at: score.updatedAt || null,
+    });
+  }
+  if (['LIVE', 'INNINGS_BREAK'].includes(status)) {
+    return refreshScoreDrivenMarketOdds({
+      ...match, id: String(matchId), team_a: match.team_a || score.teamA,
+      team_b: match.team_b || score.teamB, format: match.format || score.matchFormat,
+      tournament: match.tournament || score.tournament,
+    });
+  }
+  return false;
 }
 
 // Cricket Admin identities authenticate through the standard username/password login.
@@ -549,16 +571,6 @@ cricketRouter.post('/matches/from-feed', authenticateJWT, requireRole(UserRole.O
   }
 });
 
-/**
- * Poll upcoming fixtures directly by Provider match ID near scheduled start.
- * Countdown never changes status: only Provider status or real score progress does.
- */
-/**
- * Poll final results for active provider LIVE matches and matches that still have
- * OPEN player bets. Fresh live snapshots from the main 3-second poller are reused;
- * the fallback score request runs only after the live snapshot becomes stale.
- * Provider score payloads remain transient and are never persisted as live scores.
- */
 const openBetProviderMatchCursor = new OpenBetMatchCursor(1000);
 // Keep an explicit final provider result in memory so a completed match is not
 // fetched from the upstream API every minute while score-line markets remain open.
