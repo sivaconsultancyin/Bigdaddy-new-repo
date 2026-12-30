@@ -35,6 +35,7 @@ export class AndarBaharEngine {
   private listeners: Set<AndarBaharEventListener> = new Set();
   private timer: NodeJS.Timeout | null = null;
   private initialized = false;
+  private roundReady = false;
   private readonly durableWorker = new DurableGameWorker('game-andar-bahar', () => this.initializeDurableRound(), () => {
     if (this.timer) clearTimeout(this.timer);
     if (this.dealTimer) clearTimeout(this.dealTimer);
@@ -170,11 +171,11 @@ export class AndarBaharEngine {
 
   private async initializeDurableRound():Promise<void> {
     const latest=await postgresStore.fetchLatestGameRound('game-andar-bahar');
-    if(!latest){this.startBettingPhase();return;}
+    if(!latest){await this.startBettingPhase();return;}
     this.roundCount=latest.roundNumber;
     const state=latest.state as any;
     const restoredRound=state?.round as AndarBaharRound | undefined;
-    if(!restoredRound){this.startBettingPhase();return;}
+    if(!restoredRound){await this.startBettingPhase();return;}
     this.currentRound=restoredRound;
     this.remainingDeck=Array.isArray(state.remainingDeck)?state.remainingDeck:[];
     this.fullDealQueue=Array.isArray(state.fullDealQueue)?state.fullDealQueue:[];
@@ -201,6 +202,7 @@ export class AndarBaharEngine {
       if(key) this.currentRound[key]=fromPaise(toPaise(this.currentRound[key])+toPaise(bet.amount));
     }
     if(latest.status==='WAITING'){
+      this.roundReady = true;
       this.currentRound.status=AndarBaharRoundStatus.BETTING;
       this.emit('andar_bahar:round_betting',{round:this.getPublicRoundState(),history:this.getHistory()});
       const remaining=Math.max(0,this.currentRound.bettingEndsAt-Date.now());
@@ -218,11 +220,12 @@ export class AndarBaharEngine {
       await this.startResultPhase();
       return;
     }
-    this.startBettingPhase();
+    await this.startBettingPhase();
   }
 
   // --- 1. BETTING PHASE ---
-  private startBettingPhase() {
+  private async startBettingPhase(): Promise<void> {
+    this.roundReady = false;
     if (this.timer) clearTimeout(this.timer);
     if (this.dealTimer) clearInterval(this.dealTimer);
     this.simBetTimeouts.forEach((t) => clearTimeout(t));
@@ -283,7 +286,8 @@ export class AndarBaharEngine {
       baharBetAmount: '0',
     };
 
-    void this.persistDurableRound('WAITING',true).catch((error)=>console.error('Andar Bahar round persistence failed:',error));
+    await this.persistDurableRound('WAITING',true);
+    this.roundReady = true;
 
     this.emit('andar_bahar:round_betting', {
       round: this.getPublicRoundState(),
@@ -304,6 +308,7 @@ export class AndarBaharEngine {
     if (this.timer) clearTimeout(this.timer);
     this.simBetTimeouts.forEach((t) => clearTimeout(t));
 
+    this.roundReady = false;
     this.currentRound.status = AndarBaharRoundStatus.DEALING;
     if (!resume) this.currentRound.dealCards = [];
     await this.persistDurableRound('RUNNING',false);
@@ -473,7 +478,7 @@ export class AndarBaharEngine {
 
     // Schedule transition to next round
     this.timer = setTimeout(() => {
-      this.startBettingPhase();
+      void this.startBettingPhase().catch((error)=>{this.roundReady=false;console.error('Andar Bahar next-round persistence failed:',error);});
     }, this.RESULT_DURATION_MS);
   }
 
@@ -517,7 +522,7 @@ export class AndarBaharEngine {
     }
     const fencingToken = this.durableWorker.token;
 
-    if (this.currentRound.status !== AndarBaharRoundStatus.BETTING) {
+    if (!this.roundReady || this.currentRound.status !== AndarBaharRoundStatus.BETTING) {
       throw new Error('Betting is closed for this round. Please wait for the next round.');
     }
 
@@ -565,7 +570,6 @@ export class AndarBaharEngine {
     // Persist round and every selection with its stake lock in one PostgreSQL transaction.
     const requestKey = params.idempotencyKey || crypto.randomUUID();
     const requestHash = crypto.createHash('sha256').update(requestKey).digest('hex');
-    await this.persistDurableRound('WAITING',true);
     const durableInputs = params.bets.map((bet,index)=>{
       const market=String(bet.type || '').trim().toLowerCase();
       const id=`ab-bet-${requestHash.slice(0,32)}-${index}`;

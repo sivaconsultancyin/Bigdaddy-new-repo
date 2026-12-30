@@ -29,6 +29,7 @@ export class DiceEngine {
   private listeners: Set<DiceEventListener> = new Set();
   private timer: NodeJS.Timeout | null = null;
   private initialized = false;
+  private roundReady = false;
   private readonly durableWorker = new DurableGameWorker('game-dice', () => this.initializeDurableRound(), () => {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
@@ -125,11 +126,11 @@ export class DiceEngine {
 
   private async initializeDurableRound():Promise<void> {
     const latest=await postgresStore.fetchLatestGameRound('game-dice');
-    if(!latest){this.startBettingPhase();return;}
+    if(!latest){await this.startBettingPhase();return;}
     this.roundCount=latest.roundNumber;
     const state=latest.state as any;
     const restoredRound=state?.round as DiceRound | undefined;
-    if(!restoredRound){this.startBettingPhase();return;}
+    if(!restoredRound){await this.startBettingPhase();return;}
     this.currentRound=restoredRound;
     this.serverSeed=String(state.serverSeed || '');
     this.serverSeedHash=String(state.serverSeedHash || '');
@@ -156,6 +157,7 @@ export class DiceEngine {
       );
     }
     if(latest.status==='WAITING'){
+      this.roundReady = true;
       this.currentRound.status=DiceRoundStatus.BETTING;
       this.emit('dice:round_betting',{round:this.getPublicRoundState(),history:this.getHistory(),serverSeedHash:this.serverSeedHash});
       const remaining=Math.max(0,this.currentRound.bettingEndsAt-Date.now());
@@ -168,10 +170,11 @@ export class DiceEngine {
       await this.startResultPhase();
       return;
     }
-    this.startBettingPhase();
+    await this.startBettingPhase();
   }
 
-  private startBettingPhase() {
+  private async startBettingPhase(): Promise<void> {
+    this.roundReady = false;
     if (this.timer) clearTimeout(this.timer);
 
     this.roundCount++;
@@ -194,7 +197,8 @@ export class DiceEngine {
       numberBetsAmount: {},
     };
 
-    void this.persistDurableRound('WAITING',true).catch((error)=>console.error('Dice round persistence failed:',error));
+    await this.persistDurableRound('WAITING',true);
+    this.roundReady = true;
 
     this.emit('dice:round_betting', {
       round: this.getPublicRoundState(),
@@ -212,6 +216,7 @@ export class DiceEngine {
   private startRollingPhase() {
     if (this.timer) clearTimeout(this.timer);
 
+    this.roundReady = false;
     this.currentRound.status = DiceRoundStatus.ROLLING;
     this.currentRound.rolledNumber = null;
     this.winningNumber = null;
@@ -340,7 +345,7 @@ export class DiceEngine {
 
     // Schedule transition to next round
     this.timer = setTimeout(() => {
-      this.startBettingPhase();
+      void this.startBettingPhase().catch((error)=>{this.roundReady=false;console.error('Dice next-round persistence failed:',error);});
     }, this.RESULT_DURATION_MS);
   }
 
@@ -379,7 +384,7 @@ export class DiceEngine {
     }
     const fencingToken = this.durableWorker.token;
 
-    if (this.currentRound.status !== DiceRoundStatus.BETTING) {
+    if (!this.roundReady || this.currentRound.status !== DiceRoundStatus.BETTING) {
       throw new Error('Betting is closed for this round. Please wait for the next round.');
     }
 
@@ -439,7 +444,6 @@ export class DiceEngine {
     // Persist round and all selections together with their wallet debits.
     const requestKey = params.idempotencyKey || crypto.randomUUID();
     const requestHash = crypto.createHash('sha256').update(requestKey).digest('hex');
-    await this.persistDurableRound('WAITING',true);
     const durableInputs = params.bets.map((bet,index)=>{
       const market=String(bet.type || '').trim().toLowerCase();
       const id=`dice-bet-${requestHash.slice(0,32)}-${index}`;
