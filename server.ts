@@ -167,6 +167,21 @@ async function startServer() {
       const statusCode = res.statusCode;
       const durationMs = Date.now() - startedAt;
       const pathName = req.path;
+
+      // Render application logs do not automatically include every HTTP access
+      // line. Emit a small, privacy-safe entry for the external liveness monitor
+      // so UptimeRobot checks can be verified without logging every API request.
+      if (pathName === '/api/health' && (req.method === 'GET' || req.method === 'HEAD')) {
+        console.log('[http-request]', JSON.stringify({
+          requestId,
+          method: req.method,
+          path: pathName,
+          statusCode,
+          durationMs,
+          timestamp: new Date().toISOString(),
+        }));
+      }
+
       const expectedValidationProbe = isExpectedValidationProbe(pathName, statusCode);
       const healthPanelProbe = pathName === '/monitoring/failures';
       const shouldRecord = !healthPanelProbe && !expectedValidationProbe &&
