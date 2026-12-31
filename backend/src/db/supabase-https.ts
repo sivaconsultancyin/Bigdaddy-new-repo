@@ -970,6 +970,7 @@ export class SupabaseHttpsStore {
     if (this.durableRoundFingerprints.get(fingerprintKey) === fingerprint) return;
     await this.request('POST','rpc/persist_aviator_round_fenced',{
       body:{p_round:round,p_worker_id:workerId,p_fencing_token:fencingToken},
+      metricSource:`persistAviatorRound:${round.status}`,
     });
     this.durableRoundFingerprints.set(fingerprintKey, fingerprint);
     if (this.durableRoundFingerprints.size > 500) {
@@ -1015,6 +1016,7 @@ export class SupabaseHttpsStore {
     if (this.durableRoundFingerprints.get(fingerprintKey) === fingerprint) return;
     await this.request('POST','rpc/persist_game_round_fenced',{
       body:{p_round:round,p_worker_id:workerId,p_fencing_token:fencingToken},
+      metricSource:`persistGameRound:${round.engineKey}:${round.status}`,
     });
     this.durableRoundFingerprints.set(fingerprintKey, fingerprint);
     if (this.durableRoundFingerprints.size > 500) {
