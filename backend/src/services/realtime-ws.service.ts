@@ -8,6 +8,8 @@ import { andarBaharEngine } from '../games/andar-bahar';
 import { isPublicWebSocketOriginAllowed, toPublicBets } from './public-bet.dto';
 import { getCricketLiveScoreSnapshot, setCricketLiveScoreSnapshot } from '../cricket/cricket-live-score-cache';
 import { getCricketFixtures } from '../sports/sports-push-cache';
+import { backendWalletService } from './wallet.service';
+import { temporarySupportChat, SupportChatUser, SupportChatThread } from './support-chat.service';
 
 let activeRealtimeWss: WebSocketServer | null = null;
 
@@ -83,6 +85,7 @@ export function broadcastCricketFixtures(rows: Array<Record<string, any>>): numb
 interface AliveWebSocket extends WebSocket {
   isAlive?: boolean;
   subscribedMarketId?: string;
+  supportUser?: SupportChatUser;
 }
 
 /** Broadcast sequenced exchange events to clients subscribed to this market. */
@@ -136,6 +139,18 @@ export function attachRealtimeWebSocketServer(
     return snapshot;
   };
 
+  const sendSupport = (userId: string, payload: Record<string, unknown>) => {
+    const message = JSON.stringify(payload);
+    for (const client of wss.clients) {
+      const socket = client as AliveWebSocket;
+      if (socket.supportUser?.id === userId && socket.readyState === WebSocket.OPEN) socket.send(message);
+    }
+  };
+  const publishSupportThread = (thread: SupportChatThread) => {
+    sendSupport(thread.playerId, { type: 'support:thread', thread });
+    sendSupport(thread.adminId, { type: 'support:thread', thread });
+  };
+
   let lastAviatorTickBroadcastAt = 0;
 
   const broadcast = (game: RealtimeGame, payload: Record<string, unknown>) => {
@@ -152,7 +167,7 @@ export function attachRealtimeWebSocketServer(
     ws.on('pong', () => {
       ws.isAlive = true;
     });
-    ws.on('message', (raw) => {
+    ws.on('message', async (raw) => {
       const text = String(raw || '').trim();
       if (text === 'ping' || text === '{"type":"ping"}') {
         if (ws.readyState === WebSocket.OPEN) {
@@ -162,7 +177,29 @@ export function attachRealtimeWebSocketServer(
       }
       try {
         const message = JSON.parse(text);
-        if (message?.type === 'exchange:subscribe' && typeof message.marketId === 'string' && message.marketId.length > 0 && message.marketId.length <= 200) {
+        if (message?.type === 'support:auth' && typeof message.token === 'string' && message.token.length <= 8192) {
+          const verified = await backendWalletService.verifySessionToken(message.token);
+          if (!verified || ![ 'PLAYER', 'ADMIN' ].includes(verified.role)) {
+            ws.close(1008, 'Support chat authentication failed');
+            return;
+          }
+          ws.supportUser = verified;
+          ws.send(JSON.stringify({ type: 'support:authenticated', role: verified.role }));
+          const threads = temporarySupportChat.listFor(verified);
+          ws.send(JSON.stringify({ type: 'support:snapshot', threads }));
+        } else if (message?.type === 'support:send' && ws.supportUser?.role === 'PLAYER') {
+          const thread = temporarySupportChat.sendFromPlayer(ws.supportUser, message.text);
+          publishSupportThread(thread);
+        } else if (message?.type === 'support:reply' && ws.supportUser?.role === 'ADMIN' && typeof message.threadId === 'string') {
+          const thread = temporarySupportChat.replyFromAdmin(ws.supportUser, message.threadId, message.text);
+          publishSupportThread(thread);
+        } else if (message?.type === 'support:resolve' && ws.supportUser?.role === 'ADMIN' && typeof message.threadId === 'string') {
+          const target = temporarySupportChat.listFor(ws.supportUser).find((thread) => thread.id === message.threadId);
+          temporarySupportChat.resolveFromAdmin(ws.supportUser, message.threadId);
+          const payload = { type: 'support:resolved', threadId: message.threadId };
+          if (target) sendSupport(target.playerId, payload);
+          sendSupport(ws.supportUser.id, payload);
+        } else if (message?.type === 'exchange:subscribe' && typeof message.marketId === 'string' && message.marketId.length > 0 && message.marketId.length <= 200) {
           ws.subscribedMarketId = message.marketId;
           if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'exchange:subscribed', marketId: message.marketId, serverTime: Date.now() }));
         } else if (message?.type === 'exchange:unsubscribe') {

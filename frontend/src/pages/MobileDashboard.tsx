@@ -26,6 +26,7 @@ import { getFrontendGameModule } from '../games';
 import { MobileTab } from '../components/common/MobileBottomNav';
 import { AdminPaymentSettingsCard } from '../components/common/AdminPaymentSettingsCard';
 import { PlayerAdminPaymentCard } from '../components/common/PlayerAdminPaymentCard';
+import { SupportChat } from '../components/common/SupportChat';
 import { AllocatePoolModal } from '../components/common/AllocatePoolModal';
 import { ProofScreenshotModal } from '../components/common/ProofScreenshotModal';
 import { GlobalLeaderboard } from '../components/player/GlobalLeaderboard';
@@ -2488,6 +2489,7 @@ export const MobileDashboard: React.FC<MobileDashboardProps> = ({
           </div>
         </div>
       )}
+      <SupportChat />
     </div>
   );
 };
