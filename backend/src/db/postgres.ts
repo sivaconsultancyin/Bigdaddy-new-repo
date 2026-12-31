@@ -709,7 +709,7 @@ class SupabasePostgresStore {
         `SELECT id, actor_id, actor_username, actor_role, action, target_type, target_id, details, timestamp
          FROM audit_logs
          ORDER BY timestamp DESC
-         LIMIT 500`
+         LIMIT 100`
       ),
     ]);
 
