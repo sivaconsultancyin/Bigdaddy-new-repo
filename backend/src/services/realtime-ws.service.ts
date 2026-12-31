@@ -194,15 +194,11 @@ export function attachRealtimeWebSocketServer(
           const thread = temporarySupportChat.replyFromAdmin(ws.supportUser, message.threadId, message.text);
           publishSupportThread(thread);
         } else if (message?.type === 'support:resolve' && ws.supportUser?.role === 'ADMIN' && typeof message.threadId === 'string') {
+          const target = temporarySupportChat.listFor(ws.supportUser).find((thread) => thread.id === message.threadId);
           temporarySupportChat.resolveFromAdmin(ws.supportUser, message.threadId);
           const payload = { type: 'support:resolved', threadId: message.threadId };
-          for (const client of wss.clients) {
-            const socket = client as AliveWebSocket;
-            if (socket.readyState === WebSocket.OPEN && socket.supportUser &&
-              (socket.supportUser.id === ws.supportUser.id || socket.supportUser.role === 'PLAYER')) {
-              socket.send(JSON.stringify(payload));
-            }
-          }
+          if (target) sendSupport(target.playerId, payload);
+          sendSupport(ws.supportUser.id, payload);
         } else if (message?.type === 'exchange:subscribe' && typeof message.marketId === 'string' && message.marketId.length > 0 && message.marketId.length <= 200) {
           ws.subscribedMarketId = message.marketId;
           if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'exchange:subscribed', marketId: message.marketId, serverTime: Date.now() }));
