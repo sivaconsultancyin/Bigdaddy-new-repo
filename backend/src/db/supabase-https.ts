@@ -556,6 +556,7 @@ export class SupabaseHttpsStore {
       wallets: walletsRows.map(mapWalletRow),
       transactions: txRows.map(mapTransactionRow),
       ledger: ledgerRows.map(mapLedgerRow),
+      tokenRequests: [],
       hasFinancialHistory,
       hasTokenRequests: Array.isArray(tokenExistsRows) && tokenExistsRows.length > 0,
       withdrawalRequests: wdReqRows.map(mapWithdrawalRequestRow),
