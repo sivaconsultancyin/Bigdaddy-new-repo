@@ -642,4 +642,3 @@ $function$;
 REVOKE ALL ON FUNCTION public.execute_wallet_transfer(text,text,text,numeric,text,text,jsonb,timestamptz,text,text,text,text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.execute_wallet_transfer(text,text,text,numeric,text,text,jsonb,timestamptz,text,text,text,text) FROM anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.execute_wallet_transfer(text,text,text,numeric,text,text,jsonb,timestamptz,text,text,text,text) TO service_role;
-
