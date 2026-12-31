@@ -157,7 +157,7 @@ export const SupportChat: React.FC = () => {
               </div>
               <div className="border-t border-zinc-800 p-2.5">
                 <form onSubmit={(event) => { event.preventDefault(); send(); }} className="flex gap-2">
-                  <input ref={draftRef} value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={2000} placeholder="Type your message…" className="min-w-0 flex-1 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs outline-none focus:border-amber-500" />
+                  <input ref={draftRef} value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={500} placeholder="Type your message…" className="min-w-0 flex-1 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs outline-none focus:border-amber-500" />
                   <button type="submit" disabled={!connected || !draft.trim()} aria-label="Send message" className="rounded-xl bg-amber-500 px-3 text-zinc-950 disabled:opacity-40"><Send className="h-4 w-4" /></button>
                 </form>
                 {user?.role === UserRole.ADMIN && (
@@ -172,7 +172,7 @@ export const SupportChat: React.FC = () => {
               <Circle className="h-7 w-7 text-zinc-600" />
               <p className="text-xs text-zinc-400">{user?.role === UserRole.ADMIN ? 'Select a player conversation.' : 'Send a message to contact your assigned Admin.'}</p>
               {user?.role === UserRole.PLAYER && <form onSubmit={(event) => { event.preventDefault(); send(); }} className="mt-2 flex w-full gap-2">
-                <input value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={2000} placeholder="Type your message…" className="min-w-0 flex-1 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs outline-none focus:border-amber-500" />
+                <input value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={500} placeholder="Type your message…" className="min-w-0 flex-1 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs outline-none focus:border-amber-500" />
                 <button type="submit" disabled={!connected || !draft.trim()} className="rounded-xl bg-amber-500 px-3 text-zinc-950 disabled:opacity-40"><Send className="h-4 w-4" /></button>
               </form>}
             </div>
