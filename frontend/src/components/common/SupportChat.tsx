@@ -45,13 +45,15 @@ export const SupportChat: React.FC = () => {
       socket = new WebSocket(ApiClient.getWebSocketUrl());
       socketRef.current = socket;
       socket.onopen = () => {
-        setConnected(true);
+        setConnected(false);
         socket?.send(JSON.stringify({ type: 'support:auth', token }));
       };
       socket.onmessage = (event) => {
         try {
           const message = JSON.parse(String(event.data));
-          if (message.type === 'support:snapshot' && Array.isArray(message.threads)) {
+          if (message.type === 'support:authenticated') {
+            setConnected(true);
+          } else if (message.type === 'support:snapshot' && Array.isArray(message.threads)) {
             setThreads(message.threads);
             if (user?.role === UserRole.PLAYER && message.threads[0]) setSelectedThreadId(message.threads[0].id);
           } else if (message.type === 'support:thread' && message.thread?.id) {
