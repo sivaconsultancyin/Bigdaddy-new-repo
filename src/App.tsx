@@ -120,7 +120,7 @@ const MainLayout: React.FC = () => {
                 aria-label={isPlayerNavOpen ? 'Close player navigation' : 'Open player navigation'}
                 aria-expanded={isPlayerNavOpen}
                 aria-controls="player-navigation-drawer"
-                className="absolute left-2 top-2 z-30 flex h-9 w-9 items-center justify-center rounded-lg border border-amber-500/40 bg-zinc-950/95 text-amber-300 shadow-lg backdrop-blur focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                className="absolute left-2 top-2 z-40 flex h-9 w-9 items-center justify-center rounded-lg border border-amber-500/40 bg-zinc-950/95 text-amber-300 shadow-lg backdrop-blur focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
               >
                 {isPlayerNavOpen ? <X className="h-5 w-5" /> : <MoreVertical className="h-5 w-5" />}
               </button>
