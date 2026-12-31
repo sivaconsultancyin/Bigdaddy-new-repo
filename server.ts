@@ -147,10 +147,64 @@ async function startServer() {
 
   app.use(express.json({ limit: '8mb' }));
 
+  // Aggregate API traffic in memory and periodically emit compact summaries to
+  // Render stdout. No request data is written to Supabase or another datastore.
+  const apiRequestMetrics = new Map<string, {
+    requestCount: number;
+    responseBytes: number;
+    totalResponseTimeMs: number;
+    maxResponseTimeMs: number;
+  }>();
+  const metricsFlushTimer = setInterval(() => {
+    if (apiRequestMetrics.size === 0) return;
+    const endpoints = Array.from(apiRequestMetrics.entries()).map(([key, metric]) => {
+      const [method, endpoint, statusCode] = key.split(" ");
+      return {
+        method,
+        endpoint,
+        statusCode: Number(statusCode),
+        requestCount: metric.requestCount,
+        responseBytes: metric.responseBytes,
+        averageResponseTimeMs: Math.round(metric.totalResponseTimeMs / metric.requestCount),
+        maxResponseTimeMs: metric.maxResponseTimeMs,
+      };
+    });
+    console.log('[http-request-summary]', JSON.stringify({
+      windowSeconds: 60,
+      endpointCount: endpoints.length,
+      endpoints,
+      timestamp: new Date().toISOString(),
+    }));
+    apiRequestMetrics.clear();
+  }, 60_000);
+  if (typeof metricsFlushTimer.unref === 'function') metricsFlushTimer.unref();
+
   app.use((req, res, next) => {
     const requestId = randomUUID();
     const startedAt = Date.now();
+    let responseBytes = 0;
     res.setHeader('X-Request-Id', requestId);
+
+    const byteLength = (chunk: unknown, encoding?: BufferEncoding): number => {
+      if (typeof chunk === 'string') return Buffer.byteLength(chunk, encoding);
+      if (Buffer.isBuffer(chunk)) return chunk.byteLength;
+      if (ArrayBuffer.isView(chunk)) return chunk.byteLength;
+      if (chunk instanceof ArrayBuffer) return chunk.byteLength;
+      return 0;
+    };
+    const originalWrite = res.write.bind(res);
+    (res as any).write = (chunk: unknown, encodingOrCallback?: BufferEncoding | ((error?: Error | null) => void), callback?: (error?: Error | null) => void) => {
+      const encoding = typeof encodingOrCallback === 'string' ? encodingOrCallback : undefined;
+      responseBytes += byteLength(chunk, encoding);
+      return (originalWrite as any)(chunk, encodingOrCallback, callback);
+    };
+    const originalEnd = res.end.bind(res);
+    (res as any).end = (chunk?: unknown, encodingOrCallback?: BufferEncoding | (() => void), callback?: () => void) => {
+      const encoding = typeof encodingOrCallback === 'string' ? encodingOrCallback : undefined;
+      responseBytes += byteLength(chunk, encoding);
+      return (originalEnd as any)(chunk, encodingOrCallback, callback);
+    };
+
     const originalJson = res.json.bind(res);
     (res as any).json = (body: any) => {
       if (body && typeof body === 'object') {
@@ -163,10 +217,45 @@ async function startServer() {
       }
       return originalJson(body);
     };
+
     res.once('finish', () => {
       const statusCode = res.statusCode;
       const durationMs = Date.now() - startedAt;
       const pathName = req.path;
+
+      if (pathName.startsWith('/api')) {
+        // Prefer Express's matched route template so IDs and user data never
+        // become high-cardinality log labels. Unknown API paths are grouped.
+        const routePath = req.route?.path
+          ? `${req.baseUrl}${String(req.route.path)}`
+          : '/api/:unmatched';
+        const metricKey = `${req.method} ${routePath} ${statusCode}`;
+        const metric = apiRequestMetrics.get(metricKey) ?? {
+          requestCount: 0,
+          responseBytes: 0,
+          totalResponseTimeMs: 0,
+          maxResponseTimeMs: 0,
+        };
+        metric.requestCount += 1;
+        metric.responseBytes += responseBytes;
+        metric.totalResponseTimeMs += durationMs;
+        metric.maxResponseTimeMs = Math.max(metric.maxResponseTimeMs, durationMs);
+        apiRequestMetrics.set(metricKey, metric);
+
+        // Preserve PR #308's visible UptimeRobot health-check entries.
+        if (pathName === '/api/health' && (req.method === 'GET' || req.method === 'HEAD')) {
+          console.log('[http-request]', JSON.stringify({
+            requestId,
+            method: req.method,
+            path: pathName,
+            statusCode,
+            responseBytes,
+            durationMs,
+            timestamp: new Date().toISOString(),
+          }));
+        }
+      }
+
       const expectedValidationProbe = isExpectedValidationProbe(pathName, statusCode);
       const healthPanelProbe = pathName === '/monitoring/failures';
       const shouldRecord = !healthPanelProbe && !expectedValidationProbe &&
