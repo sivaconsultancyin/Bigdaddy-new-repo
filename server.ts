@@ -145,8 +145,6 @@ async function startServer() {
     next();
   });
 
-  app.use(express.json({ limit: '8mb' }));
-
   // Aggregate API traffic in memory and periodically emit compact summaries to
   // Render stdout. No request data is written to Supabase or another datastore.
   const apiRequestMetrics = new Map<string, {
@@ -224,7 +222,7 @@ async function startServer() {
       const durationMs = Date.now() - startedAt;
       const pathName = req.path;
 
-      if (pathName.startsWith('/api')) {
+      if (pathName === '/api' || pathName.startsWith('/api/')) {
         // Prefer Express's matched route template so IDs and user data never
         // become high-cardinality log labels. Unknown API paths are grouped.
         const routePath = req.route?.path
@@ -275,6 +273,9 @@ async function startServer() {
     });
     next();
   });
+
+  // Keep the request logger ahead of body parsing so malformed JSON API requests are counted too.
+  app.use(express.json({ limit: '8mb' }));
 
   app.use((req, res, next) => {
     const origin = req.headers.origin;
