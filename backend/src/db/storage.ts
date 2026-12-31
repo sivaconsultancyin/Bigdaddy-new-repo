@@ -1297,8 +1297,11 @@ export class StorageEngine {
       return this.getAuthorizedTokenRequests(userId);
     }
     const requests = await postgresStore.fetchAuthorizedTokenRequests(user.id, user.role);
-    for (const request of requests) this.tokenRequests.set(request.id, request);
-    return requests;
+    // Include a just-created request whose queued durable write may still be in flight.
+    const merged = new Map(this.getAuthorizedTokenRequests(userId).map((request) => [request.id, request]));
+    for (const request of requests) merged.set(request.id, request);
+    for (const request of merged.values()) this.tokenRequests.set(request.id, request);
+    return Array.from(merged.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
   public getAuthorizedTokenRequests(userId: string): TokenRequest[] {
