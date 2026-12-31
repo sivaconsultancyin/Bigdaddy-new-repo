@@ -501,7 +501,7 @@ export class SupabaseHttpsStore {
     if (!this.isReady()) return null;
 
     const [usersRows, walletsRows] = await Promise.all([
-      this.selectAll('users', 'select=*&order=id.asc'),
+      this.selectAll('users', 'select=id,username,email,password_hash,role,parent_id,referred_by,referral_code,upi_id,payment_account_name,is_active,created_at,updated_at&order=id.asc'),
       this.selectAll('wallets', 'select=*&order=id.asc'),
     ]);
 
@@ -743,6 +743,15 @@ export class SupabaseHttpsStore {
     });
   }
 
+  public async fetchUserPaymentQr(userId: string): Promise<string | null> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const rows = await this.request<any[]>(
+      'GET',
+      `users?select=upi_qr_code&id=eq.${encodeURIComponent(userId)}&limit=1`
+    );
+    return typeof rows?.[0]?.upi_qr_code === 'string' ? rows[0].upi_qr_code : null;
+  }
+
   public async persistUserPassword(userId: string, passwordHash: string, updatedAt: string): Promise<void> {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
     await this.writeQueue;
@@ -767,7 +776,7 @@ export class SupabaseHttpsStore {
       await this.request('PATCH', `users?id=eq.${encodeURIComponent(snapshot.id)}`, {
         body: {
           upi_id: snapshot.upiId ?? null,
-          upi_qr_code: snapshot.upiQrCode ?? null,
+          ...(snapshot.upiQrCode !== undefined ? { upi_qr_code: snapshot.upiQrCode } : {}),
           payment_account_name: snapshot.paymentAccountName ?? null,
           is_active: snapshot.isActive !== false,
           updated_at: snapshot.updatedAt,
