@@ -484,7 +484,7 @@ authRouter.put(
     try {
       const updatedUser = db.updateUserPaymentDetails(user.id, {
         upiId: upiId !== undefined ? upiId : user.upiId,
-        upiQrCode: upiQrCode !== undefined ? (upiQrCode || undefined) : user.upiQrCode,
+        upiQrCode: upiQrCode !== undefined ? upiQrCode : user.upiQrCode,
         paymentAccountName: paymentAccountName !== undefined ? paymentAccountName : user.paymentAccountName,
       });
 
