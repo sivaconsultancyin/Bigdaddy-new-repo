@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { SYSTEM_WALLETS } from '../../../shared/src/constants';
 import {
   AuditLog,
   AviatorBet,
@@ -208,6 +209,17 @@ export class SupabaseHttpsStore {
   private readonly walletReadCache = new Map<string, { value: Wallet | null; expiresAt: number }>();
   private walletReadGeneration = 0;
   private static readonly WALLET_READ_CACHE_TTL_MS = 1_000;
+  // Pool balances are display-only in game state responses. Keep them briefly cached
+  // to avoid a Supabase GET on every game-state poll; player/treasury balances retain
+  // the existing 1-second freshness window.
+  private static readonly POOL_WALLET_IDS = new Set<string>([
+    SYSTEM_WALLETS.AVIATOR_POOL,
+    SYSTEM_WALLETS.ROULETTE_POOL,
+    SYSTEM_WALLETS.DICE_POOL,
+    SYSTEM_WALLETS.DRAGON_TIGER_POOL,
+    SYSTEM_WALLETS.ANDAR_BAHAR_POOL,
+  ]);
+  private static readonly POOL_WALLET_READ_CACHE_TTL_MS = 15_000;
 
   private invalidateWalletReadCache(walletIds?: string[]): void {
     this.walletReadGeneration += 1;
@@ -472,7 +484,7 @@ export class SupabaseHttpsStore {
         // Do not repopulate a stale cache if a bet/settlement committed while
         // this GET was still in flight.
         if (readGeneration === this.walletReadGeneration) {
-          this.walletReadCache.set(walletId, { value: wallet, expiresAt: Date.now() + SupabaseHttpsStore.WALLET_READ_CACHE_TTL_MS });
+          this.walletReadCache.set(walletId, { value: wallet, expiresAt: Date.now() + (SupabaseHttpsStore.POOL_WALLET_IDS.has(walletId) ? SupabaseHttpsStore.POOL_WALLET_READ_CACHE_TTL_MS : SupabaseHttpsStore.WALLET_READ_CACHE_TTL_MS) });
         }
         return wallet ? { ...wallet } : null;
       })
