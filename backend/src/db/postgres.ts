@@ -744,6 +744,7 @@ class SupabasePostgresStore {
       wallets: walletsRes.rows.map(mapWalletRow),
       transactions: txRes.rows.map(mapTransactionRow),
       ledger: ledgerRes.rows.map(mapLedgerRow),
+      tokenRequests: [],
       withdrawalRequests: wdReqRes.rows.map(mapWithdrawalRequestRow),
       referralCodes: referralRes.rows.map(mapReferralCodeRow),
       games: gamesRes.rows.map(mapGameRow),
