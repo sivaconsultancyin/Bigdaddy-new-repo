@@ -29,7 +29,7 @@ export interface SupportChatThread {
 
 const MAX_THREADS = 100;
 const MAX_MESSAGES_PER_THREAD = 100;
-const MAX_MESSAGE_LENGTH = 1000;
+const MAX_MESSAGE_LENGTH = 500;
 const THREAD_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
