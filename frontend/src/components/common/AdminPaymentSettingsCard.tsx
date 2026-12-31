@@ -128,7 +128,7 @@ export const AdminPaymentSettingsCard: React.FC<AdminPaymentSettingsCardProps> =
       await ApiClient.updatePaymentDetails({
         upiId: upiId.trim(),
         paymentAccountName: paymentAccountName.trim(),
-        upiQrCode: upiQrCode || undefined,
+        upiQrCode,
       });
 
       await refreshUser();
