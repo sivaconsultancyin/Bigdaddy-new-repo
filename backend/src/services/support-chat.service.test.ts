@@ -28,5 +28,5 @@ test('does not expose another admin or player thread', () => {
 test('rejects blank and oversized messages', () => {
   const chat = new TemporarySupportChat();
   assert.throws(() => chat.sendFromPlayer(player, '   '));
-  assert.throws(() => chat.sendFromPlayer(player, 'x'.repeat(2001)));
+  assert.throws(() => chat.sendFromPlayer(player, 'x'.repeat(501)));
 });
