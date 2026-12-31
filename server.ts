@@ -155,7 +155,7 @@ async function startServer() {
     totalResponseTimeMs: number;
     maxResponseTimeMs: number;
   }>();
-  const metricsFlushTimer = setInterval(() => {
+  const flushApiRequestMetrics = () => {
     if (apiRequestMetrics.size === 0) return;
     const endpoints = Array.from(apiRequestMetrics.entries()).map(([key, metric]) => {
       const [method, endpoint, statusCode] = key.split(" ");
@@ -176,7 +176,8 @@ async function startServer() {
       timestamp: new Date().toISOString(),
     }));
     apiRequestMetrics.clear();
-  }, 60_000);
+  };
+  const metricsFlushTimer = setInterval(flushApiRequestMetrics, 60_000);
   if (typeof metricsFlushTimer.unref === 'function') metricsFlushTimer.unref();
 
   app.use((req, res, next) => {
@@ -464,6 +465,8 @@ async function startServer() {
 
   const shutdown = (signal: string) => {
     console.log(`🛑 Received ${signal}, flushing state and shutting down gracefully...`);
+    clearInterval(metricsFlushTimer);
+    flushApiRequestMetrics();
     realtimeHub?.close();
     Promise.resolve(shutdownBackendGameEngines())
       .catch((error) => console.error('Game worker shutdown failed:', error))
