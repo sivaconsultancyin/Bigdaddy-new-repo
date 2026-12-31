@@ -147,7 +147,8 @@ export class AndarBaharEngine {
     };
     const state = {
       round,
-      remainingDeck: [...this.remainingDeck],
+      // remainingDeck is only used to build fullDealQueue at round start.
+      // The queue is already durable, so persisting this original deck duplicates card data.
       fullDealQueue: [...this.fullDealQueue],
       winningCard: this.winningCard,
       winningSide: this.winningSide,
