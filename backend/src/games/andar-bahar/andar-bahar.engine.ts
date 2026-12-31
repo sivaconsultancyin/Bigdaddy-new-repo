@@ -147,9 +147,10 @@ export class AndarBaharEngine {
     };
     const state = {
       round,
-      // remainingDeck is only used to build fullDealQueue at round start.
-      // The queue is already durable, so persisting this original deck duplicates card data.
-      fullDealQueue: [...this.fullDealQueue],
+      // The deterministic queue is written once with WAITING. The fenced RPC merges
+      // subsequent Andar Bahar checkpoints into the existing state, so RUNNING
+      // checkpoints do not resend the same full queue on every card update.
+      ...(status === 'WAITING' ? { fullDealQueue: [...this.fullDealQueue] } : {}),
       winningCard: this.winningCard,
       winningSide: this.winningSide,
       bets: Array.from(this.currentBets.values())
