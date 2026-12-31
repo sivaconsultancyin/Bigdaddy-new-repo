@@ -90,7 +90,7 @@ function recordSupabaseHttpMetric(
   durationMs: number
 ): void {
   // Never retain query strings: they can contain user IDs or other identifiers.
-  const endpoint = pathWithQuery.split('?')[0].replace(/^\\/+/, '');
+  const endpoint = pathWithQuery.split('?')[0].replace(/^\/+/, '');
   const key = `${method} ${endpoint} ${statusCode}`;
   const metric = supabaseHttpMetrics.get(key) ?? {
     requestCount: 0,
@@ -1237,6 +1237,7 @@ export class SupabaseHttpsStore {
   }
 
   public async flushAndClose(): Promise<void> {
+    flushSupabaseHttpMetrics();
     try {
       await this.writeQueue;
     } catch {
