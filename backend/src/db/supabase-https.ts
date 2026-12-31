@@ -464,7 +464,8 @@ export class SupabaseHttpsStore {
     const readGeneration = this.walletReadGeneration;
     const fetchPromise = this.request<any[]>(
       'GET',
-      `wallets?select=*&id=eq.${encodeURIComponent(walletId)}&limit=1`
+      `wallets?select=*&id=eq.${encodeURIComponent(walletId)}&limit=1`,
+      { metricSource: 'wallet-by-id' }
     )
       .then((rows) => {
         const wallet = Array.isArray(rows) && rows[0] ? mapWalletRow(rows[0]) : null;
@@ -1162,6 +1163,7 @@ export class SupabaseHttpsStore {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
     const result=await this.request<any>('POST','rpc/acquire_game_worker_lease',{
       body:{p_lease_key:key,p_worker_id:workerId,p_lease_seconds:leaseSeconds},
+      metricSource:`worker-lease:acquire:${key}`,
     });
     const token=Array.isArray(result) ? result[0] : result;
     const numeric=Number(token);
@@ -1172,6 +1174,7 @@ export class SupabaseHttpsStore {
     if (!this.isReady()) return false;
     const result=await this.request<any>('POST','rpc/release_game_worker_lease',{
       body:{p_lease_key:key,p_worker_id:workerId},
+      metricSource:`worker-lease:release:${key}`,
     });
     return result === true;
   }
