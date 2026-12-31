@@ -57,11 +57,12 @@ const supabaseHttpMetrics = new Map<string, SupabaseHttpMetric>();
 function flushSupabaseHttpMetrics(): void {
   if (supabaseHttpMetrics.size === 0) return;
   const endpoints = Array.from(supabaseHttpMetrics.entries()).map(([key, metric]) => {
-    const [method, endpoint, statusCode] = key.split(' ');
+    const [method, endpoint, statusCode, source] = key.split(' ');
     return {
       method,
       endpoint,
       statusCode: Number(statusCode),
+      source,
       requestCount: metric.requestCount,
       requestBytes: metric.requestBytes,
       responseBytes: metric.responseBytes,
@@ -87,11 +88,13 @@ function recordSupabaseHttpMetric(
   statusCode: number,
   requestBytes: number,
   responseBytes: number,
-  durationMs: number
+  durationMs: number,
+  source: string
 ): void {
   // Never retain query strings: they can contain user IDs or other identifiers.
   const endpoint = pathWithQuery.split('?')[0].replace(/^\/+/, '');
-  const key = `${method} ${endpoint} ${statusCode}`;
+  const safeSource = source.replace(/[^a-zA-Z0-9:_-]/g, '_').slice(0, 100) || 'direct';
+  const key = `${method} ${endpoint} ${statusCode} ${safeSource}`;
   const metric = supabaseHttpMetrics.get(key) ?? {
     requestCount: 0,
     requestBytes: 0,
@@ -249,6 +252,7 @@ export class SupabaseHttpsStore {
       body?: unknown;
       prefer?: string;
       headers?: Record<string, string>;
+      metricSource?: string;
     }
   ): Promise<T> {
     const creds = this.getCredentials();
@@ -302,12 +306,13 @@ export class SupabaseHttpsStore {
         statusCode,
         requestBytes,
         responseBytes,
-        Date.now() - startedAt
+        Date.now() - startedAt,
+        options?.metricSource || 'direct'
       );
     }
   }
 
-  private async selectAll<T = any>(table: string, queryParams: string): Promise<T[]> {
+  private async selectAll<T = any>(table: string, queryParams: string, metricSource = `selectAll:${table}`): Promise<T[]> {
     const pageSize = 1000;
     const allRows: T[] = [];
     for (let page = 0; page < 50; page++) {
@@ -318,6 +323,7 @@ export class SupabaseHttpsStore {
           'Range-Unit': 'items',
           Range: `${start}-${end}`,
         },
+        metricSource: `${metricSource}:range-${start}-${end}`,
       });
       if (!Array.isArray(rows) || rows.length === 0) break;
       allRows.push(...rows);
@@ -501,7 +507,7 @@ export class SupabaseHttpsStore {
     if (!this.isReady()) return null;
 
     const [usersRows, walletsRows] = await Promise.all([
-      this.selectAll('users', 'select=*&order=id.asc'),
+      this.selectAll('users', 'select=id,username,email,password_hash,role,parent_id,referred_by,referral_code,upi_id,payment_account_name,is_active,created_at,updated_at&order=id.asc'),
       this.selectAll('wallets', 'select=*&order=id.asc'),
     ]);
 
@@ -514,14 +520,14 @@ export class SupabaseHttpsStore {
               this.selectAll('ledger_entries', 'select=*&order=timestamp.asc,id.asc'),
             ])
           : Promise.all([
-              this.request<any[]>('GET', 'wallet_transactions?select=id&limit=1'),
-              this.request<any[]>('GET', 'ledger_entries?select=id&limit=1'),
+              this.request<any[]>('GET', 'wallet_transactions?select=id&limit=1', { metricSource: 'snapshot:financial-history-exists:wallet_transactions' }),
+              this.request<any[]>('GET', 'ledger_entries?select=id&limit=1', { metricSource: 'snapshot:financial-history-exists:ledger_entries' }),
             ]),
         this.selectAll('token_requests', 'select=*&order=created_at.asc,id.asc'),
         this.selectAll('withdrawal_requests', 'select=*&order=created_at.asc,id.asc'),
         this.selectAll('referral_codes', 'select=*&order=code.asc'),
         this.selectAll('games', 'select=*&order=id.asc'),
-        this.request<any[]>('GET', 'audit_logs?select=*&order=timestamp.desc,id.desc&limit=500'),
+        this.request<any[]>('GET', 'audit_logs?select=*&order=timestamp.desc,id.desc&limit=500', { metricSource: 'snapshot:audit_logs:latest-500' }),
       ]);
 
     const txRows = includeFinancialHistory ? historyRows[0] : [];
@@ -743,6 +749,15 @@ export class SupabaseHttpsStore {
     });
   }
 
+  public async fetchUserPaymentQr(userId: string): Promise<string | null> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const rows = await this.request<any[]>(
+      'GET',
+      `users?select=upi_qr_code&id=eq.${encodeURIComponent(userId)}&limit=1`
+    );
+    return typeof rows?.[0]?.upi_qr_code === 'string' ? rows[0].upi_qr_code : null;
+  }
+
   public async persistUserPassword(userId: string, passwordHash: string, updatedAt: string): Promise<void> {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
     await this.writeQueue;
@@ -767,7 +782,7 @@ export class SupabaseHttpsStore {
       await this.request('PATCH', `users?id=eq.${encodeURIComponent(snapshot.id)}`, {
         body: {
           upi_id: snapshot.upiId ?? null,
-          upi_qr_code: snapshot.upiQrCode ?? null,
+          ...(snapshot.upiQrCode !== undefined ? { upi_qr_code: snapshot.upiQrCode } : {}),
           payment_account_name: snapshot.paymentAccountName ?? null,
           is_active: snapshot.isActive !== false,
           updated_at: snapshot.updatedAt,

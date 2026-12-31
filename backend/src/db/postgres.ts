@@ -649,7 +649,7 @@ class SupabasePostgresStore {
 
     const usersRes = await pool.query(
       `SELECT id, username, email, password_hash, role, parent_id, referred_by, referral_code,
-              upi_id, upi_qr_code, payment_account_name, is_active, created_at, updated_at
+              upi_id, payment_account_name, is_active, created_at, updated_at
        FROM users`
     );
     const walletsRes = await pool.query(
@@ -1099,6 +1099,15 @@ class SupabasePostgresStore {
     });
   }
 
+  public async fetchUserPaymentQr(userId: string): Promise<string | null> {
+    if (!this.isReady()) throw new Error('DATABASE_NOT_READY');
+    const result = await this.getPool().query(
+      'SELECT upi_qr_code FROM users WHERE id = $1 LIMIT 1',
+      [userId]
+    );
+    return typeof result.rows[0]?.upi_qr_code === 'string' ? result.rows[0].upi_qr_code : null;
+  }
+
   public async persistUserPassword(userId: string, passwordHash: string, updatedAt: string): Promise<void> {
     if (!this.isReady()) throw new Error('DATABASE_NOT_READY');
     await this.writeQueue;
@@ -1123,7 +1132,7 @@ class SupabasePostgresStore {
       const pool = this.getPool();
       await pool.query(
         `UPDATE users
-         SET upi_id = $1, upi_qr_code = $2, payment_account_name = $3, is_active = $4, updated_at = $5
+         SET upi_id = $1, upi_qr_code = COALESCE($2, upi_qr_code), payment_account_name = $3, is_active = $4, updated_at = $5
          WHERE id = $6`,
         [
           snapshot.upiId ?? null,
@@ -1795,6 +1804,10 @@ class UnifiedSupabaseStore {
       return this.httpsStore.persistUserCreated(params);
     }
     return this.pgStore.persistUserCreated(params);
+  }
+
+  public async fetchUserPaymentQr(userId: string): Promise<string | null> {
+    return this.useHttps() ? this.httpsStore.fetchUserPaymentQr(userId) : this.pgStore.fetchUserPaymentQr(userId);
   }
 
   public async persistUserPassword(userId: string, passwordHash: string, updatedAt: string): Promise<void> {

@@ -435,6 +435,10 @@ export class ApiClient {
   }
 
   // Admin Payment Details (UPI & QR Photo)
+  public static async getMyPaymentQr(): Promise<{ upiQrCode: string | null }> {
+    return this.request('/auth/payment-qr');
+  }
+
   public static async getAdminPaymentInfo(): Promise<AdminPaymentInfo> {
     return this.request<AdminPaymentInfo>('/auth/admin-payment-info');
   }

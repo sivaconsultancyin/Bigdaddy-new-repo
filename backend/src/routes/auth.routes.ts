@@ -399,7 +399,7 @@ authRouter.get('/users', authenticateJWT, (req: AuthenticatedRequest, res: Respo
 
 // GET /api/auth/admin-payment-info
 // For players to view their assigned Admin's UPI and QR code photo
-authRouter.get('/admin-payment-info', authenticateJWT, (req: AuthenticatedRequest, res: Response) => {
+authRouter.get('/admin-payment-info', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {
   const currentUser = db.getUserById(req.user!.id);
   if (!currentUser) return res.status(404).json({ error: 'User not found' });
 
@@ -429,7 +429,11 @@ authRouter.get('/admin-payment-info', authenticateJWT, (req: AuthenticatedReques
   const generatedQr = upiId
     ? `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(`upi://pay?pa=${upiId}&pn=${paymentAccountName}&cu=INR`)}`
     : '';
-  const upiQrCode = admin.upiQrCode || generatedQr;
+  const storedQr = await postgresStore.fetchUserPaymentQr(admin.id).catch((err) => {
+    console.error('[auth] Admin payment QR lookup failed:', err);
+    return null;
+  });
+  const upiQrCode = storedQr || admin.upiQrCode || generatedQr;
 
   if (!upiId && !upiQrCode) {
     return res.status(404).json({ error: 'ADMIN_PAYMENT_DETAILS_NOT_CONFIGURED' });
@@ -443,6 +447,23 @@ authRouter.get('/admin-payment-info', authenticateJWT, (req: AuthenticatedReques
     paymentAccountName,
   });
 });
+
+// GET /api/auth/payment-qr
+// Loads the authenticated user's QR image only when the payment settings screen is opened.
+authRouter.get(
+  '/payment-qr',
+  authenticateJWT,
+  requireRole(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.OWNER),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const qrCode = await postgresStore.fetchUserPaymentQr(req.user!.id);
+      return res.json({ upiQrCode: qrCode });
+    } catch (err: any) {
+      console.error('[auth] User payment QR lookup failed:', err);
+      return res.status(503).json({ error: 'PAYMENT_QR_UNAVAILABLE' });
+    }
+  }
+);
 
 // PUT /api/auth/payment-details
 // For Admin, Super Admin, or Owner to update their UPI ID and QR code photo
@@ -463,7 +484,7 @@ authRouter.put(
     try {
       const updatedUser = db.updateUserPaymentDetails(user.id, {
         upiId: upiId !== undefined ? upiId : user.upiId,
-        upiQrCode: upiQrCode !== undefined ? (upiQrCode || undefined) : user.upiQrCode,
+        upiQrCode: upiQrCode !== undefined ? upiQrCode : user.upiQrCode,
         paymentAccountName: paymentAccountName !== undefined ? paymentAccountName : user.paymentAccountName,
       });
 
