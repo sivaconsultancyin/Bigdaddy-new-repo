@@ -44,6 +44,69 @@ import type {
   DurableGameSettlementInput,
 } from './postgres';
 
+type SupabaseHttpMetric = {
+  requestCount: number;
+  requestBytes: number;
+  responseBytes: number;
+  totalDurationMs: number;
+  maxDurationMs: number;
+};
+
+const supabaseHttpMetrics = new Map<string, SupabaseHttpMetric>();
+
+function flushSupabaseHttpMetrics(): void {
+  if (supabaseHttpMetrics.size === 0) return;
+  const endpoints = Array.from(supabaseHttpMetrics.entries()).map(([key, metric]) => {
+    const [method, endpoint, statusCode] = key.split(' ');
+    return {
+      method,
+      endpoint,
+      statusCode: Number(statusCode),
+      requestCount: metric.requestCount,
+      requestBytes: metric.requestBytes,
+      responseBytes: metric.responseBytes,
+      averageDurationMs: Math.round(metric.totalDurationMs / metric.requestCount),
+      maxDurationMs: metric.maxDurationMs,
+    };
+  });
+  console.log('[supabase-http-summary]', JSON.stringify({
+    windowSeconds: 60,
+    endpointCount: endpoints.length,
+    endpoints,
+    timestamp: new Date().toISOString(),
+  }));
+  supabaseHttpMetrics.clear();
+}
+
+const supabaseMetricsTimer = setInterval(flushSupabaseHttpMetrics, 60_000);
+supabaseMetricsTimer.unref?.();
+
+function recordSupabaseHttpMetric(
+  method: string,
+  pathWithQuery: string,
+  statusCode: number,
+  requestBytes: number,
+  responseBytes: number,
+  durationMs: number
+): void {
+  // Never retain query strings: they can contain user IDs or other identifiers.
+  const endpoint = pathWithQuery.split('?')[0].replace(/^\/+/, '');
+  const key = `${method} ${endpoint} ${statusCode}`;
+  const metric = supabaseHttpMetrics.get(key) ?? {
+    requestCount: 0,
+    requestBytes: 0,
+    responseBytes: 0,
+    totalDurationMs: 0,
+    maxDurationMs: 0,
+  };
+  metric.requestCount += 1;
+  metric.requestBytes += requestBytes;
+  metric.responseBytes += responseBytes;
+  metric.totalDurationMs += durationMs;
+  metric.maxDurationMs = Math.max(metric.maxDurationMs, durationMs);
+  supabaseHttpMetrics.set(key, metric);
+}
+
 export interface SupabaseHttpsCredentials {
   url: string;
   apiKey: string;
@@ -199,30 +262,49 @@ export class SupabaseHttpsStore {
       ...(options?.headers || {}),
     };
 
-    const res = await fetch(targetUrl, {
-      method,
-      headers,
-      body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
-      signal: AbortSignal.timeout(12000),
-    });
+    const requestBody = options?.body !== undefined ? JSON.stringify(options.body) : undefined;
+    const requestBytes = requestBody === undefined ? 0 : Buffer.byteLength(requestBody, 'utf8');
+    const startedAt = Date.now();
+    let statusCode = 0;
+    let responseBytes = 0;
 
-    const rawText = await res.text();
-    let parsed: any = null;
-    if (rawText) {
-      try {
-        parsed = JSON.parse(rawText);
-      } catch {
-        parsed = null;
+    try {
+      const res = await fetch(targetUrl, {
+        method,
+        headers,
+        body: requestBody,
+        signal: AbortSignal.timeout(12000),
+      });
+      statusCode = res.status;
+
+      const rawText = await res.text();
+      responseBytes = Buffer.byteLength(rawText, 'utf8');
+      let parsed: any = null;
+      if (rawText) {
+        try {
+          parsed = JSON.parse(rawText);
+        } catch {
+          parsed = null;
+        }
       }
-    }
 
-    if (!res.ok) {
-      const code = parsed?.code ? String(parsed.code) : null;
-      const msg = parsed?.message || parsed?.hint || rawText || `Supabase HTTPS error (${res.status})`;
-      throw new SupabaseHttpsApiError(res.status, code, msg);
-    }
+      if (!res.ok) {
+        const code = parsed?.code ? String(parsed.code) : null;
+        const msg = parsed?.message || parsed?.hint || rawText || `Supabase HTTPS error (${res.status})`;
+        throw new SupabaseHttpsApiError(res.status, code, msg);
+      }
 
-    return parsed as T;
+      return parsed as T;
+    } finally {
+      recordSupabaseHttpMetric(
+        method,
+        pathWithQuery,
+        statusCode,
+        requestBytes,
+        responseBytes,
+        Date.now() - startedAt
+      );
+    }
   }
 
   private async selectAll<T = any>(table: string, queryParams: string): Promise<T[]> {
@@ -1155,6 +1237,7 @@ export class SupabaseHttpsStore {
   }
 
   public async flushAndClose(): Promise<void> {
+    flushSupabaseHttpMetrics();
     try {
       await this.writeQueue;
     } catch {
