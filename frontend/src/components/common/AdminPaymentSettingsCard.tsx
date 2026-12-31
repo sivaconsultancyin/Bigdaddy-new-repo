@@ -42,6 +42,18 @@ export const AdminPaymentSettingsCard: React.FC<AdminPaymentSettingsCardProps> =
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
+    let active = true;
+    ApiClient.getMyPaymentQr()
+      .then(({ upiQrCode: storedQr }) => {
+        if (!active || !storedQr) return;
+        setUpiQrCode(storedQr);
+        setPhotoPreview(storedQr);
+      })
+      .catch((err) => console.warn('Could not load saved payment QR:', err));
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
     if (user?.upiId) setUpiId(user.upiId);
     if (user?.paymentAccountName) setPaymentAccountName(user.paymentAccountName);
     if (user?.upiQrCode) {
