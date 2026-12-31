@@ -67,6 +67,8 @@ export interface StorageSnapshot {
   auditLogs: AuditLog[];
   /** True when durable transaction or ledger history exists, even if not hydrated. */
   hasFinancialHistory?: boolean;
+  /** True when token requests exist, without hydrating their full records at startup. */
+  hasTokenRequests?: boolean;
 }
 
 export interface AviatorRoundRecord {
@@ -643,6 +645,35 @@ class SupabasePostgresStore {
     return result.rows.map(mapLedgerRow);
   }
 
+  public async fetchAuthorizedTokenRequests(userId: string, role: string): Promise<TokenRequest[]> {
+    if (!this.isReady()) throw new Error('DATABASE_NOT_READY');
+    const result = role === 'OWNER'
+      ? await this.getPool().query(
+          `SELECT id, requester_id, requester_username, requester_role, approver_id, approver_username,
+                  amount, status, note, proof_screenshot, decision_note, transaction_id, created_at, resolved_at
+           FROM public.token_requests
+           ORDER BY created_at DESC, id DESC`
+        )
+      : role === 'PLAYER'
+        ? await this.getPool().query(
+            `SELECT id, requester_id, requester_username, requester_role, approver_id, approver_username,
+                    amount, status, note, proof_screenshot, decision_note, transaction_id, created_at, resolved_at
+             FROM public.token_requests
+             WHERE requester_id = $1
+             ORDER BY created_at DESC, id DESC`,
+            [userId]
+          )
+        : await this.getPool().query(
+            `SELECT id, requester_id, requester_username, requester_role, approver_id, approver_username,
+                    amount, status, note, proof_screenshot, decision_note, transaction_id, created_at, resolved_at
+             FROM public.token_requests
+             WHERE approver_id = $1 OR requester_id = $1
+             ORDER BY created_at DESC, id DESC`,
+            [userId]
+          );
+    return result.rows.map(mapTokenRequestRow);
+  }
+
   public async loadSnapshot(options: { includeFinancialHistory?: boolean } = {}): Promise<StorageSnapshot | null> {
     if (!this.isReady()) return null;
     const pool = this.getPool();
@@ -660,6 +691,7 @@ class SupabasePostgresStore {
     const includeFinancialHistory = options.includeFinancialHistory !== false;
     const [
       historyExistsRes,
+      tokenExistsRes,
       txRes,
       ledgerRes,
       tokenReqRes,
@@ -673,6 +705,7 @@ class SupabasePostgresStore {
            EXISTS (SELECT 1 FROM public.wallet_transactions) OR
            EXISTS (SELECT 1 FROM public.ledger_entries) AS has_financial_history`
       ),
+      pool.query('SELECT EXISTS (SELECT 1 FROM public.token_requests) AS has_token_requests'),
       includeFinancialHistory
         ? pool.query(
             `SELECT id, idempotency_key, type, amount, source_wallet_id, target_wallet_id, status, metadata, created_at
@@ -718,12 +751,12 @@ class SupabasePostgresStore {
       wallets: walletsRes.rows.map(mapWalletRow),
       transactions: txRes.rows.map(mapTransactionRow),
       ledger: ledgerRes.rows.map(mapLedgerRow),
-      tokenRequests: tokenReqRes.rows.map(mapTokenRequestRow),
       withdrawalRequests: wdReqRes.rows.map(mapWithdrawalRequestRow),
       referralCodes: referralRes.rows.map(mapReferralCodeRow),
       games: gamesRes.rows.map(mapGameRow),
       auditLogs: auditRes.rows.map(mapAuditLogRow),
       hasFinancialHistory: Boolean(historyExistsRes.rows[0]?.has_financial_history),
+      hasTokenRequests: Boolean(tokenExistsRes.rows[0]?.has_token_requests),
     };
   }
 
@@ -1723,6 +1756,12 @@ class UnifiedSupabaseStore {
     return this.useHttps()
       ? this.httpsStore.fetchLedgerEntries(walletId, limit, cursor)
       : this.pgStore.fetchLedgerEntries(walletId, limit, cursor);
+  }
+
+  public async fetchAuthorizedTokenRequests(userId: string, role: string): Promise<TokenRequest[]> {
+    return this.useHttps()
+      ? this.httpsStore.fetchAuthorizedTokenRequests(userId, role)
+      : this.pgStore.fetchAuthorizedTokenRequests(userId, role);
   }
 
   public async loadSnapshot(options: { includeFinancialHistory?: boolean } = {}): Promise<StorageSnapshot | null> {
