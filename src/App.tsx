@@ -5,7 +5,7 @@ import { Header } from '../frontend/src/components/common/Header';
 import { TokenRequestModal } from '../frontend/src/components/common/TokenRequestModal';
 import { MobileBottomNav, MobileTab } from '../frontend/src/components/common/MobileBottomNav';
 import { PlayerSideNav } from '../frontend/src/components/player/PlayerSideNav';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, MoreVertical, X } from 'lucide-react';
 import { ApiStatusBanner } from '../frontend/src/components/common/ApiStatusBanner';
 import { GameResultPopup } from '../frontend/src/components/common/GameResultPopup';
 import { UserRole } from '../shared/src/types';
@@ -33,6 +33,7 @@ const PageLoading: React.FC = () => (
 const MainLayout: React.FC = () => {
   const { user, loading, refreshWallet, refreshUser, configError, authError, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<MobileTab>('games');
+  const [isPlayerNavOpen, setIsPlayerNavOpen] = useState(false);
   const [activeGameCode, setActiveGameCode] = useState<string | null>(null);
   const [isCricketProfileOpen, setIsCricketProfileOpen] = useState(false);
   const [isTokenRequestOpen, setIsTokenRequestOpen] = useState(false);
@@ -97,6 +98,7 @@ const MainLayout: React.FC = () => {
   const playerNavigate = (tab: MobileTab) => {
     setActiveGameCode(null);
     setActiveTab(tab);
+    setIsPlayerNavOpen(false);
   };
 
   return (
@@ -109,9 +111,28 @@ const MainLayout: React.FC = () => {
           onOpenDeposit={() => playerNavigate('deposit')}
           onOpenWithdrawal={() => playerNavigate('withdrawal')}
         />
-        <div className={isPlayer && !activeGameCode ? 'flex flex-1 min-w-0 items-stretch' : 'flex-1 min-w-0 flex flex-col'}>
-          {isPlayer && !activeGameCode && activeTab !== 'cricket' && (
-            <PlayerSideNav activeTab={activeTab} onSelectTab={playerNavigate} />
+        <div className={isPlayer && !activeGameCode ? 'relative flex flex-1 min-w-0 items-stretch' : 'flex-1 min-w-0 flex flex-col'}>
+          {isPlayer && !activeGameCode && (
+            <>
+              <button
+                type="button"
+                onClick={() => setIsPlayerNavOpen((open) => !open)}
+                aria-label={isPlayerNavOpen ? 'Close player navigation' : 'Open player navigation'}
+                aria-expanded={isPlayerNavOpen}
+                aria-controls="player-navigation-drawer"
+                className="absolute left-2 top-2 z-40 flex h-9 w-9 items-center justify-center rounded-lg border border-amber-500/40 bg-zinc-950/95 text-amber-300 shadow-lg backdrop-blur focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              >
+                {isPlayerNavOpen ? <X className="h-5 w-5" /> : <MoreVertical className="h-5 w-5" />}
+              </button>
+              {isPlayerNavOpen && (
+                <>
+                  <button type="button" aria-label="Close player navigation" onClick={() => setIsPlayerNavOpen(false)} className="fixed inset-0 z-20 bg-black/50" />
+                  <div id="player-navigation-drawer" className="absolute left-0 top-0 z-30 h-full min-h-[calc(100dvh-3.5rem)] shadow-2xl">
+                    <PlayerSideNav activeTab={activeTab} onSelectTab={playerNavigate} />
+                  </div>
+                </>
+              )}
+            </>
           )}
           <main className="flex-1 min-w-0">
             <Suspense fallback={<PageLoading />}>
