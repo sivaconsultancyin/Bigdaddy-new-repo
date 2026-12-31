@@ -53,9 +53,13 @@ tokenRequestRouter.post('/create', authenticateJWT, async (req: AuthenticatedReq
 });
 
 // GET /api/requests/list
-tokenRequestRouter.get('/list', authenticateJWT, (req: AuthenticatedRequest, res: Response) => {
-  const requests = db.getAuthorizedTokenRequests(req.user!.id);
-  return res.json({ requests });
+tokenRequestRouter.get('/list', authenticateJWT, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const requests = await db.loadAuthorizedTokenRequests(req.user!.id);
+    return res.json({ requests });
+  } catch (err: any) {
+    return res.status(503).json({ error: err.message || 'Unable to load token requests' });
+  }
 });
 
 // POST /api/requests/:id/approve

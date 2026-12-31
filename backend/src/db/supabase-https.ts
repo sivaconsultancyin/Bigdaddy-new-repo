@@ -503,6 +503,21 @@ export class SupabaseHttpsStore {
     return Array.isArray(rows) ? rows.map(mapLedgerRow) : [];
   }
 
+  public async fetchAuthorizedTokenRequests(userId: string, role: string): Promise<TokenRequest[]> {
+    if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
+    const filter = role === 'OWNER'
+      ? ''
+      : role === 'PLAYER'
+        ? `&requester_id=eq.${encodeURIComponent(userId)}`
+        : `&or=${encodeURIComponent(`(approver_id.eq.${userId},requester_id.eq.${userId})`)}`;
+    const rows = await this.selectAll<any>(
+      'token_requests',
+      `select=*&order=created_at.desc,id.desc${filter}`,
+      'authorized-token-requests'
+    );
+    return rows.map(mapTokenRequestRow);
+  }
+
   public async loadSnapshot(options: { includeFinancialHistory?: boolean } = {}): Promise<StorageSnapshot | null> {
     if (!this.isReady()) return null;
 
@@ -512,7 +527,7 @@ export class SupabaseHttpsStore {
     ]);
 
     const includeFinancialHistory = options.includeFinancialHistory !== false;
-    const [historyRows, tokenReqRows, wdReqRows, referralRows, gameRows, auditRows] =
+    const [historyRows, tokenExistsRows, wdReqRows, referralRows, gameRows, auditRows] =
       await Promise.all([
         includeFinancialHistory
           ? Promise.all([
@@ -523,7 +538,7 @@ export class SupabaseHttpsStore {
               this.request<any[]>('GET', 'wallet_transactions?select=id&limit=1', { metricSource: 'snapshot:financial-history-exists:wallet_transactions' }),
               this.request<any[]>('GET', 'ledger_entries?select=id&limit=1', { metricSource: 'snapshot:financial-history-exists:ledger_entries' }),
             ]),
-        this.selectAll('token_requests', 'select=*&order=created_at.asc,id.asc'),
+        this.request<any[]>('GET', 'token_requests?select=id&limit=1', { metricSource: 'snapshot:token-requests-exists' }),
         this.selectAll('withdrawal_requests', 'select=*&order=created_at.asc,id.asc'),
         this.selectAll('referral_codes', 'select=*&order=code.asc'),
         this.selectAll('games', 'select=*&order=id.asc'),
@@ -541,8 +556,9 @@ export class SupabaseHttpsStore {
       wallets: walletsRows.map(mapWalletRow),
       transactions: txRows.map(mapTransactionRow),
       ledger: ledgerRows.map(mapLedgerRow),
+      tokenRequests: [],
       hasFinancialHistory,
-      tokenRequests: tokenReqRows.map(mapTokenRequestRow),
+      hasTokenRequests: Array.isArray(tokenExistsRows) && tokenExistsRows.length > 0,
       withdrawalRequests: wdReqRows.map(mapWithdrawalRequestRow),
       referralCodes: referralRows.map(mapReferralCodeRow),
       games: gameRows.map(mapGameRow),
