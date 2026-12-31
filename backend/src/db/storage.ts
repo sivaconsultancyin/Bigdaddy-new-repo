@@ -146,6 +146,7 @@ export class StorageEngine {
       snapshot.transactions.length === 0 &&
       snapshot.ledger.length === 0 &&
       snapshot.tokenRequests.length === 0 &&
+      snapshot.hasTokenRequests !== true &&
       snapshot.withdrawalRequests.length === 0 &&
       snapshot.referralCodes.length === 0 &&
       snapshot.auditLogs.length === 0 &&
@@ -1287,6 +1288,17 @@ export class StorageEngine {
       postgresStore.persistTokenRequest(request);
     }
     return request;
+  }
+
+  public async loadAuthorizedTokenRequests(userId: string): Promise<TokenRequest[]> {
+    const user = this.getUserById(userId);
+    if (!user) return [];
+    if (!postgresStore.isConfigured() || !postgresStore.isReady()) {
+      return this.getAuthorizedTokenRequests(userId);
+    }
+    const requests = await postgresStore.fetchAuthorizedTokenRequests(user.id, user.role);
+    for (const request of requests) this.tokenRequests.set(request.id, request);
+    return requests;
   }
 
   public getAuthorizedTokenRequests(userId: string): TokenRequest[] {
