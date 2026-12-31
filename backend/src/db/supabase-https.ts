@@ -527,7 +527,7 @@ export class SupabaseHttpsStore {
         this.selectAll('withdrawal_requests', 'select=*&order=created_at.asc,id.asc'),
         this.selectAll('referral_codes', 'select=*&order=code.asc'),
         this.selectAll('games', 'select=*&order=id.asc'),
-        this.request<any[]>('GET', 'audit_logs?select=*&order=timestamp.desc,id.desc&limit=500', { metricSource: 'snapshot:audit_logs:latest-500' }),
+        this.request<any[]>('GET', 'audit_logs?select=*&order=timestamp.desc,id.desc&limit=100', { metricSource: 'snapshot:audit_logs:latest-500' }),
       ]);
 
     const txRows = includeFinancialHistory ? historyRows[0] : [];
