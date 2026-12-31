@@ -34,6 +34,7 @@ export class DragonTigerEngine {
   private listeners: Set<DragonTigerEventListener> = new Set();
   private timer: NodeJS.Timeout | null = null;
   private initialized = false;
+  private roundReady = false;
   private readonly durableWorker = new DurableGameWorker('game-dragon-tiger', () => this.initializeDurableRound(), () => {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
@@ -121,11 +122,11 @@ export class DragonTigerEngine {
 
   private async initializeDurableRound():Promise<void> {
     const latest=await postgresStore.fetchLatestGameRound('game-dragon-tiger');
-    if(!latest){this.startBettingPhase();return;}
+    if(!latest){await this.startBettingPhase();return;}
     this.roundCount=latest.roundNumber;
     const state=latest.state as any;
     const restoredRound=state?.round as DragonTigerRound | undefined;
-    if(!restoredRound){this.startBettingPhase();return;}
+    if(!restoredRound){await this.startBettingPhase();return;}
     this.currentRound=restoredRound;
     this.dragonCard=state.dragonCard || restoredRound.dragonCard || null;
     this.tigerCard=state.tigerCard || restoredRound.tigerCard || null;
@@ -151,6 +152,7 @@ export class DragonTigerEngine {
       this.currentRound[key]=fromPaise(toPaise(this.currentRound[key])+toPaise(bet.amount));
     }
     if(latest.status==='WAITING'){
+      this.roundReady = true;
       this.currentRound.status=DragonTigerRoundStatus.BETTING;
       this.emit('dragon_tiger:round_betting',{round:this.getPublicRoundState(),history:this.getHistory()});
       const remaining=Math.max(0,this.currentRound.bettingEndsAt-Date.now());
@@ -163,11 +165,12 @@ export class DragonTigerEngine {
       await this.startResultPhase();
       return;
     }
-    this.startBettingPhase();
+    await this.startBettingPhase();
   }
 
   // --- 1. BETTING PHASE ---
-  private startBettingPhase() {
+  private async startBettingPhase(): Promise<void> {
+    this.roundReady = false;
     if (this.timer) clearTimeout(this.timer);
 
     this.roundCount++;
@@ -209,7 +212,8 @@ export class DragonTigerEngine {
       tieBetAmount: '0',
     };
 
-    void this.persistDurableRound('WAITING',true).catch((error)=>console.error('Dragon Tiger round persistence failed:',error));
+    await this.persistDurableRound('WAITING',true);
+    this.roundReady = true;
 
     this.emit('dragon_tiger:round_betting', {
       round: this.getPublicRoundState(),
@@ -226,6 +230,7 @@ export class DragonTigerEngine {
   private async startRevealingPhase() {
     if (this.timer) clearTimeout(this.timer);
 
+    this.roundReady = false;
     this.currentRound.status = DragonTigerRoundStatus.REVEALING;
     this.currentRound.dragonCard = this.dragonCard;
     this.currentRound.tigerCard = this.tigerCard;
@@ -338,7 +343,7 @@ export class DragonTigerEngine {
 
     // Schedule transition to next round
     this.timer = setTimeout(() => {
-      this.startBettingPhase();
+      void this.startBettingPhase().catch((error)=>{this.roundReady=false;console.error('Dragon Tiger next-round persistence failed:',error);});
     }, this.RESULT_DURATION_MS);
   }
 
@@ -355,7 +360,7 @@ export class DragonTigerEngine {
     }
     const fencingToken = this.durableWorker.token;
 
-    if (this.currentRound.status !== DragonTigerRoundStatus.BETTING) {
+    if (!this.roundReady || this.currentRound.status !== DragonTigerRoundStatus.BETTING) {
       throw new Error('Betting is closed for this round. Please wait for the next round.');
     }
 
@@ -408,7 +413,6 @@ export class DragonTigerEngine {
     // Persist round and every selected outcome in the same database transaction as stake locks.
     const requestKey = params.idempotencyKey || crypto.randomUUID();
     const requestHash = crypto.createHash('sha256').update(requestKey).digest('hex');
-    await this.persistDurableRound('WAITING',true);
     const durableInputs = params.bets.map((bet,index)=>{
       const market=String(bet.type).toLowerCase();
       const id=`dt-bet-${requestHash.slice(0,32)}-${index}`;

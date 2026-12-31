@@ -643,7 +643,6 @@ export class RouletteEngine {
 
     // 6. Persist the round and atomically place every selection with its wallet debit.
     const requestHash = crypto.createHash('sha256').update(requestKey).digest('hex');
-    await this.persistDurableRound('WAITING',true);
     const durableInputs = normalizedBets.map((bet, index) => {
       const id = `roulette-bet-${requestHash.slice(0, 32)}-${index}`;
       return {
