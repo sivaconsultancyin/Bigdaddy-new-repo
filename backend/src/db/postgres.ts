@@ -694,7 +694,6 @@ class SupabasePostgresStore {
       tokenExistsRes,
       txRes,
       ledgerRes,
-      tokenReqRes,
       wdReqRes,
       referralRes,
       gamesRes,
@@ -720,12 +719,6 @@ class SupabasePostgresStore {
              ORDER BY timestamp ASC`
           )
         : Promise.resolve({ rows: [] }),
-      pool.query(
-        `SELECT id, requester_id, requester_username, requester_role, approver_id, approver_username,
-                amount, status, note, proof_screenshot, decision_note, transaction_id, created_at, resolved_at
-         FROM token_requests
-         ORDER BY created_at ASC`
-      ),
       pool.query(
         `SELECT id, requester_id, requester_username, approver_id, approver_username, super_admin_id,
                 super_admin_username, amount, upi_number, upi_id, qr_code_image, note, status,
