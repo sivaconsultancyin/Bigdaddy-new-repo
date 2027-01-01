@@ -47,7 +47,7 @@ export const PlayerSideNav: React.FC<PlayerSideNavProps> = ({ activeTab, onSelec
     },
     {
       id: 'history',
-      label: 'History',
+      label: 'Game History',
       icon: History,
       isActive: activeTab === 'history',
     },
