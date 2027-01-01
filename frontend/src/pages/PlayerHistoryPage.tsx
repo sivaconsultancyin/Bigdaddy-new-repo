@@ -42,7 +42,7 @@ export const PlayerHistoryPage: React.FC<Props> = ({ onBack }) => {
       const result = active === 'cricket'
         ? await ApiClient.getPlayerCricketBetHistory()
         : await ApiClient.getPlayerGameHistory(active);
-      const rows = active === 'cricket' ? result?.bets : result?.entries;
+      const rows = 'bets' in result ? result.bets : result.entries;
       setEntries(Array.isArray(rows) ? rows : []);
     } catch (err: any) {
       setEntries([]);
