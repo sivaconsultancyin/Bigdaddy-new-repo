@@ -738,6 +738,7 @@ cricketRouter.post('/matches/:matchId/bets', authenticateJWT, async (req: Authen
         return res.status(400).json({error:'INVALID_CRICKET_STAKE'});
       const decision=await submitCricketBetIntent(apiBaseUrl,sharedSecret,{
         eventId:idempotencyKey,
+        playerUserId:req.user!.id,
         matchId:String(req.params.matchId),
         marketId,
         selectionId:selection,
