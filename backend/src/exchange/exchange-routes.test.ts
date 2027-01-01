@@ -48,6 +48,10 @@ test('exchange order, cancel, provider, and settlement routes are authenticated 
   assert.ok(route.includes('EXCHANGE_EVENT_CLOSED'));
   assert.ok(route.includes("exchangeRouter.post('/internal/cricket/liquidity/reserve'"));
   assert.ok(route.includes("exchangeRouter.post('/internal/cricket/liquidity/release'"));
+  assert.ok(route.includes("exchangeRouter.post('/internal/cricket/player-order/reserve'"));
+  assert.ok(route.includes("exchangeRouter.post('/internal/cricket/player-order/release'"));
+  assert.ok(route.includes('rpc/cricket_exchange_reserve_player_order'));
+  assert.ok(route.includes('rpc/cricket_exchange_release_player_order'));
   assert.ok(route.includes('CRICKET_API_SHARED_SECRET'));
   assert.ok(route.includes('X-Cricket-Api-Signature'));
   assert.ok(route.includes('timingSafeEqual'));
