@@ -52,6 +52,7 @@ test('exchange order, cancel, provider, and settlement routes are authenticated 
   assert.ok(route.includes('X-Cricket-Api-Signature'));
   assert.ok(route.includes('timingSafeEqual'));
   assert.ok(route.includes('rpc/cricket_exchange_reserve_provider_liquidity'));
+  assert.ok(route.includes('rpc/cricket_exchange_reserve_any_provider_liquidity'));
   assert.ok(route.includes('rpc/cricket_exchange_release_provider_liquidity'));
 });
 
