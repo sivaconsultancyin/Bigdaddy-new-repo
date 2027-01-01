@@ -23,7 +23,8 @@ The entire cricket exchange pricing/market engine is owned by `sivaconsultancyin
 - Reuse the existing BigDaddy Approved Liquidity Provider wallets as the only funding source; do not create parallel provider wallets in Cricket API.
 - BigDaddy remains the financial source of truth for provider balances and player balances.
 - Cricket API owns provider eligibility selection, quote generation, order matching, market exposure calculation and market suspension. It requests a bounded reservation through a signed internal POST to BigDaddy; it never reads provider wallet balances directly.
-- BigDaddy must atomically validate provider approval, per-market limits and available wallet balance, then reserve collateral using an idempotency key and return only the reservation reference and approved amount. A reservation must be releasable/settleable idempotently.
+- BigDaddy must atomically validate provider approval, per-order and per-market limits and available wallet balance, then reserve collateral using an idempotency key and return only the reservation reference and approved amount.
+- The internal endpoints are `POST /api/exchange/internal/cricket/liquidity/reserve` and `POST /api/exchange/internal/cricket/liquidity/release`. Both require HMAC-SHA256 over `timestamp + '.' + JSON.stringify(body)`, a five-minute timestamp window and the shared `CRICKET_API_SHARED_SECRET`. Configure the same high-entropy secret in both services; never commit its value. A reservation must be releasable/settleable idempotently.
 - Cricket API must not publish executable liquidity until BigDaddy confirms the reservation. If BigDaddy is unavailable, reject/suspend; never synthesize liquidity.
 - The exact wallet/escrow transaction and reconciliation path must be implemented against the existing provider-wallet schema/RPCs after verifying their atomicity. Do not approximate it with separate balance reads and writes.
 
@@ -54,3 +55,10 @@ Continue all BigDaddy changes in existing PR #329, coordinated with Cricket API 
 - Disabled manual BigDaddy Match Odds price configuration (`CRICKET_EXCHANGE_ENGINE_OWNS_MATCH_ODDS`).
 - Added regression assertions that the legacy order-placement RPC is not reached before migration completion.
 - This is a temporary fail-closed migration gate, not the final player bet flow. It remains in place until the signed Cricket API validation + BigDaddy atomic wallet/provider reservation path is wired and tested.
+
+
+## Provider collateral bridge implementation
+- BigDaddy exposes signed internal reserve/release POST endpoints; the endpoints do not require a player JWT and do not return wallet balances.
+- Cricket API includes a standard-library HTTP client that signs the request and performs POST only. It validates all amounts as positive integer paise.
+- The BigDaddy migration checks Approved status, Cricket market status, provider per-order and per-market limits, provider Main Wallet balance, and idempotency under transaction locks. It transfers collateral into the existing shared escrow using the existing atomic wallet transfer function.
+- Unused collateral can be released idempotently to the same provider wallet. Matched liability payout/settlement is a separate remaining integration step; do not treat release as matched settlement.
