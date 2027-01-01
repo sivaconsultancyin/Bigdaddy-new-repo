@@ -10,6 +10,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$
 DECLARE
   v_candidate record;
   v_result jsonb;
+  v_existing_provider text;
   v_last_error text := 'CRICKET_LIQUIDITY_NO_ELIGIBLE_PROVIDER';
 BEGIN
   IF COALESCE(btrim(p_market_id),'')='' OR COALESCE(btrim(p_reservation_key),'')='' OR
@@ -18,6 +19,18 @@ BEGIN
      p_order_stake_paise>=1e30 OR p_amount_paise IS NULL OR p_amount_paise<=0 OR
      p_amount_paise<>trunc(p_amount_paise) OR p_amount_paise>=1e30 THEN
     RAISE EXCEPTION 'INVALID_CRICKET_LIQUIDITY_RESERVATION';
+  END IF;
+
+  -- Resolve retries before filtering on remaining capacity; an already-held
+  -- reservation must replay successfully even when it consumed the provider limit.
+  SELECT provider_user_id INTO v_existing_provider
+  FROM public.cricket_exchange_liquidity_reservations
+  WHERE reservation_key=p_reservation_key;
+  IF FOUND THEN
+    v_result:=public.cricket_exchange_reserve_provider_liquidity(
+      v_existing_provider,p_market_id,p_order_stake_paise,p_amount_paise,p_reservation_key
+    );
+    RETURN v_result || jsonb_build_object('providerUserId',v_existing_provider);
   END IF;
 
   FOR v_candidate IN
