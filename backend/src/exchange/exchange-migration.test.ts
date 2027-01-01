@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 
 const migration = await readFile(resolve(process.cwd(), 'supabase/migrations/20261221090000_hybrid_exchange_engine.sql'), 'utf8');
+const liquidityMigration = await readFile(resolve(process.cwd(), 'supabase/migrations/20270101110000_cricket_exchange_provider_liquidity_reservations.sql'), 'utf8');
 
 test('exchange stores integer paise and tracks matched fills with balanced SQL functions', () => {
   assert.ok(migration.includes('remaining_reserve numeric(30,0)'));
@@ -76,4 +77,32 @@ test('fair odds are separate from executable prices and stale or terminal matche
 
 test('provider approval and per-market risk-limit changes are audited', () => {
   for (const key of ['exchange_upsert_provider','exchange_upsert_provider_limit','LIQUIDITY_PROVIDER_UPDATED','LIQUIDITY_PROVIDER_MARKET_LIMIT_UPDATED','MARKET_CONFIGURED']) assert.ok(migration.includes(key));
+});
+
+
+test('Cricket API provider collateral is reserved atomically from existing approved BigDaddy wallets', () => {
+  for (const key of [
+    'cricket_exchange_liquidity_reservations',
+    'cricket_exchange_liquidity_movements',
+    "v_provider.status<>'APPROVED'",
+    "v_market.sport<>'CRICKET'",
+    'exchange_provider_limits',
+    'v_reserved+p_amount_paise>v_max_liability',
+    "wallet_type='PLAYER'",
+    "id='wallet-system-escrow'",
+    'public.execute_wallet_transfer(',
+    'CRICKET_LIQUIDITY_IDEMPOTENCY_CONFLICT',
+    'CRICKET_LIQUIDITY_INSUFFICIENT_PROVIDER_FUNDS',
+    'CRICKET_LIQUIDITY_LIMIT_EXCEEDED',
+    'pg_advisory_xact_lock',
+    'FOR UPDATE',
+    'cricket_exchange_release_provider_liquidity',
+    'CRICKET_LIQUIDITY_RELEASE_IDEMPOTENCY_CONFLICT',
+    'CRICKET_LIQUIDITY_RELEASE_EXCEEDS_RESERVE',
+    'ENABLE ROW LEVEL SECURITY',
+    'FROM PUBLIC,anon,authenticated',
+    'TO service_role',
+  ]) assert.ok(liquidityMigration.includes(key), `missing provider liquidity safety contract: ${key}`);
+  assert.ok(!liquidityMigration.includes('CREATE TABLE IF NOT EXISTS public.cricket_provider_wallets'));
+  assert.ok(!liquidityMigration.includes('CREATE TABLE IF NOT EXISTS public.cricket_exchange_wallets'));
 });
