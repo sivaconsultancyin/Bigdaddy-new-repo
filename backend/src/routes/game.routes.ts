@@ -1,4 +1,5 @@
 import { Router, Response } from 'express';
+import { createHash } from 'node:crypto';
 import { db } from '../db/storage';
 import { postgresStore } from '../db/postgres';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.middleware';
@@ -90,10 +91,32 @@ gameRouter.get(
     }
     const rawLimit = Number(req.query.limit ?? 100);
     const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 200) : 100;
+    const userIdFingerprint = createHash('sha256').update(req.user!.id).digest('hex').slice(0, 12);
+    const transport = postgresStore.getTransportMode();
+    console.info('[game-history-diagnostic] request', JSON.stringify({
+      gameCode,
+      userIdFingerprint,
+      transport,
+      storageReady: postgresStore.isReady(),
+      limit,
+      requestId: req.header('x-request-id') || null,
+    }));
     try {
       const entries = await postgresStore.fetchPlayerGameHistory(req.user!.id, game?.id ?? '', gameCode, limit, req.user!.username);
+      console.info('[game-history-diagnostic] result', JSON.stringify({
+        gameCode,
+        userIdFingerprint,
+        transport,
+        entryCount: entries.length,
+      }));
       return res.json({ gameCode, entries });
     } catch (err: any) {
+      console.error('[game-history-diagnostic] failure', JSON.stringify({
+        gameCode,
+        userIdFingerprint,
+        transport,
+        errorCode: String(err?.code || err?.message || 'UNKNOWN').slice(0, 120),
+      }));
       console.error('[game-history] Failed to load player history:', err);
       return res.status(503).json({ error: 'GAME_HISTORY_TEMPORARILY_UNAVAILABLE' });
     }
