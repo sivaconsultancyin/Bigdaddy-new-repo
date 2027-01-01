@@ -37,6 +37,8 @@ test('order book exposes opposite-side executable quotes and price-time order le
 test('exchange order, cancel, provider, and settlement routes are authenticated and idempotent', () => {
   assert.ok(route.includes("exchangeRouter.post('/markets/:marketId/orders'"));
   assert.ok(route.includes('rpc/exchange_place_order'));
+  assert.ok(route.includes("CRICKET_EXCHANGE_ENGINE_MIGRATION_IN_PROGRESS"));
+  assert.ok(route.indexOf("CRICKET_EXCHANGE_ENGINE_MIGRATION_IN_PROGRESS") < route.indexOf("rpc/exchange_place_order"));
   assert.ok(route.includes('Idempotency-Key'));
   assert.ok(route.includes("exchangeRouter.delete('/orders/:orderId'"));
   assert.ok(route.includes('rpc/exchange_cancel_order'));
