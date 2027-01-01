@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export type CricketBetIntent = {
   eventId: string;
+  playerUserId: string;
   matchId: string;
   marketId: string;
   selectionId: string;
@@ -32,6 +33,7 @@ export async function submitCricketBetIntent(
 ): Promise<CricketBetDecision> {
   if (!apiBaseUrl.trim() || !sharedSecret.trim() ||
       !intent.eventId.trim() || intent.eventId.length > 160 ||
+      !intent.playerUserId.trim() || intent.playerUserId.length > 160 ||
       !intent.matchId.trim() || intent.matchId.length > 80 ||
       !intent.marketId.trim() || intent.marketId.length > 160 ||
       !intent.selectionId.trim() || intent.selectionId.length > 120 ||
