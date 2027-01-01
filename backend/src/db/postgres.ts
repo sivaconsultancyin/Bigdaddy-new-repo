@@ -1415,7 +1415,7 @@ class SupabasePostgresStore {
         `SELECT id, round_id, round_number, bet_amount, auto_cashout_multiplier,
                 cashed_out_multiplier, win_amount, status, created_at, settled_at
          FROM public.aviator_bets
-         WHERE user_id = $1 OR ($3 <> '' AND username = $3)
+         WHERE user_id = $1 OR ($3 <> '' AND LOWER(BTRIM(username)) = LOWER(BTRIM($3)))
          ORDER BY created_at DESC
          LIMIT $2`,
         [userId, safeLimit, username]
