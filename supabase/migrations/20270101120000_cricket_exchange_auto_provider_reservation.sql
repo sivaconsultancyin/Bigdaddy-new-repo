@@ -21,6 +21,9 @@ BEGIN
     RAISE EXCEPTION 'INVALID_CRICKET_LIQUIDITY_RESERVATION';
   END IF;
 
+  -- Serialize the reservation key globally so concurrent retries cannot select different providers.
+  PERFORM pg_advisory_xact_lock(hashtextextended('CRICKET_LIQUIDITY_RESERVATION_KEY:'||p_reservation_key,0));
+
   -- Resolve retries before filtering on remaining capacity; an already-held
   -- reservation must replay successfully even when it consumed the provider limit.
   SELECT provider_user_id INTO v_existing_provider
