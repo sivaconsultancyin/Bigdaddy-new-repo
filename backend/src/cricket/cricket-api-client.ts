@@ -30,10 +30,16 @@ export async function submitCricketBetIntent(
   intent: CricketBetIntent,
   fetchImpl: typeof fetch = fetch,
 ): Promise<CricketBetDecision> {
-  if (!Number.isSafeInteger(intent.stakePaise) || intent.stakePaise <= 0 ||
-      !Number.isFinite(intent.displayedOdds) || intent.displayedOdds <= 1 ||
+  if (!apiBaseUrl.trim() || !sharedSecret.trim() ||
+      !intent.eventId.trim() || intent.eventId.length > 160 ||
+      !intent.matchId.trim() || intent.matchId.length > 80 ||
+      !intent.marketId.trim() || intent.marketId.length > 160 ||
+      !intent.selectionId.trim() || intent.selectionId.length > 120 ||
+      !Number.isSafeInteger(intent.stakePaise) || intent.stakePaise <= 0 ||
+      intent.stakePaise > 1_000_000_000_000 ||
+      !Number.isFinite(intent.displayedOdds) || intent.displayedOdds <= 1 || intent.displayedOdds > 1000 ||
       !Number.isSafeInteger(intent.quoteVersion) || intent.quoteVersion < 1 ||
-      !intent.idempotencyKey.trim()) {
+      !intent.idempotencyKey.trim() || intent.idempotencyKey.length > 128) {
     throw new Error('INVALID_CRICKET_BET_INTENT');
   }
   const body = JSON.stringify(intent);
