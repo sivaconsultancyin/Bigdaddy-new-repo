@@ -600,7 +600,7 @@ export class ApiClient {
 
   public static async getPlayerGameHistory(gameCode: 'aviator' | 'roulette' | 'dice' | 'dragon-tiger' | 'andar-bahar') {
     return this.request<{ gameCode: string; entries: any[] }>(
-      `/games/${encodeURIComponent(gameCode)}/history?limit=100`
+      `/games/player-history/${encodeURIComponent(gameCode)}?limit=100`
     );
   }
 
