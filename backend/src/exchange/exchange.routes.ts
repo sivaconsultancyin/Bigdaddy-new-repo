@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHmac, timingSafeEqual } from 'node:crypto';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { UserRole } from '../../../shared/src/types';
 import { parseSupabaseHttpsConfig } from '../db/supabase-https';
@@ -70,12 +70,76 @@ function publicExchangePayload(value: any): any {
     .map(([key, child]) => [key, publicExchangePayload(child)]));
 }
 
+function verifyCricketApiServiceRequest(req: any): boolean {
+  const secret = String(process.env.CRICKET_API_SHARED_SECRET || '').trim();
+  const timestamp = String(req.get('X-Cricket-Api-Timestamp') || '').trim();
+  const signature = String(req.get('X-Cricket-Api-Signature') || '').trim();
+  if (!secret || !/^\\d+$/.test(timestamp) ||
+      Math.abs(Math.floor(Date.now() / 1000) - Number(timestamp)) > 300 ||
+      !/^sha256=[a-f0-9]{64}$/i.test(signature)) return false;
+  const body = JSON.stringify(req.body ?? {});
+  const expected = createHmac('sha256', secret).update(timestamp + '.' + body).digest();
+  const supplied = Buffer.from(signature.slice(7), 'hex');
+  return supplied.length === expected.length && timingSafeEqual(expected, supplied);
+}
+
 function publicError(error: any, fallback: string) {
   const code = String(error?.message || error?.code || fallback);
   const known = /^(EXCHANGE_|INVALID_|INSUFFICIENT_|MAIN_WALLET_|BET_ESCROW_|IDEMPOTENCY_)/.test(code);
   return { status: Number(error?.status) >= 400 && Number(error?.status) < 500 ? Number(error.status) : known ? 400 : 503,
     body: { error: code || fallback } };
 }
+
+// Internal service-to-service collateral bridge. These endpoints never expose wallet balances.
+exchangeRouter.post('/internal/cricket/liquidity/reserve', async (req, res) => {
+  if (!verifyCricketApiServiceRequest(req)) return res.status(401).json({ error: 'INVALID_CRICKET_API_SIGNATURE' });
+  const providerUserId = String(req.body?.providerUserId || '').trim();
+  const marketId = String(req.body?.marketId || '').trim();
+  const reservationKey = String(req.body?.reservationKey || '').trim();
+  const orderStakePaise = String(req.body?.orderStakePaise ?? '');
+  const amountPaise = String(req.body?.amountPaise ?? '');
+  if (!providerUserId || !marketId || !/^[A-Za-z0-9:_-]{8,180}$/.test(reservationKey) ||
+      !/^\\d+$/.test(orderStakePaise) || !/^\\d+$/.test(amountPaise) ||
+      BigInt(orderStakePaise) <= 0n || BigInt(amountPaise) <= 0n ||
+      BigInt(orderStakePaise) > BigInt(Number.MAX_SAFE_INTEGER) ||
+      BigInt(amountPaise) > BigInt(Number.MAX_SAFE_INTEGER)) {
+    return res.status(400).json({ error: 'INVALID_CRICKET_LIQUIDITY_RESERVATION' });
+  }
+  try {
+    const result = await supabaseRequest<any>('POST', 'rpc/cricket_exchange_reserve_provider_liquidity', {
+      p_provider_user_id: providerUserId, p_market_id: marketId,
+      p_order_stake_paise: orderStakePaise, p_amount_paise: amountPaise,
+      p_reservation_key: reservationKey,
+    });
+    return res.json(result);
+  } catch (error: any) {
+    const mapped = publicError(error, 'CRICKET_LIQUIDITY_RESERVATION_FAILED');
+    return res.status(mapped.status).json(mapped.body);
+  }
+});
+
+exchangeRouter.post('/internal/cricket/liquidity/release', async (req, res) => {
+  if (!verifyCricketApiServiceRequest(req)) return res.status(401).json({ error: 'INVALID_CRICKET_API_SIGNATURE' });
+  const reservationId = String(req.body?.reservationId || '').trim();
+  const idempotencyKey = String(req.body?.idempotencyKey || '').trim();
+  const amountPaise = String(req.body?.amountPaise ?? '');
+  if (!/^[0-9a-f-]{36}$/i.test(reservationId) ||
+      !/^[A-Za-z0-9:_-]{8,180}$/.test(idempotencyKey) ||
+      !/^\\d+$/.test(amountPaise) || BigInt(amountPaise) <= 0n ||
+      BigInt(amountPaise) > BigInt(Number.MAX_SAFE_INTEGER)) {
+    return res.status(400).json({ error: 'INVALID_CRICKET_LIQUIDITY_RELEASE' });
+  }
+  try {
+    const result = await supabaseRequest<any>('POST', 'rpc/cricket_exchange_release_provider_liquidity', {
+      p_reservation_id: reservationId, p_amount_paise: amountPaise,
+      p_idempotency_key: idempotencyKey,
+    });
+    return res.json(result);
+  } catch (error: any) {
+    const mapped = publicError(error, 'CRICKET_LIQUIDITY_RELEASE_FAILED');
+    return res.status(mapped.status).json(mapped.body);
+  }
+});
 
 exchangeRouter.get('/markets', authenticateJWT, async (req, res) => {
   try {
