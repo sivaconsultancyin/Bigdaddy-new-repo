@@ -101,6 +101,7 @@ test('Cricket API provider collateral is reserved atomically from existing appro
     'cricket_exchange_release_provider_liquidity',
     'CRICKET_LIQUIDITY_RELEASE_IDEMPOTENCY_CONFLICT',
     'CRICKET_LIQUIDITY_RELEASE_EXCEEDS_RESERVE',
+    'GRANT EXECUTE ON FUNCTION public.cricket_exchange_reserve_provider_liquidity(text,text,numeric,numeric,text) TO service_role',
     'ENABLE ROW LEVEL SECURITY',
     'FROM PUBLIC,anon,authenticated',
     'TO service_role',
