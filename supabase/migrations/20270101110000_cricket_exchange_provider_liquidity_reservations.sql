@@ -195,5 +195,5 @@ $$;
 
 REVOKE ALL ON FUNCTION public.cricket_exchange_reserve_provider_liquidity(text,text,numeric,numeric,text) FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.cricket_exchange_release_provider_liquidity(uuid,numeric,text) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.cricket_exchange_reserve_provider_liquidity(text,text,numeric,text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.cricket_exchange_reserve_provider_liquidity(text,text,numeric,numeric,text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.cricket_exchange_release_provider_liquidity(uuid,numeric,text) TO service_role;
