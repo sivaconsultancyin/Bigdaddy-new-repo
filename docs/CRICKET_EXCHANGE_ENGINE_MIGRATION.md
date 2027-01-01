@@ -62,3 +62,10 @@ Continue all BigDaddy changes in existing PR #329, coordinated with Cricket API 
 - Cricket API includes a standard-library HTTP client that signs the request and performs POST only. It validates all amounts as positive integer paise.
 - The BigDaddy migration checks Approved status, Cricket market status, provider per-order and per-market limits, provider Main Wallet balance, and idempotency under transaction locks. It transfers collateral into the existing shared escrow using the existing atomic wallet transfer function.
 - Unused collateral can be released idempotently to the same provider wallet. Matched liability payout/settlement is a separate remaining integration step; do not treat release as matched settlement.
+
+## Player Match Odds request bridge (current PR state)
+- The authenticated Player `POST /matches/:matchId/bets` route now sends Match Odds intents to Cricket API using the signed POST client. It requires `CRICKET_API_BASE_URL` and `CRICKET_API_SHARED_SECRET`, plus `marketId`, `quoteVersion`, and `displayedOdds` in the request body.
+- The request carries match, selection, side, integer-paise stake, quote version and the caller's idempotency key. A Cricket API rejection is returned as HTTP 409. BigDaddy performs no wallet read or debit for rejected Match Odds intents.
+- If Cricket API ever returns accepted before the durable BigDaddy order/escrow commit path is implemented, BigDaddy returns a fail-closed HTTP 503 and does not debit the wallet. This prevents an accepted upstream intent from becoming an untracked player debit.
+- Cricket API currently deliberately rejects because executable approved liquidity and the durable acceptance/reservation lifecycle are not complete. Therefore this bridge is contract wiring only, not live betting.
+- Next required step: implement the durable accepted-decision lifecycle across Cricket API order reservation and BigDaddy atomic player stake transfer + bet/ledger persistence, with compensation and replay tests before enabling acceptance.
