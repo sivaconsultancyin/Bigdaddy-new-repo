@@ -32,6 +32,7 @@ GRANT SELECT,INSERT,UPDATE ON public.cricket_exchange_liquidity_reservations,
 CREATE OR REPLACE FUNCTION public.cricket_exchange_reserve_provider_liquidity(
   p_provider_user_id text,
   p_market_id text,
+  p_order_stake_paise numeric,
   p_amount_paise numeric,
   p_reservation_key text
 ) RETURNS jsonb
@@ -45,11 +46,13 @@ DECLARE
   v_existing public.cricket_exchange_liquidity_reservations%ROWTYPE;
   v_reserved numeric(30,0);
   v_max_liability numeric(30,0);
+  v_max_order numeric(30,0);
   v_reservation_id uuid;
   v_transfer jsonb;
 BEGIN
   IF COALESCE(btrim(p_provider_user_id),'')='' OR COALESCE(btrim(p_market_id),'')='' OR
      COALESCE(btrim(p_reservation_key),'')='' OR length(p_reservation_key)>180 OR
+     p_order_stake_paise IS NULL OR p_order_stake_paise<=0 OR p_order_stake_paise<>trunc(p_order_stake_paise) OR p_order_stake_paise>=1e30 OR
      p_amount_paise IS NULL OR p_amount_paise<=0 OR p_amount_paise<>trunc(p_amount_paise) OR p_amount_paise>=1e30 THEN
     RAISE EXCEPTION 'INVALID_CRICKET_LIQUIDITY_RESERVATION';
   END IF;
@@ -81,6 +84,8 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'CRICKET_LIQUIDITY_MARKET_NOT_ENABLED'; END IF;
 
   v_max_liability:=LEAST(v_provider.max_market_liability,v_limit.max_market_liability);
+  v_max_order:=LEAST(v_provider.max_order_stake,v_limit.max_order_stake);
+  IF p_order_stake_paise>v_max_order THEN RAISE EXCEPTION 'CRICKET_LIQUIDITY_ORDER_LIMIT_EXCEEDED'; END IF;
   SELECT COALESCE(SUM(reserved_paise-released_paise),0) INTO v_reserved
     FROM public.cricket_exchange_liquidity_reservations
     WHERE provider_user_id=p_provider_user_id AND market_id=p_market_id AND status='ACTIVE';
@@ -186,7 +191,7 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.cricket_exchange_reserve_provider_liquidity(text,text,numeric,text) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.cricket_exchange_reserve_provider_liquidity(text,text,numeric,numeric,text) FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.cricket_exchange_release_provider_liquidity(uuid,numeric,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.cricket_exchange_reserve_provider_liquidity(text,text,numeric,text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.cricket_exchange_release_provider_liquidity(uuid,numeric,text) TO service_role;
