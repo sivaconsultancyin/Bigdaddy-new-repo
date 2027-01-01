@@ -1,0 +1,71 @@
+name: API Load Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: "HTTPS URL of an isolated TEST backend only (production is blocked)"
+        required: true
+        type: string
+      vus:
+        description: "Concurrent virtual users for this controlled test"
+        required: true
+        default: "10"
+        type: choice
+        options: ["10", "25", "50", "100"]
+      duration:
+        description: "Test duration"
+        required: true
+        default: "30s"
+        type: choice
+        options: ["30s", "60s"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-load-test
+  cancel-in-progress: false
+
+jobs:
+  load-test:
+    name: Controlled API health load test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Validate test target
+        env:
+          BASE_URL: ${{ inputs.target_url }}
+        run: |
+          if [[ "$BASE_URL" != https://* ]]; then
+            echo "Only HTTPS test URLs are allowed."
+            exit 1
+          fi
+          if [[ "$BASE_URL" == *"bigdaddy-casino-backend-6ig0.onrender.com"* || "$BASE_URL" == *"bigdaddy-casino-frontend.onrender.com"* ]]; then
+            echo "Production Bigdaddy URLs are blocked. Use an isolated test backend."
+            exit 1
+          fi
+      - name: Run k6 health endpoint test
+        env:
+          BASE_URL: ${{ inputs.target_url }}
+          VUS: ${{ inputs.vus }}
+          DURATION: ${{ inputs.duration }}
+        run: |
+          mkdir -p load-results
+          docker run --rm \
+            -e BASE_URL -e VUS -e DURATION \
+            -v "$PWD/tests/load:/scripts:ro" \
+            -v "$PWD/load-results:/results" \
+            grafana/k6:0.54.0 run \
+            --summary-export=/results/summary.json \
+            /scripts/health.k6
+      - name: Upload load test summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-load-test-summary
+          path: load-results/summary.json
+          if-no-files-found: ignore
+          retention-days: 14
