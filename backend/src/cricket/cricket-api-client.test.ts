@@ -52,3 +52,21 @@ test('verifies signed push event and rejects stale or tampered event', () => {
   assert.equal(verifyCricketWebhook(body + 'x', timestamp, signature, secret, 1700000000), false);
   assert.equal(verifyCricketWebhook(body, timestamp, signature, secret, 1700000400), false);
 });
+
+test('rejects incomplete intent and missing shared secret before network request', async () => {
+  let calls = 0;
+  const fetchMock = async () => { calls += 1; return new Response('{}'); };
+  const valid = {
+    eventId: 'e', matchId: 'm', marketId: 'x', selectionId: 'a', side: 'BACK' as const,
+    stakePaise: 10000, displayedOdds: 2, quoteVersion: 1, idempotencyKey: 'key-12345678',
+  };
+  await assert.rejects(
+    submitCricketBetIntent('https://cricket.example', '', valid, fetchMock as unknown as typeof fetch),
+    /INVALID_CRICKET_BET_INTENT/,
+  );
+  await assert.rejects(
+    submitCricketBetIntent('https://cricket.example', 'secret', { ...valid, marketId: '' }, fetchMock as unknown as typeof fetch),
+    /INVALID_CRICKET_BET_INTENT/,
+  );
+  assert.equal(calls, 0);
+});
