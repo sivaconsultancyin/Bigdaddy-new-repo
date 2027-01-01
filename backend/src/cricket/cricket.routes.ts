@@ -638,6 +638,9 @@ cricketRouter.get('/matches/:matchId/market', authenticateJWT, async (req: Authe
 
 cricketRouter.patch('/matches/:matchId/market', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), async(req:AuthenticatedRequest,res)=>{
   const marketType=String(req.body?.marketType||'MATCH_ODDS').toUpperCase();
+  if (marketType === 'MATCH_ODDS') {
+    return res.status(409).json({ error: 'CRICKET_EXCHANGE_ENGINE_OWNS_MATCH_ODDS' });
+  }
   const marginPct=Number(req.body?.marginPercent ?? (DEFAULT_MARKET_MARGIN_BPS/100));
   if(!Number.isFinite(marginPct)||marginPct<0||marginPct>10||Math.abs(marginPct*100-Math.round(marginPct*100))>1e-8)
     return res.status(400).json({error:'INVALID_MARKET_MARGIN_PERCENT'});
