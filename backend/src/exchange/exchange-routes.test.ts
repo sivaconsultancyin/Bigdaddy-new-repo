@@ -67,7 +67,9 @@ test('Cricket Match Odds uses the exchange while legacy non-Match-Odds markets r
   assert.ok(!cricket.includes('rpc/exchange_update_fair_odds'));
   assert.ok(!cricket.includes('rpc/cricket_set_score_driven_market_priced'));
   assert.ok(cricket.includes('rpc/exchange_settle_market'));
-  assert.ok(cricket.includes('MATCH_ODDS_USE_HYBRID_EXCHANGE_ENGINE'));
+  assert.ok(cricket.includes('submitCricketBetIntent'));
+  assert.ok(cricket.includes('playerUserId:req.user!.id'));
+  assert.ok(cricket.includes('CRICKET_EXCHANGE_ACCEPTANCE_NOT_COMMITTED'));
   assert.ok(playerUi.includes('/exchange/markets?sport=CRICKET&eventId='));
   assert.ok(playerUi.includes("type:'exchange:subscribe'"));
   assert.ok(playerUi.includes('Limit Odds'));
