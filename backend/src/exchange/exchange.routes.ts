@@ -98,19 +98,26 @@ exchangeRouter.post('/internal/cricket/liquidity/reserve', async (req, res) => {
   const reservationKey = String(req.body?.reservationKey || '').trim();
   const orderStakePaise = String(req.body?.orderStakePaise ?? '');
   const amountPaise = String(req.body?.amountPaise ?? '');
-  if (!providerUserId || !marketId || !/^[A-Za-z0-9:_-]{8,180}$/.test(reservationKey) ||
-      !/^\d+$/.test(orderStakePaise) || !/^\d+$/.test(amountPaise) ||
+  if (!marketId || !/^[A-Za-z0-9:_-]{8,180}$/.test(reservationKey) ||
+      !/^\\d+$/.test(orderStakePaise) || !/^\\d+$/.test(amountPaise) ||
       BigInt(orderStakePaise) <= 0n || BigInt(amountPaise) <= 0n ||
       BigInt(orderStakePaise) > BigInt(Number.MAX_SAFE_INTEGER) ||
-      BigInt(amountPaise) > BigInt(Number.MAX_SAFE_INTEGER)) {
+      BigInt(amountPaise) > BigInt(Number.MAX_SAFE_INTEGER) ||
+      (providerUserId && providerUserId.length > 160)) {
     return res.status(400).json({ error: 'INVALID_CRICKET_LIQUIDITY_RESERVATION' });
   }
   try {
-    const result = await supabaseRequest<any>('POST', 'rpc/cricket_exchange_reserve_provider_liquidity', {
-      p_provider_user_id: providerUserId, p_market_id: marketId,
-      p_order_stake_paise: orderStakePaise, p_amount_paise: amountPaise,
-      p_reservation_key: reservationKey,
-    });
+    // Provider selection stays in BigDaddy; Cricket API receives only the reservation result.
+    const result = providerUserId
+      ? await supabaseRequest<any>('POST', 'rpc/cricket_exchange_reserve_provider_liquidity', {
+          p_provider_user_id: providerUserId, p_market_id: marketId,
+          p_order_stake_paise: orderStakePaise, p_amount_paise: amountPaise,
+          p_reservation_key: reservationKey,
+        })
+      : await supabaseRequest<any>('POST', 'rpc/cricket_exchange_reserve_any_provider_liquidity', {
+          p_market_id: marketId, p_order_stake_paise: orderStakePaise,
+          p_amount_paise: amountPaise, p_reservation_key: reservationKey,
+        });
     return res.json(result);
   } catch (error: any) {
     const mapped = publicError(error, 'CRICKET_LIQUIDITY_RESERVATION_FAILED');
