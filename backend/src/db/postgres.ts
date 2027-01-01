@@ -1407,7 +1407,7 @@ class SupabasePostgresStore {
     }));
   }
 
-  public async fetchPlayerGameHistory(userId: string, gameId: string, gameCode: string, limit = 100): Promise<any[]> {
+  public async fetchPlayerGameHistory(userId: string, gameId: string, gameCode: string, limit = 100, username = ''): Promise<any[]> {
     if (!this.isReady()) throw new Error('GAME_DATABASE_NOT_READY');
     const safeLimit = Math.min(200, Math.max(1, Math.floor(limit)));
     if (gameCode === 'aviator') {
@@ -1415,10 +1415,10 @@ class SupabasePostgresStore {
         `SELECT id, round_id, round_number, bet_amount, auto_cashout_multiplier,
                 cashed_out_multiplier, win_amount, status, created_at, settled_at
          FROM public.aviator_bets
-         WHERE user_id = $1
+         WHERE user_id = $1 OR ($3 <> '' AND username = $3)
          ORDER BY created_at DESC
          LIMIT $2`,
-        [userId, safeLimit]
+        [userId, safeLimit, username]
       );
       return result.rows.map((row: any) => ({
         id: String(row.id), roundId: String(row.round_id), roundNumber: Number(row.round_number),
@@ -1911,10 +1911,10 @@ class UnifiedSupabaseStore {
   public async fetchLatestGameRound(gameId: string): Promise<DurableGameRoundRecord | null> {
     return this.useHttps() ? this.httpsStore.fetchLatestGameRound(gameId) : this.pgStore.fetchLatestGameRound(gameId);
   }
-  public async fetchPlayerGameHistory(userId: string, gameId: string, gameCode: string, limit = 100): Promise<any[]> {
+  public async fetchPlayerGameHistory(userId: string, gameId: string, gameCode: string, limit = 100, username = ''): Promise<any[]> {
     return this.useHttps()
-      ? this.httpsStore.fetchPlayerGameHistory(userId, gameId, gameCode, limit)
-      : this.pgStore.fetchPlayerGameHistory(userId, gameId, gameCode, limit);
+      ? this.httpsStore.fetchPlayerGameHistory(userId, gameId, gameCode, limit, username)
+      : this.pgStore.fetchPlayerGameHistory(userId, gameId, gameCode, limit, username);
   }
   public async fetchAdminProfitLoss(adminId: string): Promise<any> {
     return this.useHttps()
