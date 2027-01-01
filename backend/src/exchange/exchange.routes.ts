@@ -125,6 +125,58 @@ exchangeRouter.post('/internal/cricket/liquidity/reserve', async (req, res) => {
   }
 });
 
+// Player Main Wallet collateral bridge; the signed Cricket API request supplies the authenticated BigDaddy user ID.
+exchangeRouter.post('/internal/cricket/player-order/reserve', async (req, res) => {
+  if (!verifyCricketApiServiceRequest(req)) return res.status(401).json({ error: 'INVALID_CRICKET_API_SIGNATURE' });
+  const playerUserId = String(req.body?.playerUserId || '').trim();
+  const marketId = String(req.body?.marketId || '').trim();
+  const reservationKey = String(req.body?.reservationKey || '').trim();
+  const orderStakePaise = String(req.body?.orderStakePaise ?? '');
+  const amountPaise = String(req.body?.amountPaise ?? '');
+  if (!playerUserId || playerUserId.length > 160 || !marketId ||
+      !/^[A-Za-z0-9:_-]{8,180}$/.test(reservationKey) ||
+      !/^\d+$/.test(orderStakePaise) || !/^\d+$/.test(amountPaise) ||
+      BigInt(orderStakePaise) <= 0n || BigInt(amountPaise) <= 0n ||
+      BigInt(orderStakePaise) > BigInt(Number.MAX_SAFE_INTEGER) ||
+      BigInt(amountPaise) > BigInt(Number.MAX_SAFE_INTEGER)) {
+    return res.status(400).json({ error: 'INVALID_CRICKET_PLAYER_RESERVATION' });
+  }
+  try {
+    const result = await supabaseRequest<any>('POST', 'rpc/cricket_exchange_reserve_player_order', {
+      p_player_user_id: playerUserId, p_market_id: marketId,
+      p_order_stake_paise: orderStakePaise, p_amount_paise: amountPaise,
+      p_reservation_key: reservationKey,
+    });
+    return res.json(result);
+  } catch (error: any) {
+    const mapped = publicError(error, 'CRICKET_PLAYER_RESERVATION_FAILED');
+    return res.status(mapped.status).json(mapped.body);
+  }
+});
+
+exchangeRouter.post('/internal/cricket/player-order/release', async (req, res) => {
+  if (!verifyCricketApiServiceRequest(req)) return res.status(401).json({ error: 'INVALID_CRICKET_API_SIGNATURE' });
+  const reservationId = String(req.body?.reservationId || '').trim();
+  const idempotencyKey = String(req.body?.idempotencyKey || '').trim();
+  const amountPaise = String(req.body?.amountPaise ?? '');
+  if (!/^[0-9a-f-]{36}$/i.test(reservationId) ||
+      !/^[A-Za-z0-9:_-]{8,180}$/.test(idempotencyKey) ||
+      !/^\d+$/.test(amountPaise) || BigInt(amountPaise) <= 0n ||
+      BigInt(amountPaise) > BigInt(Number.MAX_SAFE_INTEGER)) {
+    return res.status(400).json({ error: 'INVALID_CRICKET_PLAYER_RELEASE' });
+  }
+  try {
+    const result = await supabaseRequest<any>('POST', 'rpc/cricket_exchange_release_player_order', {
+      p_reservation_id: reservationId, p_amount_paise: amountPaise,
+      p_idempotency_key: idempotencyKey,
+    });
+    return res.json(result);
+  } catch (error: any) {
+    const mapped = publicError(error, 'CRICKET_PLAYER_RELEASE_FAILED');
+    return res.status(mapped.status).json(mapped.body);
+  }
+});
+
 exchangeRouter.post('/internal/cricket/liquidity/release', async (req, res) => {
   if (!verifyCricketApiServiceRequest(req)) return res.status(401).json({ error: 'INVALID_CRICKET_API_SIGNATURE' });
   const reservationId = String(req.body?.reservationId || '').trim();
