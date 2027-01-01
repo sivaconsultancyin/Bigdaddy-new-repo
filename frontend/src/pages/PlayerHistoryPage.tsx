@@ -22,10 +22,19 @@ const amountText = (value: unknown) => {
   try { return formatINR(raw); } catch { return `₹${raw}`; }
 };
 const dateText = (value: unknown) => value ? new Date(String(value)).toLocaleString() : '—';
+const cricketSelectionText = (entry: HistoryRow) => {
+  const selection = String(entry.selection ?? '').toUpperCase();
+  const market = String(entry.market_type ?? entry.marketType ?? '').toUpperCase();
+  if (market.startsWith('FANCY_')) return selection === 'A' ? 'YES' : selection === 'B' ? 'NO' : selection || '—';
+  if (selection === 'A') return String(entry.team_a ?? entry.teamA ?? 'Team A');
+  if (selection === 'B') return String(entry.team_b ?? entry.teamB ?? 'Team B');
+  return selection || '—';
+};
 const statusClass = (status: unknown) => {
   const value = String(status ?? 'UNKNOWN').toUpperCase();
   if (['WON', 'COMPLETED', 'SETTLED'].includes(value)) return 'text-emerald-300';
   if (['LOST', 'REJECTED', 'FAILED', 'CANCELLED'].includes(value)) return 'text-rose-300';
+  if (value === 'REFUNDED') return 'text-zinc-300';
   return 'text-amber-300';
 };
 
@@ -99,7 +108,7 @@ export const PlayerHistoryPage: React.FC<Props> = ({ onBack }) => {
                 </div>
                 {isCricket ? <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
                   <span className="text-zinc-400">Market <strong className="block text-zinc-100">{entry.market_type ?? entry.marketType ?? '—'}</strong></span>
-                  <span className="text-zinc-400">Selection / Side <strong className="block text-zinc-100">{entry.selection ?? '—'} / {entry.bet_side ?? entry.side ?? 'BACK'}</strong></span>
+                  <span className="text-zinc-400">Selection / Side <strong className="block text-zinc-100">{cricketSelectionText(entry)} / {entry.bet_side ?? entry.side ?? 'BACK'}</strong></span>
                   <span className="text-zinc-400">Odds <strong className="block text-zinc-100">{entry.odds ?? '—'}</strong></span>
                   <span className="text-zinc-400">Stake <strong className="block text-zinc-100">{amountText(entry.stake ?? entry.amount)}</strong></span>
                   <span className="text-zinc-400">Potential return <strong className="block text-zinc-100">{amountText(entry.potential_return ?? entry.potentialReturn)}</strong></span>
