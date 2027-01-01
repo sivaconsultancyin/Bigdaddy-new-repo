@@ -718,9 +718,6 @@ cricketRouter.post('/matches/:matchId/bets', authenticateJWT, async (req: Authen
   if(!['A','B'].includes(selection)||!['BACK','LAY'].includes(side)||!/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(amount)||Number(amount)<=0||Number(amount)>100000||!idempotencyKey)
     return res.status(400).json({error:'INVALID_CRICKET_BET_OR_IDEMPOTENCY_KEY'});
   try{
-    const playerWallet=await backendWalletService.getWalletByUserId(req.user!.id,UserRole.PLAYER);
-    const escrowWallet=await backendWalletService.getWallet(SYSTEM_WALLETS.BET_ESCROW);
-    if(!playerWallet||!escrowWallet)return res.status(503).json({error:'MAIN_WALLET_OR_ESCROW_UNAVAILABLE'});
     const match=getCricketFixture(String(req.params.matchId));
     if(!match)return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
     const marketType=String(req.body?.marketType||'').trim().toUpperCase();
@@ -758,6 +755,9 @@ cricketRouter.post('/matches/:matchId/bets', authenticateJWT, async (req: Authen
       // implemented yet, so fail closed rather than create an untracked debit.
       return res.status(503).json({error:'CRICKET_EXCHANGE_ACCEPTANCE_NOT_COMMITTED',decisionId:decision.decisionId});
     }
+    const playerWallet=await backendWalletService.getWalletByUserId(req.user!.id,UserRole.PLAYER);
+    const escrowWallet=await backendWalletService.getWallet(SYSTEM_WALLETS.BET_ESCROW);
+    if(!playerWallet||!escrowWallet)return res.status(503).json({error:'MAIN_WALLET_OR_ESCROW_UNAVAILABLE'});
     let liveScoreSnapshot: Record<string, unknown> | null = null;
     if(marketType.startsWith('FANCY_')){
       const liveScores=await getCricketLiveScoreSnapshot();
