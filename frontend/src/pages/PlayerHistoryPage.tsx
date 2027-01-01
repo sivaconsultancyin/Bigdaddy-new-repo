@@ -46,22 +46,22 @@ export const PlayerHistoryPage: React.FC<Props> = ({ onBack }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const loadHistory = useCallback(async () => {
+  const loadHistory = useCallback(async (target: HistoryTab) => {
     setLoading(true);
     setError(null);
     try {
       let rows: HistoryRow[] = [];
-      if (active === 'cricket') {
+      if (target === 'cricket') {
         const result = await ApiClient.getPlayerCricketBetHistory();
         rows = Array.isArray(result?.bets) ? result.bets : [];
-      } else if (active === 'deposit') {
+      } else if (target === 'deposit') {
         const result = await ApiClient.getPlayerTokenRequests();
         rows = Array.isArray(result?.requests) ? result.requests : [];
-      } else if (active === 'withdrawal') {
+      } else if (target === 'withdrawal') {
         const result = await ApiClient.getPlayerWithdrawalRequests();
         rows = Array.isArray(result?.requests) ? result.requests : [];
       } else {
-        const result = await ApiClient.getPlayerGameHistory(active);
+        const result = await ApiClient.getPlayerGameHistory(target);
         rows = Array.isArray(result?.entries) ? result.entries : [];
       }
       setEntries(rows);
@@ -71,23 +71,23 @@ export const PlayerHistoryPage: React.FC<Props> = ({ onBack }) => {
     } finally {
       setLoading(false);
     }
-  }, [active]);
+  }, []);
 
-  useEffect(() => { void loadHistory(); }, [loadHistory]);
+  useEffect(() => { void loadHistory('aviator'); }, [loadHistory]);
   const title = tabs.find((tab) => tab.id === active)?.label ?? 'Game History';
 
   return (
     <div className="w-full min-w-0 px-3 py-4 pb-10 space-y-4 text-zinc-100">
       <div className="flex items-center justify-between gap-2">
         <button onClick={onBack} className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-zinc-300"><ArrowLeft className="h-4 w-4" /> Back to Games</button>
-        <button onClick={() => void loadHistory()} disabled={loading} aria-label="Refresh game history" className="rounded-xl border border-zinc-700 bg-zinc-900 p-2.5 text-zinc-300 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button>
+        <button onClick={() => void loadHistory(active)} disabled={loading} aria-label="Refresh game history" className="rounded-xl border border-zinc-700 bg-zinc-900 p-2.5 text-zinc-300 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button>
       </div>
       <h1 className="text-lg font-bold text-amber-200">Game History</h1>
       <div className="flex gap-2 overflow-x-auto pb-2 [scrollbar-width:thin]">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const selected = active === tab.id;
-          return <button key={tab.id} onClick={() => setActive(tab.id)} aria-pressed={selected}
+          return <button key={tab.id} onClick={() => { setActive(tab.id); void loadHistory(tab.id); }} aria-pressed={selected}
             className={`flex shrink-0 items-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-semibold transition ${selected ? 'border-amber-400/60 bg-amber-500/15 text-amber-200' : 'border-zinc-800 bg-zinc-900 text-zinc-400'}`}>
             <Icon className="h-4 w-4" />{tab.label}
           </button>;
