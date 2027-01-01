@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS public.cricket_exchange_liquidity_reservations (
   provider_user_id text NOT NULL REFERENCES public.exchange_liquidity_providers(user_id) ON DELETE RESTRICT,
   market_id text NOT NULL REFERENCES public.exchange_markets(id) ON DELETE RESTRICT,
   reservation_key text NOT NULL UNIQUE,
+  order_stake_paise numeric(30,0) NOT NULL CHECK (order_stake_paise > 0 AND order_stake_paise = trunc(order_stake_paise)),
   reserved_paise numeric(30,0) NOT NULL CHECK (reserved_paise > 0 AND reserved_paise = trunc(reserved_paise)),
   released_paise numeric(30,0) NOT NULL DEFAULT 0 CHECK (released_paise >= 0 AND released_paise <= reserved_paise),
   status text NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','RELEASED')),
@@ -63,6 +64,7 @@ BEGIN
   IF FOUND THEN
     IF v_existing.provider_user_id IS DISTINCT FROM p_provider_user_id OR
        v_existing.market_id IS DISTINCT FROM p_market_id OR
+       v_existing.order_stake_paise IS DISTINCT FROM p_order_stake_paise OR
        v_existing.reserved_paise IS DISTINCT FROM p_amount_paise THEN
       RAISE EXCEPTION 'CRICKET_LIQUIDITY_IDEMPOTENCY_CONFLICT';
     END IF;
@@ -114,8 +116,8 @@ BEGIN
     'Cricket exchange provider liquidity escrow'
   );
   INSERT INTO public.cricket_exchange_liquidity_reservations(
-    id,provider_user_id,market_id,reservation_key,reserved_paise,status
-  ) VALUES(v_reservation_id,p_provider_user_id,p_market_id,p_reservation_key,p_amount_paise,'ACTIVE');
+    id,provider_user_id,market_id,reservation_key,order_stake_paise,reserved_paise,status
+  ) VALUES(v_reservation_id,p_provider_user_id,p_market_id,p_reservation_key,p_order_stake_paise,p_amount_paise,'ACTIVE');
 
   RETURN jsonb_build_object('reservationId',v_reservation_id,'reservedPaise',p_amount_paise,
     'releasedPaise',0,'status','ACTIVE','duplicate',false);
