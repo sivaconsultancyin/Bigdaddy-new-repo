@@ -46,6 +46,13 @@ test('exchange order, cancel, provider, and settlement routes are authenticated 
   assert.ok(route.includes('rpc/exchange_upsert_provider_limit'));
   assert.ok(route.includes('rpc/exchange_settle_market'));
   assert.ok(route.includes('EXCHANGE_EVENT_CLOSED'));
+  assert.ok(route.includes("exchangeRouter.post('/internal/cricket/liquidity/reserve'"));
+  assert.ok(route.includes("exchangeRouter.post('/internal/cricket/liquidity/release'"));
+  assert.ok(route.includes('CRICKET_API_SHARED_SECRET'));
+  assert.ok(route.includes('X-Cricket-Api-Signature'));
+  assert.ok(route.includes('timingSafeEqual'));
+  assert.ok(route.includes('rpc/cricket_exchange_reserve_provider_liquidity'));
+  assert.ok(route.includes('rpc/cricket_exchange_release_provider_liquidity'));
 });
 
 test('Cricket Match Odds uses the exchange while legacy non-Match-Odds markets remain intact', () => {
