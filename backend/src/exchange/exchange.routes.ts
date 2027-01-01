@@ -85,7 +85,7 @@ function verifyCricketApiServiceRequest(req: any): boolean {
 
 function publicError(error: any, fallback: string) {
   const code = String(error?.message || error?.code || fallback);
-  const known = /^(EXCHANGE_|INVALID_|INSUFFICIENT_|MAIN_WALLET_|BET_ESCROW_|IDEMPOTENCY_)/.test(code);
+  const known = /^(EXCHANGE_|CRICKET_LIQUIDITY_|INVALID_|INSUFFICIENT_|MAIN_WALLET_|BET_ESCROW_|IDEMPOTENCY_)/.test(code);
   return { status: Number(error?.status) >= 400 && Number(error?.status) < 500 ? Number(error.status) : known ? 400 : 503,
     body: { error: code || fallback } };
 }
