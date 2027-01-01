@@ -109,3 +109,21 @@ test('Cricket API provider collateral is reserved atomically from existing appro
   assert.ok(!liquidityMigration.includes('CREATE TABLE IF NOT EXISTS public.cricket_provider_wallets'));
   assert.ok(!liquidityMigration.includes('CREATE TABLE IF NOT EXISTS public.cricket_exchange_wallets'));
 });
+
+
+test('Cricket API can reserve from an eligible approved provider without receiving provider wallet identities', () => {
+  for (const key of [
+    'cricket_exchange_reserve_any_provider_liquidity',
+    "p.status='APPROVED'",
+    'exchange_provider_limits',
+    "w.wallet_type='PLAYER'",
+    'w.balance>=p_amount_paise',
+    'cricket_exchange_liquidity_reservations',
+    'public.cricket_exchange_reserve_provider_liquidity(',
+    "jsonb_build_object('providerUserId',v_candidate.user_id)",
+    'EXCEPTION WHEN OTHERS',
+    'REVOKE ALL ON FUNCTION public.cricket_exchange_reserve_any_provider_liquidity',
+    'TO service_role',
+  ]) assert.ok(autoProviderMigration.includes(key), 'missing automatic provider reservation guard: ' + key);
+  assert.ok(!autoProviderMigration.includes('CREATE TABLE'));
+});
