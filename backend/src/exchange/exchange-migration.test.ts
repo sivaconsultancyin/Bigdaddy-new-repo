@@ -5,6 +5,7 @@ import { test } from 'node:test';
 
 const migration = await readFile(resolve(process.cwd(), 'supabase/migrations/20261221090000_hybrid_exchange_engine.sql'), 'utf8');
 const liquidityMigration = await readFile(resolve(process.cwd(), 'supabase/migrations/20270101110000_cricket_exchange_provider_liquidity_reservations.sql'), 'utf8');
+const autoProviderMigration = await readFile(resolve(process.cwd(), 'supabase/migrations/20270101120000_cricket_exchange_auto_provider_reservation.sql'), 'utf8');
 
 test('exchange stores integer paise and tracks matched fills with balanced SQL functions', () => {
   assert.ok(migration.includes('remaining_reserve numeric(30,0)'));
