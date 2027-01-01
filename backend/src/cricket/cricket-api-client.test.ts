@@ -21,7 +21,7 @@ test('signs and sends a single bet-intent POST with idempotency', async () => {
     }), { status: 200 });
   };
   const result = await submitCricketBetIntent('https://cricket.example', secret, {
-    eventId: 'evt-1', matchId: 'm-1', marketId: 'market-1', selectionId: 'team-a',
+    eventId: 'evt-1', playerUserId: 'player-1', matchId: 'm-1', marketId: 'market-1', selectionId: 'team-a',
     side: 'BACK', stakePaise: 10000, displayedOdds: 1.9, quoteVersion: 4,
     idempotencyKey: 'player-1-bet-1',
   }, fetchMock as unknown as typeof fetch);
@@ -35,7 +35,7 @@ test('rejects invalid stake before making a network request', async () => {
   const fetchMock = async () => { calls += 1; return new Response('{}'); };
   await assert.rejects(
     submitCricketBetIntent('https://cricket.example', 's', {
-      eventId: 'e', matchId: 'm', marketId: 'x', selectionId: 'a', side: 'BACK',
+      eventId: 'e', playerUserId: 'player-1', matchId: 'm', marketId: 'x', selectionId: 'a', side: 'BACK',
       stakePaise: 0, displayedOdds: 2, quoteVersion: 1, idempotencyKey: 'k',
     }, fetchMock as unknown as typeof fetch),
     /INVALID_CRICKET_BET_INTENT/,
@@ -57,7 +57,7 @@ test('rejects incomplete intent and missing shared secret before network request
   let calls = 0;
   const fetchMock = async () => { calls += 1; return new Response('{}'); };
   const valid = {
-    eventId: 'e', matchId: 'm', marketId: 'x', selectionId: 'a', side: 'BACK' as const,
+    eventId: 'e', playerUserId: 'player-1', matchId: 'm', marketId: 'x', selectionId: 'a', side: 'BACK' as const,
     stakePaise: 10000, displayedOdds: 2, quoteVersion: 1, idempotencyKey: 'key-12345678',
   };
   await assert.rejects(
