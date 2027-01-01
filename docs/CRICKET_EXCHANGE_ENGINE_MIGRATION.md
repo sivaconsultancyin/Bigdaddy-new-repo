@@ -69,3 +69,10 @@ Continue all BigDaddy changes in existing PR #329, coordinated with Cricket API 
 - If Cricket API ever returns accepted before the durable BigDaddy order/escrow commit path is implemented, BigDaddy returns a fail-closed HTTP 503 and does not debit the wallet. This prevents an accepted upstream intent from becoming an untracked player debit.
 - Cricket API currently deliberately rejects because executable approved liquidity and the durable acceptance/reservation lifecycle are not complete. Therefore this bridge is contract wiring only, not live betting.
 - Next required step: implement the durable accepted-decision lifecycle across Cricket API order reservation and BigDaddy atomic player stake transfer + bet/ledger persistence, with compensation and replay tests before enabling acceptance.
+
+
+## Automatic approved-provider selection (new)
+- Cricket API may omit `providerUserId` when requesting collateral. BigDaddy selects an eligible APPROVED provider with an enabled Cricket market limit, sufficient Main Wallet balance, and remaining market liability, then invokes the existing atomic reservation function.
+- Provider selection and the wallet transfer remain inside BigDaddy's database transaction boundary. Cricket API receives the selected provider reference only as reservation metadata; it never reads provider balances.
+- If no provider qualifies, or a concurrent reservation consumes the available capacity, the function fails closed. The existing explicit-provider path remains available for controlled workflows.
+- This adds provider selection only; it does not yet authorize a player bet or create an executable Cricket API order. The player wallet/bet/ledger atomic commit and Cricket API matching integration remain separate rollout gates.
