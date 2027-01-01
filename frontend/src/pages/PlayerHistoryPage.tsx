@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, RefreshCw, History, Plane, CircleDot, Dices, Swords, Spade, Trophy } from 'lucide-react';
+import { ArrowLeft, RefreshCw, Plane, CircleDot, Dices, Swords, Spade, Trophy, ArrowDownToLine, ArrowUpFromLine } from 'lucide-react';
 import { ApiClient } from '../api/client';
 import { formatINR } from '../../../shared/src/utils/money';
 
 interface Props { onBack: () => void; }
 type GameCode = 'aviator' | 'roulette' | 'dice' | 'dragon-tiger' | 'andar-bahar';
-type HistoryTab = GameCode | 'cricket';
+type HistoryTab = GameCode | 'cricket' | 'deposit' | 'withdrawal';
 type HistoryRow = Record<string, any>;
 
 const tabs: Array<{ id: HistoryTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
@@ -15,6 +15,8 @@ const tabs: Array<{ id: HistoryTab; label: string; icon: React.ComponentType<{ c
   { id: 'dragon-tiger', label: 'Dragon Tiger', icon: Swords },
   { id: 'andar-bahar', label: 'Andar Bahar', icon: Spade },
   { id: 'cricket', label: 'Cricket Bets', icon: Trophy },
+  { id: 'deposit', label: 'Deposit', icon: ArrowDownToLine },
+  { id: 'withdrawal', label: 'Withdrawal', icon: ArrowUpFromLine },
 ];
 
 const amountText = (value: unknown) => {
@@ -32,7 +34,7 @@ const cricketSelectionText = (entry: HistoryRow) => {
 };
 const statusClass = (status: unknown) => {
   const value = String(status ?? 'UNKNOWN').toUpperCase();
-  if (['WON', 'COMPLETED', 'SETTLED'].includes(value)) return 'text-emerald-300';
+  if (['WON', 'COMPLETED', 'SETTLED', 'APPROVED'].includes(value)) return 'text-emerald-300';
   if (['LOST', 'REJECTED', 'FAILED', 'CANCELLED'].includes(value)) return 'text-rose-300';
   if (value === 'REFUNDED') return 'text-zinc-300';
   return 'text-amber-300';
@@ -48,11 +50,21 @@ export const PlayerHistoryPage: React.FC<Props> = ({ onBack }) => {
     setLoading(true);
     setError(null);
     try {
-      const result = active === 'cricket'
-        ? await ApiClient.getPlayerCricketBetHistory()
-        : await ApiClient.getPlayerGameHistory(active);
-      const rows = 'bets' in result ? result.bets : result.entries;
-      setEntries(Array.isArray(rows) ? rows : []);
+      let rows: HistoryRow[] = [];
+      if (active === 'cricket') {
+        const result = await ApiClient.getPlayerCricketBetHistory();
+        rows = Array.isArray(result?.bets) ? result.bets : [];
+      } else if (active === 'deposit') {
+        const result = await ApiClient.getPlayerTokenRequests();
+        rows = Array.isArray(result?.requests) ? result.requests : [];
+      } else if (active === 'withdrawal') {
+        const result = await ApiClient.getPlayerWithdrawalRequests();
+        rows = Array.isArray(result?.requests) ? result.requests : [];
+      } else {
+        const result = await ApiClient.getPlayerGameHistory(active);
+        rows = Array.isArray(result?.entries) ? result.entries : [];
+      }
+      setEntries(rows);
     } catch (err: any) {
       setEntries([]);
       setError(err?.message || 'Could not load history. Please try again.');
@@ -70,10 +82,7 @@ export const PlayerHistoryPage: React.FC<Props> = ({ onBack }) => {
         <button onClick={onBack} className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-zinc-300"><ArrowLeft className="h-4 w-4" /> Back to Games</button>
         <button onClick={() => void loadHistory()} disabled={loading} aria-label="Refresh game history" className="rounded-xl border border-zinc-700 bg-zinc-900 p-2.5 text-zinc-300 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button>
       </div>
-      <section className="rounded-2xl border border-amber-500/25 bg-zinc-900/70 p-4">
-        <div className="flex items-center gap-2 text-amber-200"><History className="h-5 w-5" /><h1 className="text-lg font-bold">Game History</h1></div>
-        <p className="mt-1 text-xs text-zinc-500">Each game has a separate history. Cricket Bets includes your bets across matches.</p>
-      </section>
+      <h1 className="text-lg font-bold text-amber-200">Game History</h1>
       <div className="flex gap-2 overflow-x-auto pb-2 [scrollbar-width:thin]">
         {tabs.map((tab) => {
           const Icon = tab.icon;
@@ -94,15 +103,19 @@ export const PlayerHistoryPage: React.FC<Props> = ({ onBack }) => {
               const id = String(entry.id ?? entry.roundId ?? `${entry.createdAt ?? entry.created_at ?? 'row'}-${index}`);
               const status = String(entry.status ?? entry.result ?? 'UNKNOWN');
               const isCricket = active === 'cricket';
+              const isFinance = active === 'deposit' || active === 'withdrawal';
               const match = [entry.team_a ?? entry.teamA, entry.team_b ?? entry.teamB].filter(Boolean).join(' vs ');
               const description = isCricket
                 ? (match || `Match ${entry.match_id ?? entry.matchId ?? ''}`)
-                : (entry.gameName ?? entry.game_name ?? entry.gameCode ?? title);
+                : isFinance
+                  ? (active === 'deposit' ? 'Deposit request' : 'Withdrawal request')
+                  : (entry.gameName ?? entry.game_name ?? entry.gameCode ?? title);
+              const createdAt = entry.createdAt ?? entry.created_at ?? entry.requestedAt ?? entry.requested_at ?? entry.timestamp;
               return <article key={id} className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-zinc-100">{description}</p>
-                    <p className="mt-1 text-[11px] text-zinc-500">{dateText(entry.createdAt ?? entry.created_at ?? entry.timestamp)}</p>
+                    <p className="mt-1 text-[11px] text-zinc-500">{dateText(createdAt)}</p>
                   </div>
                   <span className={`shrink-0 text-xs font-bold ${statusClass(status)}`}>{status}</span>
                 </div>
@@ -112,9 +125,17 @@ export const PlayerHistoryPage: React.FC<Props> = ({ onBack }) => {
                   <span className="text-zinc-400">Odds <strong className="block text-zinc-100">{entry.odds ?? '—'}</strong></span>
                   <span className="text-zinc-400">Stake <strong className="block text-zinc-100">{amountText(entry.stake ?? entry.amount)}</strong></span>
                   <span className="text-zinc-400">Potential return <strong className="block text-zinc-100">{amountText(entry.potential_return ?? entry.potentialReturn)}</strong></span>
+                </div> : isFinance ? <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-400">
+                  <span>Amount <strong className="text-zinc-100">{amountText(entry.amount)}</strong></span>
+                  {entry.note ? <span className="w-full">Note <strong className="text-zinc-100">{entry.note}</strong></span> : null}
                 </div> : <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-400">
-                  <span>Stake <strong className="text-zinc-100">{amountText(entry.stake ?? entry.betAmount ?? entry.amount)}</strong></span>
-                  <span>Return <strong className="text-zinc-100">{amountText(entry.payout ?? entry.potentialReturn ?? entry.winAmount)}</strong></span>
+                  <span>Stake <strong className="text-zinc-100">{amountText(entry.stake ?? entry.betAmount ?? entry.bet_amount ?? entry.amount)}</strong></span>
+                  <span>Return <strong className="text-zinc-100">{amountText(entry.payout ?? entry.potentialReturn ?? entry.winAmount ?? entry.win_amount)}</strong></span>
+                  {active === 'aviator' ? <>
+                    <span>Round <strong className="text-zinc-100">#{entry.roundNumber ?? entry.round_number ?? '—'}</strong></span>
+                    <span>Cashout <strong className="text-zinc-100">{entry.cashedOutMultiplier ?? entry.cashed_out_multiplier ?? '—'}x</strong></span>
+                    <span>Auto cashout <strong className="text-zinc-100">{entry.autoCashoutMultiplier ?? entry.auto_cashout_multiplier ?? '—'}x</strong></span>
+                  </> : null}
                 </div>}
               </article>;
             })}
