@@ -251,6 +251,11 @@ exchangeRouter.post('/markets/:marketId/orders', authenticateJWT, requireRole(Us
       !idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 180) {
     return res.status(400).json({ error: 'INVALID_EXCHANGE_ORDER_OR_IDEMPOTENCY_KEY' });
   }
+  // Cricket exchange execution is moving to Cricket API. Do not let the legacy
+  // BigDaddy/Supabase order book accept orders while the signed reservation and
+  // wallet-settlement bridge is being completed. This guard must stay before RPC.
+  return res.status(409).json({ error: 'CRICKET_EXCHANGE_ENGINE_MIGRATION_IN_PROGRESS' });
+
   try {
     const result = await supabaseRequest<any>('POST', 'rpc/exchange_place_order', {
       p_market_id: String(req.params.marketId), p_user_id: req.user!.id, p_selection: selection,
