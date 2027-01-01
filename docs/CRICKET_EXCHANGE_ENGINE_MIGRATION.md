@@ -19,6 +19,14 @@ The entire cricket exchange pricing/market engine is owned by `sivaconsultancyin
 - Existing Main Wallet, atomic wallet RPC, bet records, ledger, refunds and payout; never create a second cricket wallet.
 - Minimal durable references for accepted bets, settlement and audit. Do not persist each score/odds tick to Supabase.
 
+## Liquidity custody decision
+- Reuse the existing BigDaddy Approved Liquidity Provider wallets as the only funding source; do not create parallel provider wallets in Cricket API.
+- BigDaddy remains the financial source of truth for provider balances and player balances.
+- Cricket API owns provider eligibility selection, quote generation, order matching, market exposure calculation and market suspension. It requests a bounded reservation through a signed internal POST to BigDaddy; it never reads provider wallet balances directly.
+- BigDaddy must atomically validate provider approval, per-market limits and available wallet balance, then reserve collateral using an idempotency key and return only the reservation reference and approved amount. A reservation must be releasable/settleable idempotently.
+- Cricket API must not publish executable liquidity until BigDaddy confirms the reservation. If BigDaddy is unavailable, reject/suspend; never synthesize liquidity.
+- The exact wallet/escrow transaction and reconciliation path must be implemented against the existing provider-wallet schema/RPCs after verifying their atomicity. Do not approximate it with separate balance reads and writes.
+
 ## Migration from existing implementation
 The current default branch contains a BigDaddy-owned cricket odds/pricing path and exchange/order-book functionality. The migration must explicitly identify and remove/disable BigDaddy as an independent cricket odds authority, replacing it with Cricket API contract consumption. Preserve wallet safety, paise arithmetic, player authentication, ledger, audit, idempotency and any exchange functionality used by non-cricket sports. Do not silently break legacy open bets; define a compatibility/settlement path and test it before switching traffic.
 
@@ -39,4 +47,10 @@ The current default branch contains a BigDaddy-owned cricket odds/pricing path a
 - Assert no Cricket API GET polling and no Supabase score/odds snapshot persistence.
 
 ## Coordination
-Implement this work in one new BigDaddy PR coordinated with Cricket API PR #80. Keep the PR draft/unmerged until both sides' contract and end-to-end tests pass.
+Continue all BigDaddy changes in existing PR #329, coordinated with Cricket API PR #80. Both PRs remain draft/unmerged until both sides' contract and end-to-end tests pass.
+
+## Work started in PR #329
+- Guarded the generic BigDaddy exchange order-placement route so it cannot continue placing orders into the legacy Supabase-owned cricket order book during migration (`CRICKET_EXCHANGE_ENGINE_MIGRATION_IN_PROGRESS`).
+- Disabled manual BigDaddy Match Odds price configuration (`CRICKET_EXCHANGE_ENGINE_OWNS_MATCH_ODDS`).
+- Added regression assertions that the legacy order-placement RPC is not reached before migration completion.
+- This is a temporary fail-closed migration gate, not the final player bet flow. It remains in place until the signed Cricket API validation + BigDaddy atomic wallet/provider reservation path is wired and tested.
