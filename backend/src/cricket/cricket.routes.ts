@@ -18,6 +18,7 @@ import { resolveSettlementActorId } from './settlement-actor';
 import { ScoreDrivenOddsRefreshGate } from './score-driven-odds-refresh-gate';
 import { ExchangeScoreHeartbeatGate } from './exchange-score-heartbeat-gate';
 import { getCricketFixture, getCricketFixtures, upsertCricketFixtures } from '../sports/sports-push-cache';
+import { submitCricketBetIntent } from './cricket-api-client';
 
 export const cricketRouter = Router();
 
@@ -724,7 +725,39 @@ cricketRouter.post('/matches/:matchId/bets', authenticateJWT, async (req: Authen
     if(!match)return res.status(404).json({error:'CRICKET_MATCH_NOT_FOUND'});
     const marketType=String(req.body?.marketType||'').trim().toUpperCase();
     if(!['MATCH_ODDS','BOOKMAKER','TOSS','FANCY_6_OVERS','FANCY_10_OVERS','FANCY_15_OVERS','FANCY_20_OVERS'].includes(marketType))return res.status(400).json({error:'INVALID_OR_MISSING_CRICKET_MARKET_TYPE'});
-    if(marketType==='MATCH_ODDS')return res.status(409).json({error:'MATCH_ODDS_USE_HYBRID_EXCHANGE_ENGINE'});
+    if(marketType==='MATCH_ODDS'){
+      const apiBaseUrl=String(process.env.CRICKET_API_BASE_URL||'').trim();
+      const sharedSecret=String(process.env.CRICKET_API_SHARED_SECRET||'').trim();
+      if(!apiBaseUrl||!sharedSecret)return res.status(503).json({error:'CRICKET_EXCHANGE_API_NOT_CONFIGURED'});
+      const marketId=String(req.body?.marketId||'').trim();
+      const quoteVersion=Number(req.body?.quoteVersion);
+      const displayedOdds=Number(req.body?.displayedOdds);
+      if(!marketId||!Number.isSafeInteger(quoteVersion)||quoteVersion<1||
+          !Number.isFinite(displayedOdds)||displayedOdds<=1||displayedOdds>1000)
+        return res.status(400).json({error:'INVALID_CRICKET_EXCHANGE_QUOTE'});
+      const [whole,decimal='']=amount.split('.');
+      const stakePaise=Number(whole)*100+Number((decimal+'00').slice(0,2));
+      if(!Number.isSafeInteger(stakePaise)||stakePaise<=0)
+        return res.status(400).json({error:'INVALID_CRICKET_STAKE'});
+      const decision=await submitCricketBetIntent(apiBaseUrl,sharedSecret,{
+        eventId:idempotencyKey,
+        matchId:String(req.params.matchId),
+        marketId,
+        selectionId:selection,
+        side:side as 'BACK'|'LAY',
+        stakePaise,
+        displayedOdds,
+        quoteVersion,
+        idempotencyKey,
+      });
+      if(!decision.accepted){
+        return res.status(409).json({error:decision.reason||'CRICKET_EXCHANGE_BET_REJECTED',decisionId:decision.decisionId});
+      }
+      // The authoritative API must return a durable order/reservation reference
+      // before BigDaddy can debit the player's wallet. That lifecycle is not
+      // implemented yet, so fail closed rather than create an untracked debit.
+      return res.status(503).json({error:'CRICKET_EXCHANGE_ACCEPTANCE_NOT_COMMITTED',decisionId:decision.decisionId});
+    }
     let liveScoreSnapshot: Record<string, unknown> | null = null;
     if(marketType.startsWith('FANCY_')){
       const liveScores=await getCricketLiveScoreSnapshot();
