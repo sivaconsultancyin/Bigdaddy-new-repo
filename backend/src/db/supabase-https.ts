@@ -1068,12 +1068,12 @@ export class SupabaseHttpsStore {
     });
   }
 
-  public async fetchPlayerGameHistory(userId: string, gameId: string, gameCode: string, limit = 100): Promise<any[]> {
+  public async fetchPlayerGameHistory(userId: string, gameId: string, gameCode: string, limit = 100, username = ''): Promise<any[]> {
     if (!this.isReady()) throw new Error('SUPABASE_HTTPS_NOT_READY');
     const safeLimit = Math.min(200, Math.max(1, Math.floor(limit)));
     if (gameCode === 'aviator') {
       const rows = await this.request<any[]>('GET',
-        `aviator_bets?select=id,round_id,round_number,bet_amount,auto_cashout_multiplier,cashed_out_multiplier,win_amount,status,created_at,settled_at&user_id=eq.${encodeURIComponent(userId)}&order=created_at.desc&limit=${safeLimit}`);
+        `aviator_bets?select=id,round_id,round_number,bet_amount,auto_cashout_multiplier,cashed_out_multiplier,win_amount,status,created_at,settled_at&or=(user_id.eq.${encodeURIComponent(userId)},username.eq.${encodeURIComponent(username)})&order=created_at.desc&limit=${safeLimit}`);
       return (Array.isArray(rows) ? rows : []).map((row: any) => ({
         id: String(row.id), roundId: String(row.round_id), roundNumber: Number(row.round_number),
         amount: String(row.bet_amount), autoCashoutMultiplier: row.auto_cashout_multiplier == null ? null : Number(row.auto_cashout_multiplier),
