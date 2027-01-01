@@ -6,6 +6,7 @@ import { test } from 'node:test';
 const migration = await readFile(resolve(process.cwd(), 'supabase/migrations/20261221090000_hybrid_exchange_engine.sql'), 'utf8');
 const liquidityMigration = await readFile(resolve(process.cwd(), 'supabase/migrations/20270101110000_cricket_exchange_provider_liquidity_reservations.sql'), 'utf8');
 const autoProviderMigration = await readFile(resolve(process.cwd(), 'supabase/migrations/20270101120000_cricket_exchange_auto_provider_reservation.sql'), 'utf8');
+const playerCollateralMigration = await readFile(resolve(process.cwd(), 'supabase/migrations/20270101130000_cricket_exchange_player_collateral_reservations.sql'), 'utf8');
 
 test('exchange stores integer paise and tracks matched fills with balanced SQL functions', () => {
   assert.ok(migration.includes('remaining_reserve numeric(30,0)'));
@@ -130,4 +131,25 @@ test('Cricket API can reserve from an eligible approved provider without receivi
     'TO service_role',
   ]) assert.ok(autoProviderMigration.includes(key), 'missing automatic provider reservation guard: ' + key);
   assert.ok(!autoProviderMigration.includes('CREATE TABLE'));
+});
+
+
+test('player Main Wallet reserve and release are atomic, idempotent and service-only', () => {
+  for (const key of [
+    'cricket_exchange_player_reservations',
+    'cricket_exchange_player_movements',
+    'cricket_exchange_reserve_player_order',
+    'cricket_exchange_release_player_order',
+    'public.execute_wallet_transfer(',
+    "'BET_ESCROW_LOCK'",
+    "'BET_ESCROW_REFUND'",
+    'CRICKET_PLAYER_RESERVATION_IDEMPOTENCY_CONFLICT',
+    'CRICKET_PLAYER_RELEASE_IDEMPOTENCY_CONFLICT',
+    "wallet_type='PLAYER'",
+    "id='wallet-system-escrow'",
+    'REVOKE ALL ON FUNCTION public.cricket_exchange_reserve_player_order',
+    'REVOKE ALL ON FUNCTION public.cricket_exchange_release_player_order',
+    'TO service_role',
+  ]) assert.ok(playerCollateralMigration.includes(key), 'missing player collateral guard: ' + key);
+  assert.ok(playerCollateralMigration.includes('ENABLE ROW LEVEL SECURITY'));
 });
