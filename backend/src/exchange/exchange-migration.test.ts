@@ -88,6 +88,8 @@ test('Cricket API provider collateral is reserved atomically from existing appro
     "v_market.sport<>'CRICKET'",
     'exchange_provider_limits',
     'v_reserved+p_amount_paise>v_max_liability',
+    'p_order_stake_paise>v_max_order',
+    'order_stake_paise IS DISTINCT FROM p_order_stake_paise',
     "wallet_type='PLAYER'",
     "id='wallet-system-escrow'",
     'public.execute_wallet_transfer(',
