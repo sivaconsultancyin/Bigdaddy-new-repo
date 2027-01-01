@@ -73,9 +73,10 @@ gameRouter.post(
   }
 );
 
-// GET /api/games/:gameCode/history (PLAYER only)
+// GET /api/games/player-history/:gameCode (PLAYER only)
+// Kept separate from /api/games/aviator/history, which serves public round multipliers.
 gameRouter.get(
-  '/:gameCode/history',
+  '/player-history/:gameCode',
   authenticateJWT,
   requireRole(UserRole.PLAYER),
   async (req: AuthenticatedRequest, res: Response) => {
