@@ -604,6 +604,10 @@ export class ApiClient {
     );
   }
 
+  public static async getPlayerCricketBetHistory() {
+    return this.request<{ bets: any[] }>('/cricket/my-bets');
+  }
+
   public static async getLeaderboard(limit = 10): Promise<GlobalLeaderboardResponse> {
     return this.request<GlobalLeaderboardResponse>(`/games/leaderboard?limit=${encodeURIComponent(String(limit))}`);
   }

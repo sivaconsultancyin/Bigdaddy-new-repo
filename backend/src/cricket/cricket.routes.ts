@@ -746,6 +746,15 @@ cricketRouter.post('/matches/:matchId/bets', authenticateJWT, async (req: Authen
     return res.status(201).json({...result,balance:wallet?.balance??null});
   }catch(error:any){return res.status(400).json({error:error.message||'CRICKET_BET_FAILED'});}
 });
+cricketRouter.get('/my-bets', authenticateJWT, async (req: AuthenticatedRequest, res) => {
+  try {
+    const rows = await supabaseRequest<any[]>('POST', 'rpc/cricket_list_player_bets', { p_user_id: String(req.user!.id) });
+    return res.json({ bets: rows || [] });
+  } catch (error: any) {
+    return res.status(503).json({ error: error.message || 'CRICKET_BET_HISTORY_UNAVAILABLE' });
+  }
+});
+
 cricketRouter.get('/matches/:matchId/bets', authenticateJWT, async(req:AuthenticatedRequest,res)=>{
   try{
     const includeAll=req.user!.role===UserRole.OWNER||req.user!.role===UserRole.CRICKET_ADMIN;

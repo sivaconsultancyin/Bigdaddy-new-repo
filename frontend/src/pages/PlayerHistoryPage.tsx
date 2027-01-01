@@ -1,15 +1,20 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, RefreshCw, History, ArrowDownToLine, ArrowUpFromLine } from 'lucide-react';
+import { ArrowLeft, RefreshCw, History, Plane, CircleDot, Dices, Swords, Spade, Trophy } from 'lucide-react';
 import { ApiClient } from '../api/client';
 import { formatINR } from '../../../shared/src/utils/money';
 
 interface Props { onBack: () => void; }
-type HistoryTab = 'deposit' | 'withdrawal';
+type GameCode = 'aviator' | 'roulette' | 'dice' | 'dragon-tiger' | 'andar-bahar';
+type HistoryTab = GameCode | 'cricket';
 type HistoryRow = Record<string, any>;
 
 const tabs: Array<{ id: HistoryTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: 'deposit', label: 'Deposits', icon: ArrowDownToLine },
-  { id: 'withdrawal', label: 'Withdrawals', icon: ArrowUpFromLine },
+  { id: 'aviator', label: 'Aviator', icon: Plane },
+  { id: 'roulette', label: 'Roulette', icon: CircleDot },
+  { id: 'dice', label: 'Dice', icon: Dices },
+  { id: 'dragon-tiger', label: 'Dragon Tiger', icon: Swords },
+  { id: 'andar-bahar', label: 'Andar Bahar', icon: Spade },
+  { id: 'cricket', label: 'Cricket Bets', icon: Trophy },
 ];
 
 const amountText = (value: unknown) => {
@@ -17,15 +22,24 @@ const amountText = (value: unknown) => {
   try { return formatINR(raw); } catch { return `₹${raw}`; }
 };
 const dateText = (value: unknown) => value ? new Date(String(value)).toLocaleString() : '—';
+const cricketSelectionText = (entry: HistoryRow) => {
+  const selection = String(entry.selection ?? '').toUpperCase();
+  const market = String(entry.market_type ?? entry.marketType ?? '').toUpperCase();
+  if (market.startsWith('FANCY_')) return selection === 'A' ? 'YES' : selection === 'B' ? 'NO' : selection || '—';
+  if (selection === 'A') return String(entry.team_a ?? entry.teamA ?? 'Team A');
+  if (selection === 'B') return String(entry.team_b ?? entry.teamB ?? 'Team B');
+  return selection || '—';
+};
 const statusClass = (status: unknown) => {
   const value = String(status ?? 'UNKNOWN').toUpperCase();
-  if (['WON', 'APPROVED', 'COMPLETED', 'SETTLED'].includes(value)) return 'text-emerald-300';
+  if (['WON', 'COMPLETED', 'SETTLED'].includes(value)) return 'text-emerald-300';
   if (['LOST', 'REJECTED', 'FAILED', 'CANCELLED'].includes(value)) return 'text-rose-300';
+  if (value === 'REFUNDED') return 'text-zinc-300';
   return 'text-amber-300';
 };
 
 export const PlayerHistoryPage: React.FC<Props> = ({ onBack }) => {
-  const [active, setActive] = useState<HistoryTab>('deposit');
+  const [active, setActive] = useState<HistoryTab>('aviator');
   const [entries, setEntries] = useState<HistoryRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,10 +48,11 @@ export const PlayerHistoryPage: React.FC<Props> = ({ onBack }) => {
     setLoading(true);
     setError(null);
     try {
-      const result = active === 'deposit'
-        ? await ApiClient.getPlayerTokenRequests()
-        : await ApiClient.getPlayerWithdrawalRequests();
-      setEntries(Array.isArray(result?.requests) ? result.requests : []);
+      const result = active === 'cricket'
+        ? await ApiClient.getPlayerCricketBetHistory()
+        : await ApiClient.getPlayerGameHistory(active);
+      const rows = 'bets' in result ? result.bets : result.entries;
+      setEntries(Array.isArray(rows) ? rows : []);
     } catch (err: any) {
       setEntries([]);
       setError(err?.message || 'Could not load history. Please try again.');
@@ -47,18 +62,17 @@ export const PlayerHistoryPage: React.FC<Props> = ({ onBack }) => {
   }, [active]);
 
   useEffect(() => { void loadHistory(); }, [loadHistory]);
-
-  const title = tabs.find((tab) => tab.id === active)?.label ?? 'History';
+  const title = tabs.find((tab) => tab.id === active)?.label ?? 'Game History';
 
   return (
     <div className="w-full min-w-0 px-3 py-4 pb-10 space-y-4 text-zinc-100">
       <div className="flex items-center justify-between gap-2">
         <button onClick={onBack} className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-zinc-300"><ArrowLeft className="h-4 w-4" /> Back to Games</button>
-        <button onClick={() => void loadHistory()} disabled={loading} aria-label="Refresh history" className="rounded-xl border border-zinc-700 bg-zinc-900 p-2.5 text-zinc-300 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button>
+        <button onClick={() => void loadHistory()} disabled={loading} aria-label="Refresh game history" className="rounded-xl border border-zinc-700 bg-zinc-900 p-2.5 text-zinc-300 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button>
       </div>
       <section className="rounded-2xl border border-amber-500/25 bg-zinc-900/70 p-4">
-        <div className="flex items-center gap-2 text-amber-200"><History className="h-5 w-5" /><h1 className="text-lg font-bold">My History</h1></div>
-        <p className="mt-1 text-xs text-zinc-500">Deposit and withdrawal records are shown separately.</p>
+        <div className="flex items-center gap-2 text-amber-200"><History className="h-5 w-5" /><h1 className="text-lg font-bold">Game History</h1></div>
+        <p className="mt-1 text-xs text-zinc-500">Each game has a separate history. Cricket Bets includes your bets across matches.</p>
       </section>
       <div className="flex gap-2 overflow-x-auto pb-2 [scrollbar-width:thin]">
         {tabs.map((tab) => {
@@ -71,15 +85,19 @@ export const PlayerHistoryPage: React.FC<Props> = ({ onBack }) => {
         })}
       </div>
       <section className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-3">
-        <h2 className="mb-3 text-sm font-semibold text-amber-200">{title} History <span className="ml-1 text-xs font-normal text-zinc-500">({entries.length})</span></h2>
+        <h2 className="mb-3 text-sm font-semibold text-amber-200">{title} <span className="ml-1 text-xs font-normal text-zinc-500">({entries.length})</span></h2>
         {loading ? <p className="py-8 text-center text-sm text-zinc-400">Loading {title.toLowerCase()}…</p>
           : error ? <div role="alert" className="py-6 text-center text-sm text-rose-300">{error}</div>
-          : entries.length === 0 ? <p className="py-8 text-center text-sm text-zinc-500">No {title.toLowerCase()} history found.</p>
+          : entries.length === 0 ? <p className="py-8 text-center text-sm text-zinc-500">No {title.toLowerCase()} found.</p>
           : <div className="space-y-2">
             {entries.map((entry, index) => {
-              const id = String(entry.id ?? `${entry.createdAt ?? entry.timestamp ?? 'row'}-${index}`);
-              const status = String(entry.status ?? 'PENDING');
-              const description = active === 'deposit' ? (entry.note || 'Deposit request') : (entry.note || 'Withdrawal request');
+              const id = String(entry.id ?? entry.roundId ?? `${entry.createdAt ?? entry.created_at ?? 'row'}-${index}`);
+              const status = String(entry.status ?? entry.result ?? 'UNKNOWN');
+              const isCricket = active === 'cricket';
+              const match = [entry.team_a ?? entry.teamA, entry.team_b ?? entry.teamB].filter(Boolean).join(' vs ');
+              const description = isCricket
+                ? (match || `Match ${entry.match_id ?? entry.matchId ?? ''}`)
+                : (entry.gameName ?? entry.game_name ?? entry.gameCode ?? title);
               return <article key={id} className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -88,10 +106,16 @@ export const PlayerHistoryPage: React.FC<Props> = ({ onBack }) => {
                   </div>
                   <span className={`shrink-0 text-xs font-bold ${statusClass(status)}`}>{status}</span>
                 </div>
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
-                  <span className="text-zinc-400">Amount <strong className="ml-1 text-zinc-100">{amountText(entry.amount ?? entry.requested_amount ?? entry.token_amount)}</strong></span>
-                </div>
-                {(entry.transactionId || entry.transaction_id) && <p className="mt-2 break-all text-[10px] text-zinc-600">Transaction: {entry.transactionId ?? entry.transaction_id}</p>}
+                {isCricket ? <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                  <span className="text-zinc-400">Market <strong className="block text-zinc-100">{entry.market_type ?? entry.marketType ?? '—'}</strong></span>
+                  <span className="text-zinc-400">Selection / Side <strong className="block text-zinc-100">{cricketSelectionText(entry)} / {entry.bet_side ?? entry.side ?? 'BACK'}</strong></span>
+                  <span className="text-zinc-400">Odds <strong className="block text-zinc-100">{entry.odds ?? '—'}</strong></span>
+                  <span className="text-zinc-400">Stake <strong className="block text-zinc-100">{amountText(entry.stake ?? entry.amount)}</strong></span>
+                  <span className="text-zinc-400">Potential return <strong className="block text-zinc-100">{amountText(entry.potential_return ?? entry.potentialReturn)}</strong></span>
+                </div> : <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-400">
+                  <span>Stake <strong className="text-zinc-100">{amountText(entry.stake ?? entry.betAmount ?? entry.amount)}</strong></span>
+                  <span>Return <strong className="text-zinc-100">{amountText(entry.payout ?? entry.potentialReturn ?? entry.winAmount)}</strong></span>
+                </div>}
               </article>;
             })}
           </div>}
