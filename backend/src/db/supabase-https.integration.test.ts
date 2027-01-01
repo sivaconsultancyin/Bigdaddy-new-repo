@@ -364,3 +364,29 @@ test('Supabase HTTPS credentials reject anon and generic keys for privileged ser
     }
   }
 });
+
+test('Supabase HTTPS Aviator history is scoped by authenticated user id and maps stored bets', async () => {
+  await withMockedSupabase(async (store, requests) => {
+    const history = await store.fetchPlayerGameHistory('player-testply', '', 'aviator', 100, 'TestPly');
+    assert.equal(history.length, 1);
+    assert.equal(history[0].id, 'aviator-bet-1');
+    assert.equal(history[0].roundNumber, 321);
+    const request = requests.find((item) => new URL(item.url).pathname.endsWith('/aviator_bets'));
+    assert.ok(request);
+    const url = new URL(request!.url);
+    assert.equal(url.searchParams.get('user_id'), 'eq.player-testply');
+    assert.equal(url.searchParams.has('or'), false);
+    assert.equal(request!.method, 'GET');
+  }, (url) => {
+    if (url.pathname.endsWith('/aviator_bets')) {
+      return { payload: [{
+        id: 'aviator-bet-1', round_id: 'aviator-round-1', round_number: 321,
+        bet_amount: '25', auto_cashout_multiplier: null, cashed_out_multiplier: 2.5,
+        win_amount: '62.5', status: 'WON', created_at: '2027-01-01T01:00:00.000Z',
+        settled_at: '2027-01-01T01:00:05.000Z',
+      }] };
+    }
+    return undefined as any;
+  });
+});
+
