@@ -99,7 +99,7 @@ exchangeRouter.post('/internal/cricket/liquidity/reserve', async (req, res) => {
   const orderStakePaise = String(req.body?.orderStakePaise ?? '');
   const amountPaise = String(req.body?.amountPaise ?? '');
   if (!marketId || !/^[A-Za-z0-9:_-]{8,180}$/.test(reservationKey) ||
-      !/^\\d+$/.test(orderStakePaise) || !/^\\d+$/.test(amountPaise) ||
+      !/^\d+$/.test(orderStakePaise) || !/^\d+$/.test(amountPaise) ||
       BigInt(orderStakePaise) <= 0n || BigInt(amountPaise) <= 0n ||
       BigInt(orderStakePaise) > BigInt(Number.MAX_SAFE_INTEGER) ||
       BigInt(amountPaise) > BigInt(Number.MAX_SAFE_INTEGER) ||
