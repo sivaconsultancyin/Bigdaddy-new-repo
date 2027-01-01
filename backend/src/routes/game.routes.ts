@@ -79,14 +79,19 @@ gameRouter.get(
   requireRole(UserRole.PLAYER),
   async (req: AuthenticatedRequest, res: Response) => {
     const gameCode = String(req.params.gameCode || '').trim().toLowerCase().replace(/_/g, '-');
-    const game = db.getGames().find((item) => item.code === gameCode);
-    if (!game || !['aviator', 'roulette', 'dice', 'dragon-tiger', 'andar-bahar'].includes(gameCode)) {
+    if (!['aviator', 'roulette', 'dice', 'dragon-tiger', 'andar-bahar'].includes(gameCode)) {
+      return res.status(404).json({ error: 'GAME_HISTORY_NOT_FOUND' });
+    }
+    // Aviator bets live in aviator_bets and do not depend on the games catalog lookup.
+    // Resolve a game row only for games stored in the shared game_bets table.
+    const game = gameCode === 'aviator' ? null : db.getGames().find((item) => item.code === gameCode);
+    if (gameCode !== 'aviator' && !game) {
       return res.status(404).json({ error: 'GAME_HISTORY_NOT_FOUND' });
     }
     const rawLimit = Number(req.query.limit ?? 100);
     const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 200) : 100;
     try {
-      const entries = await postgresStore.fetchPlayerGameHistory(req.user!.id, game.id, gameCode, limit);
+      const entries = await postgresStore.fetchPlayerGameHistory(req.user!.id, game?.id ?? '', gameCode, limit);
       return res.json({ gameCode, entries });
     } catch (err: any) {
       console.error('[game-history] Failed to load player history:', err);
