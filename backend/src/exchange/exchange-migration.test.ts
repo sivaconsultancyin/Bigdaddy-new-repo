@@ -115,6 +115,9 @@ test('Cricket API provider collateral is reserved atomically from existing appro
 test('Cricket API can reserve from an eligible approved provider without receiving provider wallet identities', () => {
   for (const key of [
     'cricket_exchange_reserve_any_provider_liquidity',
+    'Resolve retries before filtering on remaining capacity',
+    'WHERE reservation_key=p_reservation_key',
+    'v_existing_provider',
     "p.status='APPROVED'",
     'exchange_provider_limits',
     "w.wallet_type='PLAYER'",
