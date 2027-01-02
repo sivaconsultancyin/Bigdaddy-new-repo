@@ -8,7 +8,7 @@ import { SYSTEM_WALLETS } from '../../../shared/src/constants';
 import { backendWalletService } from '../services/wallet.service';
 import { DEFAULT_MARKET_MARGIN_BPS, calculateLiquidityFairProbability, calculateScoreDrivenWinProbability, deriveCricketChaseTarget, normalizeCricketTeamName, normalizeWinProbabilityForOdds, selectCricketOddsProbability, parseProviderTeamAWinProbability, priceFancyMarket, priceStandardMarket, scoreDrivenFairOdds, validateCricketScoreSnapshot } from './odds-engine';
 import { effectivePlayerCricketStatus, isCompletedByProviderInnings, resolveCricketExchangeMarketConfig } from './provider-live-status';
-import { getCricketLiveScoreSnapshot } from './cricket-live-score-cache';
+import { getCricketLiveScoreSnapshot, setCricketLiveScoreSnapshot } from './cricket-live-score-cache';
 import { scheduledFixtureStartAt } from './scheduled-match-poller';
 import { broadcastExchangeEvent, broadcastCricketFixtures } from '../services/realtime-ws.service';
 import { getProviderMarketOdds, listProviderMarketOdds, setProviderMarketOdds } from './provider-market-odds-cache';
@@ -68,6 +68,9 @@ cricketRouter.post('/score-update', async (req, res) => {
       title: teamA + ' vs ' + teamB, status: 'SCHEDULED', format: 'UNKNOWN',
     }]);
     if (!accepted) return res.status(422).json({ error: 'CRICKET_SCORE_PUSH_FIXTURE_REJECTED' });
+    await setCricketLiveScoreSnapshot([{
+      matchId, teamA, teamB, status: 'SCHEDULED', updatedAt: null,
+    }]);
     broadcastCricketFixtures(getCricketFixtures());
     return res.status(202).json({ accepted: true, eventType, matchId });
   }
@@ -75,7 +78,19 @@ cricketRouter.post('/score-update', async (req, res) => {
   if (eventType !== 'live_score') {
     return res.status(400).json({ error: 'CRICKET_SCORE_PUSH_EVENT_TYPE_INVALID' });
   }
-  const fixture = getCricketFixture(matchId);
+  let fixture = getCricketFixture(matchId);
+  if (!fixture) {
+    const cached = await getCricketLiveScoreSnapshot();
+    const started = cached.find((row: any) => String(row.matchId || '') === matchId);
+    if (started?.teamA && started?.teamB) {
+      upsertCricketFixtures([{
+        id: matchId, team_a: started.teamA, team_b: started.teamB,
+        teams: [started.teamA, started.teamB], title: String(started.teamA) + ' vs ' + String(started.teamB),
+        status: started.status || 'SCHEDULED', format: started.matchFormat || 'UNKNOWN',
+      }]);
+      fixture = getCricketFixture(matchId);
+    }
+  }
   if (!fixture) return res.status(409).json({ error: 'CRICKET_SCORE_PUSH_START_REQUIRED', matchId });
   const scoreText = String(payload.score || '').trim();
   if (!scoreText || scoreText.length > 80) return res.status(400).json({ error: 'CRICKET_SCORE_PUSH_SCORE_INVALID' });
