@@ -469,13 +469,10 @@ export class AndarBaharEngine {
     });
     if (this.history.length > 20) this.history.pop();
 
-    const updatedPoolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.ANDAR_BAHAR_POOL).catch(() => null);
-
     this.emit('andar_bahar:round_result', {
       round: this.getPublicRoundState(),
       winners,
       history: this.getHistory(),
-      poolBalance: updatedPoolWallet ? updatedPoolWallet.balance : '0',
     });
 
     // Schedule transition to next round

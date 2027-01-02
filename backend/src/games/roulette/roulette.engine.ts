@@ -474,10 +474,6 @@ export class RouletteEngine {
 
     this.lastSettledWinners = winnersSummary;
 
-    // Get current pool balance after settlement
-    const poolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.ROULETTE_POOL).catch(() => null);
-    const poolBalance = poolWallet ? poolWallet.balance : '0';
-
     this.emit('roulette:round_result', {
       round: this.getPublicRoundState(),
       winningNumber,
@@ -490,7 +486,6 @@ export class RouletteEngine {
       column: winningNumber === 0 ? null : winningNumber % 3 === 1 ? 1 : winningNumber % 3 === 2 ? 2 : 3,
       winners: winnersSummary,
       history: this.history.slice(0, 15),
-      poolBalance,
     });
 
     if (this.timer) clearTimeout(this.timer);

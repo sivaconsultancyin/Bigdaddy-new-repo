@@ -332,15 +332,12 @@ export class DiceEngine {
     });
     if (this.history.length > 25) this.history.pop();
 
-    const updatedPoolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.DICE_POOL).catch(() => null);
-
     this.emit('dice:round_result', {
       round: this.getPublicRoundState(),
       rolledNumber: rolled,
       winners,
       history: this.getHistory(),
       serverSeed: this.serverSeed,
-      poolBalance: updatedPoolWallet ? updatedPoolWallet.balance : '0',
     });
 
     // Schedule transition to next round

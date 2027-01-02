@@ -30,31 +30,47 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState(true);
   const userRef = useRef<User | null>(null);
   const walletNotFoundUntilRef = useRef(0);
+  const walletRefreshInFlightRef = useRef<Promise<void> | null>(null);
+  const lastWalletRefreshAtRef = useRef(0);
   userRef.current = user;
 
   const refreshWallet = useCallback(async () => {
     const activeUser = userRef.current ?? ApiClient.getCurrentSessionUser();
     if (!activeUser || Date.now() < walletNotFoundUntilRef.current) return;
+    // Several game-result events can describe the same settlement. Share an
+    // in-flight authoritative read and briefly coalesce duplicate notifications.
+    if (walletRefreshInFlightRef.current) return walletRefreshInFlightRef.current;
+    const now = Date.now();
+    if (now - lastWalletRefreshAtRef.current < 750) return;
+    lastWalletRefreshAtRef.current = now;
+    const refresh = (async () => {
+      try {
+        const data = await ApiClient.getMyWallet();
+        walletNotFoundUntilRef.current = 0;
+        if (data?.wallet) setWallet(data.wallet);
+      } catch (err: any) {
+        const message = err?.message || '';
+        if (err?.status === 404) {
+          // A missing wallet will not appear on every immediate retry. Back off
+          // for one minute, then allow a later refresh to discover a new wallet.
+          walletNotFoundUntilRef.current = Date.now() + 60_000;
+          return;
+        }
+        if (isInvalidSessionError(message)) {
+          ApiClient.clearToken();
+          setUser(null);
+          setWallet(null);
+          setAuthError('Your session has expired. Please sign in again.');
+          return;
+        }
+        console.warn('Could not refresh wallet:', message);
+      }
+    })();
+    walletRefreshInFlightRef.current = refresh;
     try {
-      const data = await ApiClient.getMyWallet();
-      walletNotFoundUntilRef.current = 0;
-      if (data?.wallet) setWallet(data.wallet);
-    } catch (err: any) {
-      const message = err?.message || '';
-      if (err?.status === 404) {
-        // A missing wallet will not appear on every immediate retry. Back off
-        // for one minute, then allow a later refresh to discover a new wallet.
-        walletNotFoundUntilRef.current = Date.now() + 60_000;
-        return;
-      }
-      if (isInvalidSessionError(message)) {
-        ApiClient.clearToken();
-        setUser(null);
-        setWallet(null);
-        setAuthError('Your session has expired. Please sign in again.');
-        return;
-      }
-      console.warn('Could not refresh wallet:', message);
+      await refresh;
+    } finally {
+      if (walletRefreshInFlightRef.current === refresh) walletRefreshInFlightRef.current = null;
     }
   }, []);
 

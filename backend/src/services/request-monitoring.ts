@@ -14,6 +14,13 @@ export function isExpectedValidationProbe(path: string, statusCode: number): boo
   return (statusCode === 400 || statusCode === 422) && VALIDATION_ONLY_PROBE_PATHS.has(path);
 }
 
+/** This 409 is a normal control response while Cricket score collection is stopped. */
+export function isExpectedCricketStartRequired(path: string, statusCode: number, reasonCode: string): boolean {
+  return path === '/api/cricket/score-update' &&
+    statusCode === 409 &&
+    reasonCode === 'CRICKET_SCORE_PUSH_START_REQUIRED';
+}
+
 /** Match the login endpoint regardless of whether the /api/auth mount is stripped. */
 export function isLoginPath(path: string): boolean {
   return path === '/login' || path === '/auth/login';
