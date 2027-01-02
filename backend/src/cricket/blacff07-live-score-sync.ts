@@ -162,8 +162,8 @@ function scoreFields(payload: any): Row {
   }
   return {
     score_text: currentText || (runs !== null && wickets !== null ? runs + '/' + wickets : 'Score not available'),
-    wicket_rate: Number.isFinite(wicketRate) && wicketRate >= 0 ? wicketRate : null,
-    strike_rate: Number.isFinite(strikeRate) && strikeRate >= 0 ? strikeRate : null,
+    wicket_rate: wicketRate !== null && Number.isFinite(wicketRate) && wicketRate >= 0 ? wicketRate : null,
+    strike_rate: strikeRate !== null && Number.isFinite(strikeRate) && strikeRate >= 0 ? strikeRate : null,
     runs, wickets, overs: over.overs || null, legal_balls: legalBalls, run_rate: runRate, target, current_innings: currentInnings,
     batting_team: textValue(data?.batting_team, data?.battingTeam, score?.batting_team, currentScore?.team, currentScore?.batting_team) || null,
     bowling_team: textValue(data?.bowling_team, data?.bowlingTeam, score?.bowling_team, currentScore?.bowling_team) || null,
