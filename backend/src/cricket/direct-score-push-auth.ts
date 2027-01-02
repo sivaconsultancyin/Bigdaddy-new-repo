@@ -13,7 +13,7 @@ export function verifyDirectScorePushSignature(
 ): boolean {
   if (!secret || !Buffer.isBuffer(rawBody) || rawBody.length === 0 ||
       rawBody.length > DIRECT_SCORE_MAX_BODY_BYTES) return false;
-  if (!/^\\d{10}$/.test(timestamp) || !/^sha256=[a-f0-9]{64}$/i.test(signature)) return false;
+  if (!/^\d{10}$/.test(timestamp) || !/^sha256=[a-f0-9]{64}$/i.test(signature)) return false;
   const seconds = Number(timestamp);
   if (!Number.isSafeInteger(seconds) ||
       Math.abs(Math.floor(nowMs / 1000) - seconds) > DIRECT_SCORE_MAX_CLOCK_SKEW_SECONDS) return false;
