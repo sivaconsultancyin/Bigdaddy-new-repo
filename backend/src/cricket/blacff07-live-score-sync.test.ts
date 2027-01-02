@@ -567,3 +567,25 @@ test('live score sync module exposes cache fanout only and contains no provider 
   assert.ok(source.includes('fanOutCricketLiveScores'));
   assert.doesNotMatch(source, /requestBlacff07|fetch\(|syncBlacff07LiveScores/);
 });
+
+
+test('normalizes compact direct score-push rate metrics and provider win probability', () => {
+  const result = normalizeBlacff07LiveScore({
+    id: 'direct-1', status: 'SCHEDULED', teams: ['India', 'Australia'],
+    team_a: 'India', team_b: 'Australia', title: 'India vs Australia',
+  }, { data: {
+    status: 'LIVE', current_score: '42/1 (5.2 ov)', run_rate: 7.87,
+    wicket_rate: 0.18, strike_rate: 143.2,
+    win_probability: { probabilities: { India: 0.61, Australia: 0.39 } },
+  } });
+  assert.ok(result);
+  assert.equal(result.runs, 42);
+  assert.equal(result.wickets, 1);
+  assert.equal(result.overs, '5.2');
+  assert.equal(result.run_rate, 7.87);
+  assert.equal(result.wicket_rate, 0.18);
+  assert.equal(result.strike_rate, 143.2);
+  assert.deepEqual(result.raw_payload.predictions.win_probability, {
+    probabilities: { India: 0.61, Australia: 0.39 },
+  });
+});
