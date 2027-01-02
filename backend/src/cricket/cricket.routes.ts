@@ -361,6 +361,7 @@ function publicMatch(row: any, liveScore?: any) {
     currentInnings: liveScore?.currentInnings ?? null,
     runs: liveScore?.runs ?? null, wickets: liveScore?.wickets ?? null,
     legalBalls: liveScore?.legalBalls ?? null, runRate: liveScore?.runRate ?? null,
+    wicketRate: liveScore?.wicketRate ?? null, strikeRate: liveScore?.strikeRate ?? null,
     extras: null, target: liveScore?.target ?? null,
     inningsScores,
     result: null, battingTeam: liveScore?.battingTeam ?? null, bowlingTeam: liveScore?.bowlingTeam ?? null,
