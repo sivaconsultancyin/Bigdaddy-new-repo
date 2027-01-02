@@ -476,7 +476,7 @@ export class SupabaseHttpsStore {
     const readGeneration = this.walletReadGeneration;
     const fetchPromise = this.request<any[]>(
       'GET',
-      `wallets?select=*&id=eq.${encodeURIComponent(walletId)}&limit=1`,
+      `wallets?select=id,user_id,wallet_type,game_id,balance,reserved_balance,created_at,updated_at&id=eq.${encodeURIComponent(walletId)}&limit=1`,
       { metricSource: 'wallet-by-id' }
     )
       .then((rows) => {
@@ -536,7 +536,7 @@ export class SupabaseHttpsStore {
 
     const [usersRows, walletsRows] = await Promise.all([
       this.selectAll('users', 'select=id,username,email,password_hash,role,parent_id,referred_by,referral_code,upi_id,payment_account_name,is_active,created_at,updated_at&order=id.asc'),
-      this.selectAll('wallets', 'select=*&order=id.asc'),
+      this.selectAll('wallets', 'select=id,user_id,wallet_type,game_id,balance,reserved_balance,created_at,updated_at&order=id.asc'),
     ]);
 
     const includeFinancialHistory = options.includeFinancialHistory !== false;
