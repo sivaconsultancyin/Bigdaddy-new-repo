@@ -23,9 +23,7 @@ import { verifyDirectScorePushSignature } from './direct-score-push-auth';
 
 export const cricketRouter = Router();
 
-// Direct Cricket API -> BigDaddy backend POST. This is intentionally separate
-// from the legacy provider webhook route and never writes score snapshots to Supabase.
-const DIRECT_SCORE_MAX_CLOCK_SKEW_SECONDS = 300;
+// Direct Cricket API -> BigDaddy backend POST. Score snapshots stay out of Supabase.
 const directScoreFingerprints = new Map<string, string>();
 const directScoreInFlight = new Set<string>();
 const DIRECT_SCORE_FINGERPRINT_LIMIT = 2_000;
