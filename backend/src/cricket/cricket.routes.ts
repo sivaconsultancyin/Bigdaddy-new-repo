@@ -10,7 +10,7 @@ import { DEFAULT_MARKET_MARGIN_BPS, calculateLiquidityFairProbability, calculate
 import { effectivePlayerCricketStatus, isCompletedByProviderInnings, resolveCricketExchangeMarketConfig } from './provider-live-status';
 import { getCricketLiveScoreSnapshot } from './cricket-live-score-cache';
 import { scheduledFixtureStartAt } from './scheduled-match-poller';
-import { broadcastExchangeEvent } from '../services/realtime-ws.service';
+import { broadcastExchangeEvent, broadcastCricketFixtures } from '../services/realtime-ws.service';
 import { getProviderMarketOdds, listProviderMarketOdds, setProviderMarketOdds } from './provider-market-odds-cache';
 import { cricketFormatOversLimit, normalizeCricketFeedFormat } from './cricket-format';
 import { executeProviderWinnerMarketSettlements, resolveProviderMatchSettlement } from './provider-match-settlement';
@@ -19,7 +19,6 @@ import { ScoreDrivenOddsRefreshGate } from './score-driven-odds-refresh-gate';
 import { ExchangeScoreHeartbeatGate } from './exchange-score-heartbeat-gate';
 import { getCricketFixture, getCricketFixtures, upsertCricketFixtures } from '../sports/sports-push-cache';
 import { normalizeBlacff07LiveScore, fanOutCricketLiveScores } from './blacff07-live-score-sync';
-import { broadcastCricketFixtures } from '../services/realtime-ws.service';
 import { verifyDirectScorePushSignature } from './direct-score-push-auth';
 
 export const cricketRouter = Router();
