@@ -38,6 +38,30 @@ function verifyDirectScorePush(req: any): boolean {
 }
 
 cricketRouter.post('/score-update', async (req, res) => {
+  const requestStartedAt = Date.now();
+  const requestId = String(req.get('x-request-id') || req.get('x-correlation-id') || randomUUID()).slice(0, 128);
+  console.info('[cricket-direct-score-push] request received', {
+    requestId,
+    method: 'POST',
+    path: '/api/cricket/score-update',
+    contentEncoding: String(req.get('content-encoding') || '').toLowerCase() || 'none',
+  });
+  res.on('finish', () => {
+    const payload = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+    const rawMatchId = String(payload.match_id || '').trim();
+    const loggedMatchId = /^[A-Za-z0-9_-]{1,80}$/.test(rawMatchId) ? rawMatchId : undefined;
+    const loggedEventType = String(payload.event_type || '').trim().toLowerCase().slice(0, 40) || undefined;
+    console.info('[cricket-direct-score-push] request completed', {
+      requestId,
+      method: 'POST',
+      path: '/api/cricket/score-update',
+      statusCode: res.statusCode,
+      outcome: res.statusCode >= 400 ? 'rejected' : 'accepted',
+      durationMs: Date.now() - requestStartedAt,
+      matchId: loggedMatchId,
+      eventType: loggedEventType,
+    });
+  });
   if (String(req.get('content-encoding') || '').toLowerCase() !== 'gzip') {
     return res.status(415).json({ error: 'CRICKET_SCORE_PUSH_GZIP_REQUIRED' });
   }
