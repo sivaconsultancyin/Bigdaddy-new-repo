@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { db } from '../db/storage';
 import { parseSupabaseHttpsConfig } from '../db/supabase-https';
@@ -18,8 +18,116 @@ import { resolveSettlementActorId } from './settlement-actor';
 import { ScoreDrivenOddsRefreshGate } from './score-driven-odds-refresh-gate';
 import { ExchangeScoreHeartbeatGate } from './exchange-score-heartbeat-gate';
 import { getCricketFixture, getCricketFixtures, upsertCricketFixtures } from '../sports/sports-push-cache';
+import { normalizeBlacff07LiveScore, fanOutCricketLiveScores } from './blacff07-live-score-sync';
+import { broadcastCricketFixtures } from '../services/realtime-ws.service';
 
 export const cricketRouter = Router();
+
+// Direct Cricket API -> BigDaddy backend POST. This is intentionally separate
+// from the legacy provider webhook route and never writes score snapshots to Supabase.
+const DIRECT_SCORE_MAX_CLOCK_SKEW_SECONDS = 300;
+const directScoreFingerprints = new Map<string, string>();
+const DIRECT_SCORE_FINGERPRINT_LIMIT = 2_000;
+
+function verifyDirectScorePush(req: any): boolean {
+  const secret = String(process.env.CRICKET_SCORE_PUSH_SECRET || '').trim();
+  if (!secret) return false;
+  const timestamp = String(req.get('x-cricket-timestamp') || '');
+  const signature = String(req.get('x-cricket-signature') || '');
+  if (!/^\\d{10}$/.test(timestamp) || !/^sha256=[a-f0-9]{64}$/i.test(signature)) return false;
+  const seconds = Number(timestamp);
+  if (!Number.isSafeInteger(seconds) ||
+      Math.abs(Math.floor(Date.now() / 1000) - seconds) > DIRECT_SCORE_MAX_CLOCK_SKEW_SECONDS) return false;
+  const rawBody: Buffer | undefined = req.rawBody;
+  if (!Buffer.isBuffer(rawBody) || rawBody.length === 0 || rawBody.length > 64 * 1024) return false;
+  const expected = createHmac('sha256', secret).update(timestamp, 'ascii').update('.', 'ascii').update(rawBody).digest();
+  const supplied = Buffer.from(signature.slice(7), 'hex');
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+}
+
+cricketRouter.post('/score-update', async (req, res) => {
+  if (!verifyDirectScorePush(req)) {
+    const configured = Boolean(String(process.env.CRICKET_SCORE_PUSH_SECRET || '').trim());
+    return res.status(configured ? 401 : 503).json({
+      error: configured ? 'CRICKET_SCORE_PUSH_SIGNATURE_INVALID' : 'CRICKET_SCORE_PUSH_NOT_CONFIGURED',
+    });
+  }
+  const payload = req.body;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return res.status(400).json({ error: 'CRICKET_SCORE_PUSH_PAYLOAD_INVALID' });
+  }
+  const matchId = String(payload.match_id || '').trim();
+  const eventType = String(payload.event_type || '').trim().toLowerCase();
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(matchId)) {
+    return res.status(400).json({ error: 'CRICKET_SCORE_PUSH_MATCH_ID_INVALID' });
+  }
+
+  if (eventType === 'match_started') {
+    const teamA = String(payload.team_a || '').trim();
+    const teamB = String(payload.team_b || '').trim();
+    if (!teamA || !teamB || teamA.length > 100 || teamB.length > 100 || teamA.toLowerCase() === teamB.toLowerCase()) {
+      return res.status(400).json({ error: 'CRICKET_SCORE_PUSH_TEAMS_INVALID' });
+    }
+    const accepted = upsertCricketFixtures([{
+      id: matchId, team_a: teamA, team_b: teamB, teams: [teamA, teamB],
+      title: teamA + ' vs ' + teamB, status: 'SCHEDULED', format: 'UNKNOWN',
+    }]);
+    if (!accepted) return res.status(422).json({ error: 'CRICKET_SCORE_PUSH_FIXTURE_REJECTED' });
+    broadcastCricketFixtures(getCricketFixtures());
+    return res.status(202).json({ accepted: true, eventType, matchId });
+  }
+
+  if (eventType !== 'live_score') {
+    return res.status(400).json({ error: 'CRICKET_SCORE_PUSH_EVENT_TYPE_INVALID' });
+  }
+  const fixture = getCricketFixture(matchId);
+  if (!fixture) return res.status(409).json({ error: 'CRICKET_SCORE_PUSH_START_REQUIRED', matchId });
+  const scoreText = String(payload.score || '').trim();
+  if (!scoreText || scoreText.length > 80) return res.status(400).json({ error: 'CRICKET_SCORE_PUSH_SCORE_INVALID' });
+
+  const scoreInput = {
+    status: 'LIVE',
+    current_score: scoreText,
+    run_rate: payload.run_rate ?? null,
+    wicket_rate: payload.wicket_rate ?? null,
+    strike_rate: payload.strike_rate ?? null,
+    win_probability: payload.win_probability ?? null,
+  };
+  const normalized = normalizeBlacff07LiveScore(fixture, { data: scoreInput });
+  if (!normalized) return res.status(422).json({ error: 'CRICKET_SCORE_PUSH_SCORE_INVALID' });
+
+  const fingerprint = createHash('sha256').update(JSON.stringify({
+    match_id: matchId, score: payload.score, run_rate: payload.run_rate ?? null,
+    wicket_rate: payload.wicket_rate ?? null, strike_rate: payload.strike_rate ?? null,
+    win_probability: payload.win_probability ?? null,
+  })).digest('hex');
+  if (directScoreFingerprints.get(matchId) === fingerprint) {
+    return res.status(202).json({ accepted: true, duplicate: true, matchId });
+  }
+
+  const result = await fanOutCricketLiveScores([normalized]);
+  if (result.staleIgnored) return res.status(202).json({ accepted: true, stale: true, matchId });
+  if (result.failures.length) return res.status(503).json({ error: 'CRICKET_SCORE_PUSH_FANOUT_FAILED' });
+  directScoreFingerprints.delete(matchId);
+  directScoreFingerprints.set(matchId, fingerprint);
+  while (directScoreFingerprints.size > DIRECT_SCORE_FINGERPRINT_LIMIT) {
+    const oldest = directScoreFingerprints.keys().next().value;
+    if (!oldest) break;
+    directScoreFingerprints.delete(oldest);
+  }
+  try {
+    await processCricketProviderPush(matchId);
+  } catch (error) {
+    console.warn('[cricket-direct-score-push] odds refresh skipped', {
+      matchId, reason: error instanceof Error ? error.message : String(error),
+    });
+  }
+  return res.status(202).json({
+    accepted: true, matchId, uiClientsReached: result.uiClientsReached,
+  });
+});
+
+
 
 function getCredentials() {
   const config = parseSupabaseHttpsConfig();
