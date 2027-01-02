@@ -103,7 +103,7 @@ cricketRouter.post('/score-update', async (req, res) => {
   }
 
   directScoreInFlight.add(matchId + ':' + fingerprint);
-  let result;
+  let result: Awaited<ReturnType<typeof fanOutCricketLiveScores>>;
   try {
     result = await fanOutCricketLiveScores([normalized]);
   } finally {
