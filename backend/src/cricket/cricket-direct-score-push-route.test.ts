@@ -50,7 +50,7 @@ test('direct score endpoint accepts Start once, ingests compact metrics, and ded
       method: 'POST', headers: signedHeaders(startBody), body: gzipSync(startBody),
     });
     assert.equal(started.status, 202);
-    // Simulate a backend process restart: fixture metadata is recoverable from the existing score cache.
+    // Simulate a lost fixture-map entry: Start metadata is recoverable from the existing score cache.
     resetSportsPushCacheForTests();
 
     const scoreBody = Buffer.from(JSON.stringify({
