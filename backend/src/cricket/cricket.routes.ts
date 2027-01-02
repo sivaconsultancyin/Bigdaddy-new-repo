@@ -103,8 +103,12 @@ cricketRouter.post('/score-update', async (req, res) => {
   }
 
   directScoreInFlight.add(matchId + ':' + fingerprint);
-  const result = await fanOutCricketLiveScores([normalized]);
-  directScoreInFlight.delete(matchId + ':' + fingerprint);
+  let result;
+  try {
+    result = await fanOutCricketLiveScores([normalized]);
+  } finally {
+    directScoreInFlight.delete(matchId + ':' + fingerprint);
+  }
   if (result.staleIgnored) return res.status(202).json({ accepted: true, stale: true, matchId });
   if (result.failures.length) return res.status(503).json({ error: 'CRICKET_SCORE_PUSH_FANOUT_FAILED' });
   directScoreFingerprints.delete(matchId);
