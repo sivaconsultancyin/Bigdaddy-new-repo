@@ -460,6 +460,26 @@ export function isStaleProviderScoreUpdate(incoming: Row, previous: Row | undefi
   return false;
 }
 
+function inferCompactScoreInnings(incoming: Row, previous: Row | undefined): Row {
+  const supplied = Number(incoming?.current_innings ?? incoming?.currentInnings);
+  if (Number.isInteger(supplied) && supplied >= 1 && supplied <= 4) return incoming;
+  const previousInningsValue = Number(previous?.currentInnings ?? previous?.current_innings);
+  const previousInnings = Number.isInteger(previousInningsValue) && previousInningsValue >= 1 && previousInningsValue <= 4
+    ? previousInningsValue : 1;
+  if (!previous) return { ...incoming, current_innings: previousInnings };
+  const nextBalls = Number(incoming?.legal_balls);
+  const oldBalls = Number(previous?.legalBalls ?? previous?.legal_balls);
+  const nextRuns = Number(incoming?.runs);
+  const oldRuns = Number(previous?.runs);
+  const nextWickets = Number(incoming?.wickets);
+  const oldWickets = Number(previous?.wickets);
+  const scoreReset = Number.isInteger(nextBalls) && Number.isInteger(oldBalls) && nextBalls < oldBalls
+    && ((Number.isInteger(nextRuns) && Number.isInteger(oldRuns) && nextRuns < oldRuns
+      && Number.isInteger(nextWickets) && Number.isInteger(oldWickets) && nextWickets <= oldWickets)
+      || oldWickets >= 10);
+  return { ...incoming, current_innings: scoreReset ? Math.min(4, previousInnings + 1) : previousInnings };
+}
+
 let cricketScoreFanoutQueue: Promise<void> = Promise.resolve();
 
 /** Scores are transient only: cache in memory/Redis and broadcast, never write score rows to Supabase. */
@@ -478,8 +498,9 @@ export async function fanOutCricketLiveScores(
     const acceptedRows = rows.flatMap((row) => {
       const previous = previousSnapshots.find((item: any) =>
         String(item.matchId ?? item.external_match_id ?? '') === String(row.external_match_id));
-      if (isStaleProviderScoreUpdate(row, previous)) return [];
-      return [mergeProviderScorecardDetails(row, previous)];
+      const withInnings = inferCompactScoreInnings(row, previous);
+      if (isStaleProviderScoreUpdate(withInnings, previous)) return [];
+      return [mergeProviderScorecardDetails(withInnings, previous)];
     });
     if (!acceptedRows.length) {
       return { uiClientsReached: 0, playerMatchesUpdated: 0, failures: [], staleIgnored: rows.length > 0 };
