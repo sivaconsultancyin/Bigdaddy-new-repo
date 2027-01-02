@@ -6,6 +6,7 @@ import { gzipSync } from 'node:zlib';
 import { test } from 'node:test';
 import { cricketRouter } from './cricket.routes';
 import { getCricketLiveScoreSnapshot, resetCricketLiveScoreCacheForTests } from './cricket-live-score-cache';
+import { resetSportsPushCacheForTests } from '../sports/sports-push-cache';
 
 const secret = 'direct-score-route-test-secret';
 
@@ -49,6 +50,8 @@ test('direct score endpoint accepts Start once, ingests compact metrics, and ded
       method: 'POST', headers: signedHeaders(startBody), body: gzipSync(startBody),
     });
     assert.equal(started.status, 202);
+    // Simulate a backend process restart: fixture metadata is recoverable from the existing score cache.
+    resetSportsPushCacheForTests();
 
     const scoreBody = Buffer.from(JSON.stringify({
       match_id: matchId, event_type: 'live_score', score: '42/1 (5.2 ov)',
