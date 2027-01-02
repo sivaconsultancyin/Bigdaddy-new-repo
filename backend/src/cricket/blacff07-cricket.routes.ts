@@ -3,13 +3,10 @@ import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middlewar
 import { UserRole } from '../../../shared/src/types';
 import { getCricketLiveScoreSnapshot } from './cricket-live-score-cache';
 import { buildCachedFullScorecardResponse, buildCachedLiveScoreResponse } from './blacff07-scorecard-view';
-import { getCricketFixtures, upsertCricketFixtures } from '../sports/sports-push-cache';
-import { broadcastCricketFixtures } from '../services/realtime-ws.service';
 
 export const blacff07CricketRouter = Router();
 
-// Provider ingestion is direct HTTPS POST push-only. Scores and generated odds stay transient;
-// final result pushes may be used by the separate settlement workflow.
+// Cricket scores and generated odds are transient in the BigDaddy backend.
 blacff07CricketRouter.get('/status', authenticateJWT, requireRole(UserRole.OWNER, UserRole.CRICKET_ADMIN), (_req, res) => {
   const directPushConfigured = Boolean(String(process.env.CRICKET_SCORE_PUSH_SECRET || '').trim());
   return res.json({
