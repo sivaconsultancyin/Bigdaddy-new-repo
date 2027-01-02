@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { db } from '../db/storage';
 import { parseSupabaseHttpsConfig } from '../db/supabase-https';
@@ -20,6 +20,7 @@ import { ExchangeScoreHeartbeatGate } from './exchange-score-heartbeat-gate';
 import { getCricketFixture, getCricketFixtures, upsertCricketFixtures } from '../sports/sports-push-cache';
 import { normalizeBlacff07LiveScore, fanOutCricketLiveScores } from './blacff07-live-score-sync';
 import { broadcastCricketFixtures } from '../services/realtime-ws.service';
+import { verifyDirectScorePushSignature } from './direct-score-push-auth';
 
 export const cricketRouter = Router();
 
@@ -30,19 +31,12 @@ const directScoreFingerprints = new Map<string, string>();
 const DIRECT_SCORE_FINGERPRINT_LIMIT = 2_000;
 
 function verifyDirectScorePush(req: any): boolean {
-  const secret = String(process.env.CRICKET_SCORE_PUSH_SECRET || '').trim();
-  if (!secret) return false;
-  const timestamp = String(req.get('x-cricket-timestamp') || '');
-  const signature = String(req.get('x-cricket-signature') || '');
-  if (!/^\\d{10}$/.test(timestamp) || !/^sha256=[a-f0-9]{64}$/i.test(signature)) return false;
-  const seconds = Number(timestamp);
-  if (!Number.isSafeInteger(seconds) ||
-      Math.abs(Math.floor(Date.now() / 1000) - seconds) > DIRECT_SCORE_MAX_CLOCK_SKEW_SECONDS) return false;
-  const rawBody: Buffer | undefined = req.rawBody;
-  if (!Buffer.isBuffer(rawBody) || rawBody.length === 0 || rawBody.length > 64 * 1024) return false;
-  const expected = createHmac('sha256', secret).update(timestamp, 'ascii').update('.', 'ascii').update(rawBody).digest();
-  const supplied = Buffer.from(signature.slice(7), 'hex');
-  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+  return verifyDirectScorePushSignature(
+    req.rawBody,
+    String(req.get('x-cricket-timestamp') || ''),
+    String(req.get('x-cricket-signature') || ''),
+    String(process.env.CRICKET_SCORE_PUSH_SECRET || '').trim(),
+  );
 }
 
 cricketRouter.post('/score-update', async (req, res) => {
