@@ -27,6 +27,7 @@ export const cricketRouter = Router();
 // from the legacy provider webhook route and never writes score snapshots to Supabase.
 const DIRECT_SCORE_MAX_CLOCK_SKEW_SECONDS = 300;
 const directScoreFingerprints = new Map<string, string>();
+const directScoreInFlight = new Set<string>();
 const DIRECT_SCORE_FINGERPRINT_LIMIT = 2_000;
 
 function verifyDirectScorePush(req: any): boolean {
@@ -39,6 +40,9 @@ function verifyDirectScorePush(req: any): boolean {
 }
 
 cricketRouter.post('/score-update', async (req, res) => {
+  if (String(req.get('content-encoding') || '').toLowerCase() !== 'gzip') {
+    return res.status(415).json({ error: 'CRICKET_SCORE_PUSH_GZIP_REQUIRED' });
+  }
   if (!verifyDirectScorePush(req)) {
     const configured = Boolean(String(process.env.CRICKET_SCORE_PUSH_SECRET || '').trim());
     return res.status(configured ? 401 : 503).json({
@@ -94,11 +98,13 @@ cricketRouter.post('/score-update', async (req, res) => {
     wicket_rate: payload.wicket_rate ?? null, strike_rate: payload.strike_rate ?? null,
     win_probability: payload.win_probability ?? null,
   })).digest('hex');
-  if (directScoreFingerprints.get(matchId) === fingerprint) {
+  if (directScoreFingerprints.get(matchId) === fingerprint || directScoreInFlight.has(matchId + ':' + fingerprint)) {
     return res.status(202).json({ accepted: true, duplicate: true, matchId });
   }
 
+  directScoreInFlight.add(matchId + ':' + fingerprint);
   const result = await fanOutCricketLiveScores([normalized]);
+  directScoreInFlight.delete(matchId + ':' + fingerprint);
   if (result.staleIgnored) return res.status(202).json({ accepted: true, stale: true, matchId });
   if (result.failures.length) return res.status(503).json({ error: 'CRICKET_SCORE_PUSH_FANOUT_FAILED' });
   directScoreFingerprints.delete(matchId);
