@@ -332,13 +332,10 @@ export class DragonTigerEngine {
     });
     if (this.history.length > 20) this.history.pop();
 
-    const updatedPoolWallet = await backendWalletService.getWallet(SYSTEM_WALLETS.DRAGON_TIGER_POOL).catch(() => null);
-
     this.emit('dragon_tiger:round_result', {
       round: this.getPublicRoundState(),
       winners,
       history: this.getHistory(),
-      poolBalance: updatedPoolWallet ? updatedPoolWallet.balance : '0',
     });
 
     // Schedule transition to next round
