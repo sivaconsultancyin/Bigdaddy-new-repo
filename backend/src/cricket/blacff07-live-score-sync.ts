@@ -93,6 +93,10 @@ function scoreFields(payload: any): Row {
   const legalBallsRaw = Number(data?.legal_balls ?? data?.balls_bowled ?? score?.legal_balls);
   const legalBalls = Number.isInteger(legalBallsRaw) && legalBallsRaw >= 0 ? legalBallsRaw : over.legalBalls;
   const rawRunRate = data?.run_rate ?? data?.runRate ?? score?.run_rate ?? currentScore?.run_rate;
+  const rawWicketRate = data?.wicket_rate ?? data?.wicketRate ?? score?.wicket_rate;
+  const rawStrikeRate = data?.strike_rate ?? data?.strikeRate ?? score?.strike_rate;
+  const wicketRate = rawWicketRate === undefined || rawWicketRate === null || rawWicketRate === '' ? null : Number(rawWicketRate);
+  const strikeRate = rawStrikeRate === undefined || rawStrikeRate === null || rawStrikeRate === '' ? null : Number(rawStrikeRate);
   const runRateRaw = rawRunRate === undefined || rawRunRate === null || rawRunRate === '' ? Number.NaN : Number(rawRunRate);
   const runRate = Number.isFinite(runRateRaw) && runRateRaw >= 0 ? runRateRaw : null;
   const rawTarget = data?.target ?? score?.target;
@@ -158,6 +162,8 @@ function scoreFields(payload: any): Row {
   }
   return {
     score_text: currentText || (runs !== null && wickets !== null ? runs + '/' + wickets : 'Score not available'),
+    wicket_rate: wicketRate !== null && Number.isFinite(wicketRate) && wicketRate >= 0 ? wicketRate : null,
+    strike_rate: strikeRate !== null && Number.isFinite(strikeRate) && strikeRate >= 0 ? strikeRate : null,
     runs, wickets, overs: over.overs || null, legal_balls: legalBalls, run_rate: runRate, target, current_innings: currentInnings,
     batting_team: textValue(data?.batting_team, data?.battingTeam, score?.batting_team, currentScore?.team, currentScore?.batting_team) || null,
     bowling_team: textValue(data?.bowling_team, data?.bowlingTeam, score?.bowling_team, currentScore?.bowling_team) || null,
@@ -352,7 +358,7 @@ export function normalizeBlacff07LiveScore(fixture: Row, scorePayload: any): Row
       score: scorePayload,
       predictions: {
         match_format: format,
-        win_probability: scoreData?.win_probability && typeof scoreData.win_probability === 'object' ? scoreData.win_probability : null,
+        win_probability: (typeof scoreData?.win_probability === 'number' || (scoreData?.win_probability && typeof scoreData.win_probability === 'object')) ? scoreData.win_probability : null,
         ball_by_ball: Array.isArray(scoreData?.ball_by_ball) ? scoreData.ball_by_ball : [],
         probability_timeline: Array.isArray(scoreData?.probability_timeline) ? scoreData.probability_timeline : [],
       },
@@ -454,6 +460,26 @@ export function isStaleProviderScoreUpdate(incoming: Row, previous: Row | undefi
   return false;
 }
 
+function inferCompactScoreInnings(incoming: Row, previous: Row | undefined): Row {
+  const supplied = Number(incoming?.current_innings ?? incoming?.currentInnings);
+  if (Number.isInteger(supplied) && supplied >= 1 && supplied <= 4) return incoming;
+  const previousInningsValue = Number(previous?.currentInnings ?? previous?.current_innings);
+  const previousInnings = Number.isInteger(previousInningsValue) && previousInningsValue >= 1 && previousInningsValue <= 4
+    ? previousInningsValue : 1;
+  if (!previous) return { ...incoming, current_innings: previousInnings };
+  const nextBalls = Number(incoming?.legal_balls);
+  const oldBalls = Number(previous?.legalBalls ?? previous?.legal_balls);
+  const nextRuns = Number(incoming?.runs);
+  const oldRuns = Number(previous?.runs);
+  const nextWickets = Number(incoming?.wickets);
+  const oldWickets = Number(previous?.wickets);
+  const scoreReset = Number.isInteger(nextBalls) && Number.isInteger(oldBalls) && nextBalls < oldBalls
+    && ((Number.isInteger(nextRuns) && Number.isInteger(oldRuns) && nextRuns < oldRuns
+      && Number.isInteger(nextWickets) && Number.isInteger(oldWickets) && nextWickets <= oldWickets)
+      || oldWickets >= 10);
+  return { ...incoming, current_innings: scoreReset ? Math.min(4, previousInnings + 1) : previousInnings };
+}
+
 let cricketScoreFanoutQueue: Promise<void> = Promise.resolve();
 
 /** Scores are transient only: cache in memory/Redis and broadcast, never write score rows to Supabase. */
@@ -472,8 +498,9 @@ export async function fanOutCricketLiveScores(
     const acceptedRows = rows.flatMap((row) => {
       const previous = previousSnapshots.find((item: any) =>
         String(item.matchId ?? item.external_match_id ?? '') === String(row.external_match_id));
-      if (isStaleProviderScoreUpdate(row, previous)) return [];
-      return [mergeProviderScorecardDetails(row, previous)];
+      const withInnings = inferCompactScoreInnings(row, previous);
+      if (isStaleProviderScoreUpdate(withInnings, previous)) return [];
+      return [mergeProviderScorecardDetails(withInnings, previous)];
     });
     if (!acceptedRows.length) {
       return { uiClientsReached: 0, playerMatchesUpdated: 0, failures: [], staleIgnored: rows.length > 0 };
@@ -487,6 +514,8 @@ export async function fanOutCricketLiveScores(
         wickets: Number.isInteger(row.wickets) ? row.wickets : null, overs: row.overs == null ? null : String(row.overs),
         legalBalls: Number.isInteger(row.legal_balls) ? row.legal_balls : null,
         runRate: Number.isFinite(Number(row.run_rate)) ? Number(row.run_rate) : null,
+        wicketRate: row.wicket_rate !== null && row.wicket_rate !== undefined && Number.isFinite(Number(row.wicket_rate)) ? Number(row.wicket_rate) : null,
+        strikeRate: row.strike_rate !== null && row.strike_rate !== undefined && Number.isFinite(Number(row.strike_rate)) ? Number(row.strike_rate) : null,
         target: Number.isInteger(row.target) ? row.target : null,
         currentInnings: Number.isInteger(row.current_innings) ? row.current_innings : null,
         inningsScores: Array.isArray(row.innings_scores) ? row.innings_scores : [],

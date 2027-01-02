@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { authenticateJWT, requireRole, AuthenticatedRequest } from '../middleware/auth.middleware';
 import { db } from '../db/storage';
 import { parseSupabaseHttpsConfig } from '../db/supabase-https';
@@ -8,9 +8,9 @@ import { SYSTEM_WALLETS } from '../../../shared/src/constants';
 import { backendWalletService } from '../services/wallet.service';
 import { DEFAULT_MARKET_MARGIN_BPS, calculateLiquidityFairProbability, calculateScoreDrivenWinProbability, deriveCricketChaseTarget, normalizeCricketTeamName, normalizeWinProbabilityForOdds, selectCricketOddsProbability, parseProviderTeamAWinProbability, priceFancyMarket, priceStandardMarket, scoreDrivenFairOdds, validateCricketScoreSnapshot } from './odds-engine';
 import { effectivePlayerCricketStatus, isCompletedByProviderInnings, resolveCricketExchangeMarketConfig } from './provider-live-status';
-import { getCricketLiveScoreSnapshot } from './cricket-live-score-cache';
+import { getCricketLiveScoreSnapshot, setCricketLiveScoreSnapshot } from './cricket-live-score-cache';
 import { scheduledFixtureStartAt } from './scheduled-match-poller';
-import { broadcastExchangeEvent } from '../services/realtime-ws.service';
+import { broadcastExchangeEvent, broadcastCricketFixtures } from '../services/realtime-ws.service';
 import { getProviderMarketOdds, listProviderMarketOdds, setProviderMarketOdds } from './provider-market-odds-cache';
 import { cricketFormatOversLimit, normalizeCricketFeedFormat } from './cricket-format';
 import { executeProviderWinnerMarketSettlements, resolveProviderMatchSettlement } from './provider-match-settlement';
@@ -18,8 +18,132 @@ import { resolveSettlementActorId } from './settlement-actor';
 import { ScoreDrivenOddsRefreshGate } from './score-driven-odds-refresh-gate';
 import { ExchangeScoreHeartbeatGate } from './exchange-score-heartbeat-gate';
 import { getCricketFixture, getCricketFixtures, upsertCricketFixtures } from '../sports/sports-push-cache';
+import { normalizeBlacff07LiveScore, fanOutCricketLiveScores } from './blacff07-live-score-sync';
+import { verifyDirectScorePushSignature } from './direct-score-push-auth';
 
 export const cricketRouter = Router();
+
+// Direct Cricket API -> BigDaddy backend POST. Score snapshots stay out of Supabase.
+const directScoreFingerprints = new Map<string, string>();
+const directScoreInFlight = new Set<string>();
+const DIRECT_SCORE_FINGERPRINT_LIMIT = 2_000;
+
+function verifyDirectScorePush(req: any): boolean {
+  return verifyDirectScorePushSignature(
+    req.rawBody,
+    String(req.get('x-cricket-timestamp') || ''),
+    String(req.get('x-cricket-signature') || ''),
+    String(process.env.CRICKET_SCORE_PUSH_SECRET || '').trim(),
+  );
+}
+
+cricketRouter.post('/score-update', async (req, res) => {
+  if (String(req.get('content-encoding') || '').toLowerCase() !== 'gzip') {
+    return res.status(415).json({ error: 'CRICKET_SCORE_PUSH_GZIP_REQUIRED' });
+  }
+  if (!verifyDirectScorePush(req)) {
+    const configured = Boolean(String(process.env.CRICKET_SCORE_PUSH_SECRET || '').trim());
+    return res.status(configured ? 401 : 503).json({
+      error: configured ? 'CRICKET_SCORE_PUSH_SIGNATURE_INVALID' : 'CRICKET_SCORE_PUSH_NOT_CONFIGURED',
+    });
+  }
+  const payload = req.body;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return res.status(400).json({ error: 'CRICKET_SCORE_PUSH_PAYLOAD_INVALID' });
+  }
+  const matchId = String(payload.match_id || '').trim();
+  const eventType = String(payload.event_type || '').trim().toLowerCase();
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(matchId)) {
+    return res.status(400).json({ error: 'CRICKET_SCORE_PUSH_MATCH_ID_INVALID' });
+  }
+
+  if (eventType === 'match_started') {
+    const teamA = String(payload.team_a || '').trim();
+    const teamB = String(payload.team_b || '').trim();
+    if (!teamA || !teamB || teamA.length > 100 || teamB.length > 100 || teamA.toLowerCase() === teamB.toLowerCase()) {
+      return res.status(400).json({ error: 'CRICKET_SCORE_PUSH_TEAMS_INVALID' });
+    }
+    const accepted = upsertCricketFixtures([{
+      id: matchId, team_a: teamA, team_b: teamB, teams: [teamA, teamB],
+      title: teamA + ' vs ' + teamB, status: 'SCHEDULED', format: 'UNKNOWN',
+    }]);
+    if (!accepted) return res.status(422).json({ error: 'CRICKET_SCORE_PUSH_FIXTURE_REJECTED' });
+    await setCricketLiveScoreSnapshot([{
+      matchId, teamA, teamB, status: 'SCHEDULED', updatedAt: null,
+    }]);
+    broadcastCricketFixtures(getCricketFixtures());
+    return res.status(202).json({ accepted: true, eventType, matchId });
+  }
+
+  if (eventType !== 'live_score') {
+    return res.status(400).json({ error: 'CRICKET_SCORE_PUSH_EVENT_TYPE_INVALID' });
+  }
+  let fixture = getCricketFixture(matchId);
+  if (!fixture) {
+    const cached = await getCricketLiveScoreSnapshot();
+    const started = cached.find((row: any) => String(row.matchId || '') === matchId);
+    if (started?.teamA && started?.teamB) {
+      upsertCricketFixtures([{
+        id: matchId, team_a: started.teamA, team_b: started.teamB,
+        teams: [started.teamA, started.teamB], title: String(started.teamA) + ' vs ' + String(started.teamB),
+        status: started.status || 'SCHEDULED', format: started.matchFormat || 'UNKNOWN',
+      }]);
+      fixture = getCricketFixture(matchId);
+    }
+  }
+  if (!fixture) return res.status(409).json({ error: 'CRICKET_SCORE_PUSH_START_REQUIRED', matchId });
+  const scoreText = String(payload.score || '').trim();
+  if (!scoreText || scoreText.length > 80) return res.status(400).json({ error: 'CRICKET_SCORE_PUSH_SCORE_INVALID' });
+
+  const scoreInput = {
+    status: 'LIVE',
+    current_score: scoreText,
+    run_rate: payload.run_rate ?? null,
+    wicket_rate: payload.wicket_rate ?? null,
+    strike_rate: payload.strike_rate ?? null,
+    win_probability: payload.win_probability ?? null,
+  };
+  const normalized = normalizeBlacff07LiveScore(fixture, { data: scoreInput });
+  if (!normalized) return res.status(422).json({ error: 'CRICKET_SCORE_PUSH_SCORE_INVALID' });
+
+  const fingerprint = createHash('sha256').update(JSON.stringify({
+    match_id: matchId, score: payload.score, run_rate: payload.run_rate ?? null,
+    wicket_rate: payload.wicket_rate ?? null, strike_rate: payload.strike_rate ?? null,
+    win_probability: payload.win_probability ?? null,
+  })).digest('hex');
+  if (directScoreFingerprints.get(matchId) === fingerprint || directScoreInFlight.has(matchId + ':' + fingerprint)) {
+    return res.status(202).json({ accepted: true, duplicate: true, matchId });
+  }
+
+  directScoreInFlight.add(matchId + ':' + fingerprint);
+  let result: Awaited<ReturnType<typeof fanOutCricketLiveScores>>;
+  try {
+    result = await fanOutCricketLiveScores([normalized]);
+  } finally {
+    directScoreInFlight.delete(matchId + ':' + fingerprint);
+  }
+  if (result.staleIgnored) return res.status(202).json({ accepted: true, stale: true, matchId });
+  if (result.failures.length) return res.status(503).json({ error: 'CRICKET_SCORE_PUSH_FANOUT_FAILED' });
+  directScoreFingerprints.delete(matchId);
+  directScoreFingerprints.set(matchId, fingerprint);
+  while (directScoreFingerprints.size > DIRECT_SCORE_FINGERPRINT_LIMIT) {
+    const oldest = directScoreFingerprints.keys().next().value;
+    if (!oldest) break;
+    directScoreFingerprints.delete(oldest);
+  }
+  try {
+    await processCricketProviderPush(matchId);
+  } catch (error) {
+    console.warn('[cricket-direct-score-push] odds refresh skipped', {
+      matchId, reason: error instanceof Error ? error.message : String(error),
+    });
+  }
+  return res.status(202).json({
+    accepted: true, matchId, uiClientsReached: result.uiClientsReached,
+  });
+});
+
+
 
 function getCredentials() {
   const config = parseSupabaseHttpsConfig();
@@ -252,6 +376,7 @@ function publicMatch(row: any, liveScore?: any) {
     currentInnings: liveScore?.currentInnings ?? null,
     runs: liveScore?.runs ?? null, wickets: liveScore?.wickets ?? null,
     legalBalls: liveScore?.legalBalls ?? null, runRate: liveScore?.runRate ?? null,
+    wicketRate: liveScore?.wicketRate ?? null, strikeRate: liveScore?.strikeRate ?? null,
     extras: null, target: liveScore?.target ?? null,
     inningsScores,
     result: null, battingTeam: liveScore?.battingTeam ?? null, bowlingTeam: liveScore?.bowlingTeam ?? null,
