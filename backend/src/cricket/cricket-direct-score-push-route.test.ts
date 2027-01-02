@@ -67,8 +67,21 @@ test('direct score endpoint accepts Start once, ingests compact metrics, and ded
     assert.equal(saved.wicketRate, 0.18);
     assert.equal(saved.strikeRate, 143.2);
 
+    const secondInningsBody = Buffer.from(JSON.stringify({
+      match_id: matchId, event_type: 'live_score', score: '2/0 (0.4 ov)',
+      run_rate: 3, wicket_rate: 0, strike_rate: 50, win_probability: null,
+    }));
+    const secondInnings = await fetch(endpoint, {
+      method: 'POST', headers: signedHeaders(secondInningsBody), body: gzipSync(secondInningsBody),
+    });
+    assert.equal(secondInnings.status, 202);
+    const afterInningsChange = await getCricketLiveScoreSnapshot();
+    const secondInningsSaved: any = afterInningsChange.find((row: any) => row.matchId === matchId);
+    assert.equal(secondInningsSaved.currentInnings, 2);
+    assert.equal(secondInningsSaved.runs, 2);
+
     const duplicate = await fetch(endpoint, {
-      method: 'POST', headers: signedHeaders(scoreBody), body: gzipSync(scoreBody),
+      method: 'POST', headers: signedHeaders(secondInningsBody), body: gzipSync(secondInningsBody),
     });
     assert.equal(duplicate.status, 202);
     const duplicateBody = await duplicate.json() as any;
@@ -76,8 +89,8 @@ test('direct score endpoint accepts Start once, ingests compact metrics, and ded
 
     const badSignature = await fetch(endpoint, {
       method: 'POST',
-      headers: { ...signedHeaders(scoreBody), 'x-cricket-signature': 'sha256=' + '0'.repeat(64) },
-      body: gzipSync(scoreBody),
+      headers: { ...signedHeaders(secondInningsBody), 'x-cricket-signature': 'sha256=' + '0'.repeat(64) },
+      body: gzipSync(secondInningsBody),
     });
     assert.equal(badSignature.status, 401);
   } finally {
