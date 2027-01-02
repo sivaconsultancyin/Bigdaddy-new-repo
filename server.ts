@@ -275,7 +275,9 @@ async function startServer() {
   });
 
   // Keep the request logger ahead of body parsing so malformed JSON API requests are counted too.
-  app.use(express.json({ limit: '8mb', verify: (req, _res, buffer) => { (req as any).rawBody = Buffer.from(buffer); } }));
+  app.use(express.json({ limit: '8mb', verify: (req, _res, buffer) => {
+    if (req.path === '/api/cricket/score-update') (req as any).rawBody = Buffer.from(buffer);
+  } }));
 
   app.use((req, res, next) => {
     const origin = req.headers.origin;
