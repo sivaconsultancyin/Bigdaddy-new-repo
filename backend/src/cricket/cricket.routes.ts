@@ -49,8 +49,8 @@ cricketRouter.post('/score-update', async (req, res) => {
   res.on('finish', () => {
     const payload = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
     const rawMatchId = String(payload.match_id || '').trim();
-    const matchId = /^[A-Za-z0-9_-]{1,80}$/.test(rawMatchId) ? rawMatchId : undefined;
-    const eventType = String(payload.event_type || '').trim().toLowerCase().slice(0, 40) || undefined;
+    const loggedMatchId = /^[A-Za-z0-9_-]{1,80}$/.test(rawMatchId) ? rawMatchId : undefined;
+    const loggedEventType = String(payload.event_type || '').trim().toLowerCase().slice(0, 40) || undefined;
     console.info('[cricket-direct-score-push] request completed', {
       requestId,
       method: 'POST',
@@ -58,8 +58,8 @@ cricketRouter.post('/score-update', async (req, res) => {
       statusCode: res.statusCode,
       outcome: res.statusCode >= 400 ? 'rejected' : 'accepted',
       durationMs: Date.now() - requestStartedAt,
-      matchId,
-      eventType,
+      matchId: loggedMatchId,
+      eventType: loggedEventType,
     });
   });
   if (String(req.get('content-encoding') || '').toLowerCase() !== 'gzip') {
