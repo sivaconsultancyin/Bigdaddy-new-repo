@@ -391,7 +391,7 @@ async function startServer() {
   app.use('/api/auth/login', authRateLimiter);
   app.use('/api/auth/register-referral', authRateLimiter);
   app.use('/api', (req, res, next) => {
-    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS' || req.path === '/cricket/score-update') {
       return next();
     }
     return writeRateLimiter(req, res, next);
